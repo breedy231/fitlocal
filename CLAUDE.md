@@ -19,8 +19,10 @@ npm run dev:web          # SvelteKit on :5173 (vite dev)
 # Build
 npm run build            # Builds shared → API (tsc) → web (vite build)
 
-# Deploy (production is Fly.io)
-fly deploy               # Build Docker image + deploy to Fly.io
+# Deploy (production is Fly.io). Merging to main deploys automatically:
+# .github/workflows/deploy.yml runs after CI passes on main (waits out an
+# active workout, deploys, health-checks, rolls back on failure).
+fly deploy               # Manual deploy (hotfix / redeploy) — Build Docker image + deploy to Fly.io
 fly logs --app fitlocal-app          # Stream live logs
 fly status --app fitlocal-app        # Machine health + check status
 fly deploy --app fitlocal-app        # Deploy from any directory
@@ -82,9 +84,9 @@ These commands live in `.claude/commands/` and should be invoked automatically w
 | `/cut-status` | "how's my cut", "cut trending", "weight trend", "I weighed X lbs" | Fetches `/api/health-snapshots`, computes trend; logs today's weight if user provides one |
 | `/workout` | "last workout", "what should I do next", "next session", "what did I do yesterday" | Last workout recap + next PPL session with suggested weights |
 | `/playwright-test` | "test this", "screenshot it", "show me it works", "run playwright" | Runs Playwright at 430×932, walks the affected flow, takes screenshots, posts a text-only results comment to the open PR |
-| `/deploy` | "deploy", "ship it", "push to prod", "rebuild production" | Active-workout guard → `fly deploy` → health check. Mac-only (needs the `fly` CLI) |
+| `/deploy` | "deploy", "ship it", "push to prod", "rebuild production" | Manual deploy for hotfixes/redeploys (merges deploy on their own): active-workout guard → `fly deploy` → health check. Mac-only (needs the `fly` CLI) |
 | `/gym-swap` | "swap X", "substitute for X", "don't have X", "what can I do instead of X" | Suggests substitute exercises for the same muscle group, with Obsidian-ready output |
-| `/babysit-prs` | "babysit PRs", "check the PRs", "merge the green PRs", "poll open PRs", "nudge stuck CI" | Polls open PRs into `main`, applies a CI decision table, auto-nudges stuck CI (empty commit), proposes squash-merges confirm-first. Never deploys. `--dry-run` for report-only |
+| `/babysit-prs` | "babysit PRs", "check the PRs", "merge the green PRs", "poll open PRs", "nudge stuck CI" | Polls open PRs into `main`, applies a CI decision table, auto-nudges stuck CI (empty commit), proposes squash-merges confirm-first (a merge deploys via the Deploy workflow). `--dry-run` for report-only |
 
 `/workout`, `/cut-status`, `/gym-swap` and `/deploy` read or write **production**
 data, so they need `FITLOCAL_API_KEY` and a route to `fitlocal-app.fly.dev`. Cloud
@@ -110,7 +112,7 @@ don't guess at the user's workouts.
 - **No DB work at module import time.** ESM evaluates every static import before `server.ts` runs `migrate.ts`, so a module that touches tables on import crashes a fresh DB with `no such table`. A prod container restoring from an empty replica takes exactly that path. Keep all DDL in `migrate.ts`, and after changing the DB layer or startup, boot once against an empty `DATABASE_PATH`.
 - **Tests should get their schema from `migrate.ts`.** Most route tests hand-write `CREATE TABLE` (no FKs, missing columns), and that drift hid the fresh-DB crash above. For new tests, point `DATABASE_PATH` at a temp file and run the migrations before importing `db.js` or any route, the way `scripts/seed.ts` does.
 - **Four cache layers sit between a write and the next read:** server `Cache-Control` from the `onSend` hook in `server.ts` (prefix-matched, so `/exercises*` covers `/exercises/:id/progression` at `max-age=3600`), the browser HTTP cache, the in-memory SWR cache in `api-cache.svelte.ts`, and the service worker's `api-cache-*`. Data that changes when a set is logged must not be long-lived in the first layer, and every new mutation path must invalidate the last two. When a screen shows stale data, check all four before touching the component.
-- **Permission allowlists are prefix globs, not guards.** `.claude/settings.json` allows `Bash(npm *)` and `Bash(curl *)`, so `npm run deploy` (= `fly deploy`) and authenticated prod writes run with no prompt. The active-workout check in `/deploy` is prose, not enforcement. Never deploy or write to production unless the user asked for that exact action.
+- **Permission allowlists are prefix globs, not guards.** `.claude/settings.json` allows `Bash(npm *)` and `Bash(curl *)`, so `npm run deploy` (= `fly deploy`) and authenticated prod writes run with no prompt. The active-workout check in `/deploy` is prose, not enforcement. **Merging a PR into `main` deploys it** (`.github/workflows/deploy.yml`), so a merge needs the same go-ahead as a deploy. Never run a manual deploy or write to production unless the user asked for that exact action.
 - **The repo is public.** Never put real weights, health numbers or workout history in commits, PR bodies, PR comments or issues. Seed-data screenshots are fine. Screenshots of real data stay local.
 - **Install from the repo root only.** `fitlocal-shared` is an unscoped name that is *unclaimed* on the public npm registry. It resolves to `packages/shared` only through the root workspace lockfile, so a standalone `npm install` inside a package directory could pull a stranger's package. Use `npm ci` at the root and `-w <pkg>` for scripts. New internal packages get a scoped name.
 - **Terse prompts expected.** User often gives short prompts from mobile mid-workout. Infer intent from context; prefer the most likely workout-related interpretation before asking clarifying questions.

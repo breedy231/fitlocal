@@ -59,7 +59,7 @@ GitHub MCP tools and see "Cloud sessions" at the end of this file. The nudge in 
 - **Never merge drafts or `hold`/`wip`-labeled PRs.** Row 1 is a hard skip.
 - **Never touch conflicting PRs.** Surface them for manual resolution.
 - **Only PRs into `main`.** Filtered at step 1 via `--base main`.
-- **Never deploy.** Merging ≠ shipping — deploy stays a separate manual call (`/deploy`, Mac only). This command never builds, restarts, or deploys anything.
+- **Merging = shipping.** A merge into `main` triggers the Deploy workflow once CI passes, so every merge proposal is a deploy proposal: say so when asking to merge. This command never runs `fly` or the Deploy workflow itself.
 - **Idempotent.** Safe to run repeatedly. A nudged PR with checks now running falls into "pending" next pass; an already-merged PR drops off the open list; re-running on a green PR just re-proposes it (no merge without confirmation).
 - **`--dry-run` is report-only** — no empty commits, no merges, no branch deletions.
 

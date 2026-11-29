@@ -1,5 +1,9 @@
 Deploy the latest code to production (Fly.io).
 
+**Merges to `main` already deploy automatically** (`.github/workflows/deploy.yml`, after CI passes).
+Use this command for a hotfix, a redeploy, or when that workflow failed. To redeploy `main` without
+the CLI, run the Deploy workflow by hand: `gh workflow run Deploy -R breedy231/fitlocal`.
+
 **Mac only.** Cloud sessions have no `fly` CLI or token, and can't reach production. In a cloud
 session, stop once the PR is merged and ask the user to run `/deploy` from the Mac.
 
