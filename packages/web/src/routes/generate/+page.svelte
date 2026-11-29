@@ -119,7 +119,9 @@
       .filter(ex => CARDIO_PATTERN.test(ex.name))
       .reduce((sum, ex) => sum + (ex.suggestedDurationSec ?? 0), 0) / 60;
   });
-  let cardioWarning = $derived(workout !== null && !loading && estimatedCardioMin < 45);
+  // Lean-out caps cardio at one low-impact block on purpose (#132), so no nudge to add more.
+  let isLeanout = $derived((workout as GeneratedWorkout | null)?.trainingMode === 'leanout');
+  let cardioWarning = $derived(workout !== null && !loading && !isLeanout && estimatedCardioMin < 45);
 
   const DAY_TYPE_LABELS: Record<string, string> = {
     push: 'Push',
@@ -901,6 +903,10 @@
     {:else if workout.isInCut}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-amber-500/30" style="background-color: #78350f20;">
         <span class="text-sm font-medium text-amber-400">Cut mode — maintaining weights, extra cardio</span>
+      </div>
+    {:else if workout.trainingMode === 'leanout'}
+      <div class="mb-3 rounded-xl px-4 py-2.5 border border-emerald-500/30" style="background-color: #064e3b30;">
+        <span class="text-sm font-medium text-emerald-400">Lean-out — keep weights heavy, one weight increase per lift per week</span>
       </div>
     {/if}
 

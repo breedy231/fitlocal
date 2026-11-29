@@ -3,6 +3,7 @@
  */
 
 import type { ProgressionDirective } from './exercises.js';
+import type { TrainingMode } from './nutrition.js';
 
 export interface GeneratedExercise {
   id: number;
@@ -27,6 +28,8 @@ export interface GeneratedWorkout {
   dayType: string;
   globalModifier: number;
   isInCut: boolean;
+  /** Mode the generator applied (#132). Optional only for cached responses from older servers. */
+  trainingMode?: TrainingMode;
   /** Present when calorie deficit caused volume reduction. Value 0–20 (percentage points). */
   volumeReductionPct?: number;
   programDriven?: boolean;

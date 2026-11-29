@@ -120,6 +120,59 @@ describe('generateWorkout', () => {
     expect(workout.isInCut).toBe(true);
   });
 
+  describe('lean-out mode (#132)', () => {
+    // seedSessions dates rows in UTC; pass the same calendar day as "today".
+    const today = () => new Date().toISOString().slice(0, 10);
+    const benchId = () => (ctx.sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get('Barbell Bench Press') as any).id;
+
+    it('reports the mode, keeps every strength slot and one cardio', () => {
+      const normal = generateWorkout('push', null, ctx.db, { supersets: false });
+      const lean = generateWorkout('push', null, ctx.db, { trainingMode: 'leanout', supersets: false, today: today() });
+      expect(lean.trainingMode).toBe('leanout');
+      expect(lean.isInCut).toBe(false);
+      expect(lean.exercises.filter(e => !e.isCardio)).toHaveLength(normal.exercises.filter(e => !e.isCardio).length);
+      expect(lean.exercises.filter(e => e.isCardio)).toHaveLength(1);
+    });
+
+    const benchDay = (): ProgramExerciseInput[] => [
+      { exerciseId: benchId(), exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '6', restSeconds: 120 },
+    ];
+
+    it('allows an increase when the lift has not gone up in the last 7 days', () => {
+      ctx.seedSessions(benchId(), [
+        { daysAgo: 3, sets: [{ reps: 6, weightKg: 100 }, { reps: 6, weightKg: 100 }] },
+        { daysAgo: 10, sets: [{ reps: 6, weightKg: 100 }, { reps: 6, weightKg: 100 }] },
+      ]);
+      const w = generateFromProgram('push', benchDay(), ctx.db, { trainingMode: 'leanout', today: today() });
+      expect(w.exercises[0].progression).toBe('up');
+      expect(w.exercises[0].suggestedWeightKg).toBeGreaterThan(100);
+    });
+
+    it('holds the current weight (never lower) when the lift went up this week', () => {
+      ctx.seedSessions(benchId(), [
+        { daysAgo: 2, sets: [{ reps: 6, weightKg: 102.5 }, { reps: 6, weightKg: 102.5 }] },
+        { daysAgo: 5, sets: [{ reps: 6, weightKg: 100 }, { reps: 6, weightKg: 100 }] },
+      ]);
+      const lean = generateFromProgram('push', benchDay(), ctx.db, { trainingMode: 'leanout', today: today() });
+      expect(lean.trainingMode).toBe('leanout');
+      expect(lean.exercises[0].progression).toBe('hold');
+      expect(lean.exercises[0].suggestedWeightKg).toBe(102.5);
+      // Same history in normal mode would go up again.
+      const normal = generateFromProgram('push', benchDay(), ctx.db, { today: today() });
+      expect(normal.exercises[0].progression).toBe('up');
+    });
+
+    it('leaves out high-impact cardio when low-impact cardio exists', () => {
+      ctx.seedExercise('Running');
+      ctx.seedExercise('Running - Treadmill');
+      for (let i = 0; i < 5; i++) {
+        const w = generateWorkout('push', null, ctx.db, { trainingMode: 'leanout', supersets: false, today: today() });
+        for (const c of w.exercises.filter(e => e.isCardio)) expect(c.name).not.toMatch(/running/i);
+      }
+    });
+
+  });
+
   it('supersets: assigns supersetGroup when enabled', () => {
     const workout = generateWorkout('upper', null, ctx.db, { supersets: true });
     const grouped = workout.exercises.filter(e => e.supersetGroup !== undefined);

@@ -7,6 +7,8 @@ import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
 import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
+import { getTrainingMode } from '../lib/training-mode.js';
+import { localDate } from '../lib/session-window.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {
@@ -20,17 +22,6 @@ function resolveEquipment(profileId?: string, equipment?: string): string[] | nu
   // Legacy backward compat
   if (equipment === 'travel') return ['dumbbell', 'bodyweight', 'band', 'trx', 'cardio'];
   return null; // 'full' or default = no restriction
-}
-
-function detectCutPhase(today: string): boolean {
-  const cutGoals = db.all<{ cut_start_date: string | null; cut_end_date: string | null }>(
-    sql`SELECT cut_start_date, cut_end_date FROM user_goals LIMIT 1`
-  );
-  return cutGoals.length > 0
-    && cutGoals[0].cut_start_date != null
-    && cutGoals[0].cut_end_date != null
-    && today >= cutGoals[0].cut_start_date
-    && today <= cutGoals[0].cut_end_date;
 }
 
 function loadActiveProgramExercises(dayType: string): ProgramExerciseInput[] | null {
@@ -93,9 +84,9 @@ export async function generateRoutes(app: FastifyInstance) {
       }
       const supersets = supersetsParam !== 'false';
       const durationMinutes = durationParam ? parseInt(durationParam) : undefined;
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDate();
 
-      const isInCut = detectCutPhase(today);
+      const trainingMode = getTrainingMode(db, today).mode;
       const programExercises = loadActiveProgramExercises(dayType);
 
       try {
@@ -103,11 +94,13 @@ export async function generateRoutes(app: FastifyInstance) {
         const injury = getActiveRestriction(db);
         const exerciseFilter = buildExerciseFilter(injury);
         const workout = programExercises
-          ? generateFromProgram(dayType, programExercises, db, { supersets, isInCut, exerciseFilter })
-          : generateWorkout(dayType, equipmentList, db, { supersets, durationMinutes, isInCut, exerciseFilter });
+          ? generateFromProgram(dayType, programExercises, db, { supersets, trainingMode, exerciseFilter, today })
+          : generateWorkout(dayType, equipmentList, db, { supersets, durationMinutes, trainingMode, exerciseFilter, today });
         if (injury) workout.injuryLabel = injury.label;
 
-        applyNutritionVolumeReduction(workout, today);
+        // Lean-out takes volume trims from recovery/deload signals only, not
+        // from one day's calorie deficit: the deficit is the plan (#132).
+        if (trainingMode !== 'leanout') applyNutritionVolumeReduction(workout, today);
 
         return workout;
       } catch (err: any) {

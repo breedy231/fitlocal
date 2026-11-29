@@ -151,6 +151,8 @@ export const userGoals = sqliteTable('user_goals', {
   cutStartDate: text('cut_start_date'),
   cutEndDate: text('cut_end_date'),
   maxHr: integer('max_hr'),
+  goalMode: text('goal_mode'),
+  goalModeStartDate: text('goal_mode_start_date'),
   updatedAt: text('updated_at').notNull().default(sql`(datetime('now'))`),
 });
 

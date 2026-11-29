@@ -10,6 +10,28 @@ export interface UserGoals {
   targetWeightKg: number | null;
   cutStartDate: string | null;
   cutEndDate: string | null;
+  /** 'leanout' = lose fat, keep muscle (#132). Null = no goal mode; the legacy cut dates still apply. */
+  goalMode: GoalMode | null;
+  /** First day the goal mode applies (YYYY-MM-DD). Null = applies now. */
+  goalModeStartDate: string | null;
+  maxHr?: number | null;
+}
+
+export type GoalMode = 'leanout';
+
+/**
+ * How the generator trains today, after every rule is applied:
+ * - 'cut': dated cut window (legacy): extra cardio, no progression.
+ * - 'leanout': keep loads heavy, slow progression, one low-impact cardio.
+ * - 'normal': neither.
+ */
+export type TrainingMode = 'normal' | 'cut' | 'leanout';
+
+/** GET /goals/training-mode */
+export interface TrainingModeStatus {
+  mode: TrainingMode;
+  /** Lean-out is set but not on yet. */
+  pending: null | { reason: 'starts_later'; startDate: string } | { reason: 'reentry'; week: number; totalWeeks: number };
 }
 
 /** GET /goals/daily-nutrition — today's intake vs targets. */

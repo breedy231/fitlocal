@@ -21,8 +21,10 @@ export function assembleContext(): string {
     target_protein_g: number | null;
     target_weight_kg: number | null;
     cut_start_date: string | null;
+    goal_mode: string | null;
+    goal_mode_start_date: string | null;
     cut_end_date: string | null;
-  }>(sql`SELECT maintenance_calories, target_calories, target_protein_g, target_weight_kg, cut_start_date, cut_end_date FROM user_goals LIMIT 1`);
+  }>(sql`SELECT maintenance_calories, target_calories, target_protein_g, target_weight_kg, cut_start_date, cut_end_date, goal_mode, goal_mode_start_date FROM user_goals LIMIT 1`);
 
   const workouts = db.all<{ id: number; date: string; notes: string | null }>(
     sql`SELECT id, date, notes FROM workouts ORDER BY date DESC LIMIT 7`
@@ -83,6 +85,9 @@ export function assembleContext(): string {
     lines.push(`Nutrition targets: ${g.length ? g.join(', ') : 'none set'}`);
     if (goals.cut_start_date && goals.cut_end_date) {
       lines.push(`Cut window: ${goals.cut_start_date} → ${goals.cut_end_date}`);
+    }
+    if (goals.goal_mode === 'leanout') {
+      lines.push(`Goal mode: lean-out (lose fat, keep muscle: keep loads heavy, limited cardio)${goals.goal_mode_start_date ? `, from ${goals.goal_mode_start_date}` : ''}`);
     }
   } else {
     lines.push('No goals configured.');
