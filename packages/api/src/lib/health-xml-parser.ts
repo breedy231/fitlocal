@@ -6,7 +6,7 @@ import { execSync } from 'child_process';
 import { writeFileSync, unlinkSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { lbsToKg } from 'fitlocal-shared';
+import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
 
 // HealthKit type identifiers we care about
 const TYPE_MAP: Record<string, string> = {
@@ -17,6 +17,10 @@ const TYPE_MAP: Record<string, string> = {
   'HKQuantityTypeIdentifierDietaryEnergyConsumed': 'calories',
   'HKQuantityTypeIdentifierDietaryProtein': 'protein',
   'HKCategoryTypeIdentifierSleepAnalysis': 'sleep',
+  // Leanness (#132)
+  'HKQuantityTypeIdentifierBodyFatPercentage': 'bodyFat',
+  'HKQuantityTypeIdentifierLeanBodyMass': 'leanMass',
+  'HKQuantityTypeIdentifierWaistCircumference': 'waist',
 };
 
 // Extract YYYY-MM-DD from a HealthKit date string like "2026-03-25 22:00:00 -0500"
@@ -37,6 +41,9 @@ export interface DaySnapshot {
   bodyWeightKg: number | null;
   calories: number | null;
   proteinG: number | null;
+  bodyFatPct: number | null;
+  leanMassKg: number | null;
+  waistCm: number | null;
 }
 
 interface RawSample {
@@ -86,11 +93,24 @@ function parseRecordLine(line: string): RawSample | null {
       finalValue = value / 4.184; // kJ to kcal
     }
   }
-  if (metricKey === 'bodyWeight') {
+  if (metricKey === 'bodyWeight' || metricKey === 'leanMass') {
     const unitMatch = line.match(/unit="([^"]+)"/);
     if (unitMatch && unitMatch[1] === 'lb') {
       finalValue = lbsToKg(value); // lbs to kg
     }
+  }
+  if (metricKey === 'bodyFat') {
+    // Export stores a fraction with unit="%" (0.185 = 18.5%)
+    const pct = normalizeBodyFatPct(value);
+    if (pct == null) return null;
+    finalValue = pct;
+  }
+  if (metricKey === 'waist') {
+    const unit = line.match(/unit="([^"]+)"/)?.[1];
+    if (unit === 'in') finalValue = inchesToCm(value);
+    else if (unit === 'm') finalValue = value * 100;
+    else if (unit === 'ft') finalValue = inchesToCm(value * 12);
+    // 'cm' stays as is
   }
 
   return { type: metricKey, date, value: finalValue };
@@ -249,6 +269,7 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
   const byDate = new Map<string, {
     hrv: number[]; restingHr: number[];
     steps: number[]; bodyWeight: number[]; calories: number[]; protein: number[];
+    bodyFat: number[]; leanMass: number[]; waist: number[];
   }>();
   const sleepIntervals: SleepInterval[] = [];
   const stats: Record<string, number> = {};
@@ -275,7 +296,7 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
     const sample = parseRecordLine(trimmed);
     if (sample) {
       if (!byDate.has(sample.date)) {
-        byDate.set(sample.date, { hrv: [], restingHr: [], steps: [], bodyWeight: [], calories: [], protein: [] });
+        byDate.set(sample.date, { hrv: [], restingHr: [], steps: [], bodyWeight: [], calories: [], protein: [], bodyFat: [], leanMass: [], waist: [] });
       }
       (byDate.get(sample.date)! as any)[sample.type].push(sample.value);
       stats[sample.type] = (stats[sample.type] || 0) + 1;
@@ -307,6 +328,10 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
       bodyWeightKg: day?.bodyWeight.length ? Math.round(day.bodyWeight[day.bodyWeight.length - 1] * 100) / 100 : null,
       calories: day?.calories.length ? Math.round(day.calories.reduce((a, b) => a + b, 0)) : null,
       proteinG: day?.protein.length ? Math.round(day.protein.reduce((a, b) => a + b, 0) * 10) / 10 : null,
+      // Latest reading of the day, like body weight
+      bodyFatPct: day?.bodyFat.length ? day.bodyFat[day.bodyFat.length - 1] : null,
+      leanMassKg: day?.leanMass.length ? Math.round(day.leanMass[day.leanMass.length - 1] * 100) / 100 : null,
+      waistCm: day?.waist.length ? Math.round(day.waist[day.waist.length - 1] * 10) / 10 : null,
     });
   }
 
@@ -333,6 +358,9 @@ export function computeLatestByMetric(snapshots: DaySnapshot[]): Record<string, 
     ['calories', 'calories'],
     ['proteinG', 'protein'],
     ['sleepHours', 'sleep'],
+    ['bodyFatPct', 'bodyFat'],
+    ['leanMassKg', 'leanMass'],
+    ['waistCm', 'waist'],
   ];
 
   for (const snapshot of snapshots) {

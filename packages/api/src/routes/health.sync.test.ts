@@ -49,3 +49,17 @@ describe('POST /health/sync', () => {
     expect(res.json().date).toBe('2026-11-12');
   });
 });
+
+describe('POST /health/sync leanness fields (#132)', () => {
+  it('stores waist from inches and keeps it when a later sync omits it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T15:00:00Z'));
+    const first = await app.inject({ method: 'POST', url: '/health/sync', payload: { waistIn: 34, bodyFatPct: 0.19 } });
+    expect([200, 201]).toContain(first.statusCode);
+    const again = await app.inject({ method: 'POST', url: '/health/sync', payload: { steps: 900 } });
+    const row = again.json();
+    expect(row.waist_cm ?? row.waistCm).toBe(86.4);
+    expect(row.body_fat_pct ?? row.bodyFatPct).toBe(19);
+  });
+});
+

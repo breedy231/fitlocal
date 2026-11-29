@@ -70,3 +70,44 @@ describe('POST /health/import-apple', () => {
     });
   });
 });
+
+describe('leanness metrics (#132)', () => {
+  it('imports body fat (fraction → %), lean mass (lb → kg) and waist (in → cm)', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/health/import-apple',
+      headers: { 'content-type': 'application/zip' },
+      payload: zipOf([
+        rec('BodyFatPercentage', '%', '2026-12-01', 0.2),
+        rec('LeanBodyMass', 'lb', '2026-12-01', 150),
+        rec('WaistCircumference', 'in', '2026-12-01', 34),
+      ]),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().latestByMetric).toMatchObject({ bodyFat: '2026-12-01', leanMass: '2026-12-01', waist: '2026-12-01' });
+    const rows = (await app.inject({ method: 'GET', url: '/health-snapshots' })).json();
+    const day = rows.find((r: { date: string }) => r.date === '2026-12-01');
+    expect(day.bodyFatPct).toBe(20);
+    expect(day.leanMassKg).toBeCloseTo(68.04, 1);
+    expect(day.waistCm).toBe(86.4);
+  });
+
+  it('import-samples accepts bodyFat as a fraction or a percent, and drops junk', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/health/import-samples',
+      payload: { type: 'bodyFat', samples: [
+        { date: '2026-12-02', value: 0.185 },
+        { date: '2026-12-03', value: 18 },
+        { date: '2026-12-04', value: 250 },
+      ] },
+    });
+    expect(res.statusCode).toBe(200);
+    const rows = (await app.inject({ method: 'GET', url: '/health-snapshots' })).json();
+    const byDate = Object.fromEntries(rows.map((r: { date: string; bodyFatPct: number | null }) => [r.date, r.bodyFatPct]));
+    expect(byDate['2026-12-02']).toBe(18.5);
+    expect(byDate['2026-12-03']).toBe(18);
+    expect(byDate['2026-12-04']).toBeUndefined();
+  });
+});
+

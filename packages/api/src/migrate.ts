@@ -271,6 +271,18 @@ sqlite.exec(`
 // an age-based estimate or skip zones. Edited from Settings via user_goals.
 try { sqlite.exec('ALTER TABLE user_goals ADD COLUMN max_hr INTEGER'); } catch { /* exists */ }
 
+// Leanness tracking (#132): body-fat % (0-100), lean body mass and waist, from
+// Apple Health (BodyFatPercentage, LeanBodyMass, WaistCircumference) or manual entry.
+for (const ddl of [
+  'ALTER TABLE health_snapshots ADD COLUMN body_fat_pct REAL',
+  'ALTER TABLE health_snapshots ADD COLUMN lean_mass_kg REAL',
+  'ALTER TABLE health_snapshots ADD COLUMN waist_cm REAL',
+]) {
+  try { sqlite.exec(ddl); } catch (e) {
+    if (!String((e as Error).message).includes('duplicate column name')) throw e;
+  }
+}
+
 // Goal mode (#132): 'leanout' = lose fat while keeping muscle. Replaces the
 // dated cut window for that goal; goal_mode_start_date lets it switch itself on
 // later (e.g. when the re-entry phase ends). Null mode = legacy cut dates apply.

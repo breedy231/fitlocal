@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } from '../lib/health-xml-parser.js';
-import { lbsToKg } from 'fitlocal-shared';
+import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
 import { localDate } from '../lib/session-window.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -20,6 +20,9 @@ const healthSnapshotBody = {
     proteinG: { type: ['number', 'null'] },
     steps: { type: ['number', 'null'] },
     bodyWeightKg: { type: ['number', 'null'] },
+    bodyFatPct: { type: ['number', 'null'] },
+    leanMassKg: { type: ['number', 'null'] },
+    waistCm: { type: ['number', 'null'] },
   },
 } as const;
 
@@ -35,6 +38,11 @@ const healthSyncBody = {
     bodyWeightLbs: { type: ['number', 'null'] },
     calories: { type: ['number', 'null'] },
     proteinG: { type: ['number', 'null'] },
+    bodyFatPct: { type: ['number', 'null'] },
+    leanMassKg: { type: ['number', 'null'] },
+    leanMassLbs: { type: ['number', 'null'] },
+    waistCm: { type: ['number', 'null'] },
+    waistIn: { type: ['number', 'null'] },
   },
 } as const;
 
@@ -59,6 +67,9 @@ const syncBatchBody = {
           bodyWeightKg: { type: ['number', 'null'] },
           calories: { type: ['number', 'null'] },
           proteinG: { type: ['number', 'null'] },
+          bodyFatPct: { type: ['number', 'null'] },
+          leanMassKg: { type: ['number', 'null'] },
+          waistCm: { type: ['number', 'null'] },
         },
       },
     },
@@ -72,7 +83,7 @@ const importSamplesBody = {
   properties: {
     type: {
       type: 'string',
-      enum: ['hrv', 'restingHr', 'sleep', 'steps', 'bodyWeight', 'calories'],
+      enum: ['hrv', 'restingHr', 'sleep', 'steps', 'bodyWeight', 'calories', 'bodyFat', 'leanMass', 'waist'],
     },
     samples: {
       type: 'array',
@@ -105,9 +116,13 @@ export async function healthRoutes(app: FastifyInstance) {
       proteinG?: number;
       steps?: number;
       bodyWeightKg?: number;
+      bodyFatPct?: number;
+      leanMassKg?: number;
+      waistCm?: number;
     };
   }>('/health-snapshots', { schema: { body: healthSnapshotBody } }, async (req, reply) => {
-    const result = db.insert(schema.healthSnapshots).values(req.body).returning().get();
+    const values = { ...req.body, bodyFatPct: normalizeBodyFatPct(req.body.bodyFatPct) ?? undefined };
+    const result = db.insert(schema.healthSnapshots).values(values).returning().get();
     return reply.status(201).send(result);
   });
 
@@ -122,6 +137,11 @@ export async function healthRoutes(app: FastifyInstance) {
       bodyWeightLbs?: number;
       calories?: number;
       proteinG?: number;
+      bodyFatPct?: number;
+      leanMassKg?: number;
+      leanMassLbs?: number;
+      waistCm?: number;
+      waistIn?: number;
     };
   }>('/health/sync', { schema: { body: healthSyncBody } }, async (req, reply) => {
     // The user's calendar day, not the server's: Fly runs in UTC, so server-local
@@ -139,8 +159,16 @@ export async function healthRoutes(app: FastifyInstance) {
       : (raw.bodyWeightKg || null);
     const calories = raw.calories || null;
     const proteinG = raw.proteinG || null;
+    // Leanness (#132): body fat as percent or fraction; lean mass and waist in either unit
+    const bodyFatPct = normalizeBodyFatPct(raw.bodyFatPct);
+    const leanMassKg = raw.leanMassLbs
+      ? Math.round(lbsToKg(raw.leanMassLbs) * 100) / 100
+      : (raw.leanMassKg || null);
+    const waistCm = raw.waistIn
+      ? Math.round(inchesToCm(raw.waistIn) * 10) / 10
+      : (raw.waistCm || null);
 
-    const fields = { hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG };
+    const fields = { hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm };
     const present = Object.entries(fields).filter(([, v]) => v != null).map(([k]) => k);
     const missing = Object.entries(fields).filter(([, v]) => v == null).map(([k]) => k);
     req.log.info({ date, present, missing, raw: req.body }, `health/sync for ${date} — fields: ${present.join(', ') || 'none'}`);
@@ -157,7 +185,10 @@ export async function healthRoutes(app: FastifyInstance) {
         steps = COALESCE(${steps ?? null}, steps),
         body_weight_kg = COALESCE(${bodyWeightKg ?? null}, body_weight_kg),
         calories = COALESCE(${calories ?? null}, calories),
-        protein_g = COALESCE(${proteinG ?? null}, protein_g)
+        protein_g = COALESCE(${proteinG ?? null}, protein_g),
+        body_fat_pct = COALESCE(${bodyFatPct}, body_fat_pct),
+        lean_mass_kg = COALESCE(${leanMassKg}, lean_mass_kg),
+        waist_cm = COALESCE(${waistCm}, waist_cm)
         WHERE date = ${date}`);
       const updated = db.all<Record<string, unknown>>(
         sql`SELECT * FROM health_snapshots WHERE date = ${date} LIMIT 1`
@@ -168,7 +199,7 @@ export async function healthRoutes(app: FastifyInstance) {
 
     const result = db
       .insert(schema.healthSnapshots)
-      .values({ date, hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG })
+      .values({ date, hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm })
       .returning()
       .get();
     req.log.info({ date, action: 'inserted', result }, `health/sync inserted new row for ${date}`);
@@ -187,6 +218,9 @@ export async function healthRoutes(app: FastifyInstance) {
         bodyWeightKg?: number;
         calories?: number;
         proteinG?: number;
+        bodyFatPct?: number;
+        leanMassKg?: number;
+        waistCm?: number;
       }>;
     };
   }>('/health/sync-batch', { schema: { body: syncBatchBody } }, async (req, reply) => {
@@ -209,13 +243,17 @@ export async function healthRoutes(app: FastifyInstance) {
             steps = COALESCE(${s.steps ?? null}, steps),
             body_weight_kg = COALESCE(${s.bodyWeightKg ?? null}, body_weight_kg),
             calories = COALESCE(${s.calories ?? null}, calories),
-            protein_g = COALESCE(${s.proteinG ?? null}, protein_g)
+            protein_g = COALESCE(${s.proteinG ?? null}, protein_g),
+            body_fat_pct = COALESCE(${normalizeBodyFatPct(s.bodyFatPct)}, body_fat_pct),
+            lean_mass_kg = COALESCE(${s.leanMassKg ?? null}, lean_mass_kg),
+            waist_cm = COALESCE(${s.waistCm ?? null}, waist_cm)
             WHERE date = ${s.date}`);
           return { date: s.date, action: 'updated' };
         } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g)
+          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g, body_fat_pct, lean_mass_kg, waist_cm)
             VALUES (${s.date}, ${s.restingHr ?? null}, ${s.hrv ?? null}, ${s.sleepHours ?? null},
-                    ${s.steps ?? null}, ${s.bodyWeightKg ?? null}, ${s.calories ?? null}, ${s.proteinG ?? null})`);
+                    ${s.steps ?? null}, ${s.bodyWeightKg ?? null}, ${s.calories ?? null}, ${s.proteinG ?? null},
+                    ${normalizeBodyFatPct(s.bodyFatPct)}, ${s.leanMassKg ?? null}, ${s.waistCm ?? null})`);
           return { date: s.date, action: 'inserted' };
         }
       });
@@ -231,7 +269,7 @@ export async function healthRoutes(app: FastifyInstance) {
   // The Shortcut dumps raw samples; the server aggregates by date.
   app.post<{
     Body: {
-      type: 'hrv' | 'restingHr' | 'sleep' | 'steps' | 'bodyWeight' | 'calories';
+      type: 'hrv' | 'restingHr' | 'sleep' | 'steps' | 'bodyWeight' | 'calories' | 'bodyFat' | 'leanMass' | 'waist';
       samples: Array<{ date: string; value: number }>;
     };
   }>('/health/import-samples', { schema: { body: importSamplesBody } }, async (req, reply) => {
@@ -245,6 +283,9 @@ export async function healthRoutes(app: FastifyInstance) {
       steps: 'steps',
       bodyWeight: 'body_weight_kg',
       calories: 'calories',
+      bodyFat: 'body_fat_pct',
+      leanMass: 'lean_mass_kg',
+      waist: 'waist_cm',
     };
     const column = columnMap[type];
     if (!column) {
@@ -270,8 +311,16 @@ export async function healthRoutes(app: FastifyInstance) {
           agg = values.reduce((a, b) => a + b, 0);
           break;
         case 'bodyWeight':
+        case 'leanMass':
+        case 'waist':
           agg = values[values.length - 1]; // latest reading
           break;
+        case 'bodyFat': {
+          const pct = normalizeBodyFatPct(values[values.length - 1]);
+          if (pct == null) continue; // implausible reading: skip the day
+          agg = pct;
+          break;
+        }
         default: // hrv, restingHr — daily average
           agg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
           break;
@@ -342,13 +391,17 @@ export async function healthRoutes(app: FastifyInstance) {
             steps = COALESCE(${s.steps}, steps),
             body_weight_kg = COALESCE(${s.bodyWeightKg}, body_weight_kg),
             calories = COALESCE(${s.calories}, calories),
-            protein_g = COALESCE(${s.proteinG}, protein_g)
+            protein_g = COALESCE(${s.proteinG}, protein_g),
+            body_fat_pct = COALESCE(${s.bodyFatPct}, body_fat_pct),
+            lean_mass_kg = COALESCE(${s.leanMassKg}, lean_mass_kg),
+            waist_cm = COALESCE(${s.waistCm}, waist_cm)
             WHERE date = ${s.date}`);
           updated++;
         } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g)
+          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g, body_fat_pct, lean_mass_kg, waist_cm)
             VALUES (${s.date}, ${s.restingHr}, ${s.hrv}, ${s.sleepHours},
-                    ${s.steps}, ${s.bodyWeightKg}, ${s.calories}, ${s.proteinG})`);
+                    ${s.steps}, ${s.bodyWeightKg}, ${s.calories}, ${s.proteinG},
+                    ${s.bodyFatPct}, ${s.leanMassKg}, ${s.waistCm})`);
           inserted++;
         }
       }
