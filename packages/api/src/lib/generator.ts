@@ -2,9 +2,10 @@ import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise, getGlobalRecoveryModifier } from './recovery.js';
-import { computeProgressionBatch, type ProgressionDirective, type RepRange } from './progression.js';
+import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult, type RepRange } from './progression.js';
+import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
-import { CARDIO_PATTERN } from 'fitlocal-shared';
+import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, type TrainingMode } from 'fitlocal-shared';
 import type { ExerciseFilter } from './injury.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
@@ -188,6 +189,7 @@ export interface GeneratedWorkout {
   dayType: string;
   globalModifier: number;
   isInCut: boolean;
+  trainingMode: TrainingMode;
   volumeReductionPct?: number;
   programDriven?: boolean;
   injuryLabel?: string;
@@ -316,7 +318,65 @@ function interleaveByMuscle(exercises: ScoredExercise[]): ScoredExercise[] {
   return result;
 }
 
-export function generateWorkout(dayType: string, equipment: string[] | null, db: DB, options?: { supersets?: boolean; durationMinutes?: number; isInCut?: boolean; exerciseFilter?: ExerciseFilter }): GeneratedWorkout {
+export interface GenerateOptions {
+  supersets?: boolean;
+  /** Legacy flag, same as trainingMode: 'cut'. */
+  isInCut?: boolean;
+  trainingMode?: TrainingMode;
+  exerciseFilter?: ExerciseFilter;
+  /** The user's calendar date, for lean-out's once-a-week increase rule. Defaults to today in Chicago. */
+  today?: string;
+}
+
+/** Days between weight increases on one lift in lean-out mode (#132). */
+export const LEANOUT_INCREASE_INTERVAL_DAYS = 7;
+
+function resolveMode(options?: GenerateOptions): TrainingMode {
+  return options?.trainingMode ?? (options?.isInCut ? 'cut' : 'normal');
+}
+
+/**
+ * Apply the recovery and training-mode rules to one exercise's progression.
+ * - Bad recovery day: no increase, one set fewer.
+ * - Cut: no increase.
+ * - Lean-out: an increase is allowed only if the lift has not gone up in the
+ *   last LEANOUT_INCREASE_INTERVAL_DAYS; otherwise hold the current weight.
+ *   Weights are never lowered for the deficit.
+ */
+function applyModeToProgression(
+  prog: ProgressionResult,
+  baseSets: number,
+  mode: TrainingMode,
+  suppressProgression: boolean,
+  increasedRecently: boolean,
+): { suggestedSets: number; suggestedWeightKg: number; directive: ProgressionDirective } {
+  let suggestedSets = baseSets;
+  let suggestedWeightKg = prog.weightKg;
+  let directive = prog.directive;
+
+  // On bad recovery days, suppress progressions
+  if (suppressProgression && directive === 'up') {
+    directive = 'hold';
+    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+    suggestedSets = Math.max(2, suggestedSets - 1);
+  }
+
+  // Cut: maintain current weights, don't progress
+  if (mode === 'cut' && directive === 'up') {
+    directive = 'hold';
+    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+  }
+
+  // Lean-out: weighted lifts may go up once per interval. Bodyweight "up" adds reps, not load, so it stays.
+  if (mode === 'leanout' && directive === 'up' && increasedRecently && prog.classification !== 'bodyweight') {
+    directive = 'hold';
+    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+  }
+
+  return { suggestedSets, suggestedWeightKg, directive };
+}
+
+export function generateWorkout(dayType: string, equipment: string[] | null, db: DB, options?: GenerateOptions & { durationMinutes?: number }): GeneratedWorkout {
   const targetMuscles = DAY_TYPE_MUSCLES[dayType];
   if (!targetMuscles) {
     throw new Error(`Unknown day type: ${dayType}. Use upper, lower, or fullbody.`);
@@ -369,8 +429,10 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
 
   // Pick exercises by muscle group targets, scaled by duration
   const profile = getDurationProfile(options?.durationMinutes);
-  const isInCut = options?.isInCut ?? false;
-  // In cut mode: add a second cardio, reduce one strength slot
+  const mode = resolveMode(options);
+  const isInCut = mode === 'cut';
+  // In cut mode: add a second cardio, reduce one strength slot.
+  // Lean-out keeps every strength slot and one cardio.
   const cutCardioCount = isInCut ? 2 : 1;
   const maxStrength = Math.max(2, profile.maxStrength - (isInCut ? 1 : 0));
 
@@ -396,7 +458,10 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
   const trainerNames = trainerList ? new Set(trainerList) : undefined;
   const selected = interleaveByMuscle(pickByMuscleTargets(scored, targets, trainerNames));
   const coreSelected = scoredCore.slice(0, profile.coreCount);
-  const cardioSelected = scoredCardio.slice(0, cutCardioCount);
+  // Lean-out: low-impact cardio only (calf/shin constraint), if the location has any.
+  const lowImpactCardio = scoredCardio.filter(e => !HIGH_IMPACT_CARDIO_PATTERN.test(e.name));
+  const cardioPool = mode === 'leanout' && lowImpactCardio.length > 0 ? lowImpactCardio : scoredCardio;
+  const cardioSelected = cardioPool.slice(0, cutCardioCount);
 
   const globalModifier = getGlobalRecoveryModifier(db);
   const suppressProgression = globalModifier < 0.85;
@@ -407,27 +472,16 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
     allSelected.map(e => ({ id: e.id, name: e.name })),
     db
   );
+  const increasedRecently = mode === 'leanout'
+    ? recentWeightIncreaseIds(allSelected.map(e => e.id), db, options?.today ?? localDate(), LEANOUT_INCREASE_INTERVAL_DAYS)
+    : new Set<number>();
 
   const buildExercise = (e: ScoredExercise, isCardio: boolean): GeneratedExercise => {
     const prog = progressionMap.get(e.id)!;
 
-    let suggestedSets = prog.sets;
     const suggestedReps = prog.reps;
-    let suggestedWeightKg = prog.weightKg;
-    let directive = prog.directive;
-
-    // On bad recovery days, suppress progressions
-    if (suppressProgression && directive === 'up') {
-      directive = 'hold';
-      suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
-      suggestedSets = Math.max(2, suggestedSets - 1);
-    }
-
-    // In cut mode: maintain current weights, don't progress
-    if (isInCut && directive === 'up') {
-      directive = 'hold';
-      suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
-    }
+    const { suggestedSets, suggestedWeightKg, directive } =
+      applyModeToProgression(prog, prog.sets, mode, suppressProgression, increasedRecently.has(e.id));
 
     return {
       id: e.id,
@@ -486,7 +540,7 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
     assignSupersets(exercises);
   }
 
-  return { dayType, globalModifier, isInCut, exercises };
+  return { dayType, globalModifier, isInCut, trainingMode: mode, exercises };
 }
 
 export interface ProgramExerciseInput {
@@ -501,11 +555,12 @@ export function generateFromProgram(
   dayType: string,
   programExercises: ProgramExerciseInput[],
   db: DB,
-  options?: { supersets?: boolean; isInCut?: boolean; exerciseFilter?: ExerciseFilter },
+  options?: GenerateOptions,
 ): GeneratedWorkout {
   const globalModifier = getGlobalRecoveryModifier(db);
   const suppressProgression = globalModifier < 0.85;
-  const isInCut = options?.isInCut ?? false;
+  const mode = resolveMode(options);
+  const isInCut = mode === 'cut';
 
   // Look up exercises by ID, compute progression for weight suggestions
   const exerciseIds = programExercises
@@ -529,6 +584,9 @@ export function generateFromProgram(
     exerciseRows.map(e => ({ id: e.id, name: e.name })),
     db,
   );
+  const increasedRecently = mode === 'leanout'
+    ? recentWeightIncreaseIds(exerciseIds, db, options?.today ?? localDate(), LEANOUT_INCREASE_INTERVAL_DAYS)
+    : new Set<number>();
 
   // Batch-fetch last performed dates
   const lastDates = batchLastPerformed(exerciseIds, db);
@@ -552,21 +610,9 @@ export function generateFromProgram(
       ? (pe.targetReps.toUpperCase() === 'AMRAP' ? prog.repRange.max : parseInt(pe.targetReps) || prog.reps)
       : prog.reps;
 
-    let suggestedSets = targetSets;
     const suggestedReps = targetReps;
-    let suggestedWeightKg = prog.weightKg;
-    let directive = prog.directive;
-
-    if (suppressProgression && directive === 'up') {
-      directive = 'hold';
-      suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
-      suggestedSets = Math.max(2, suggestedSets - 1);
-    }
-
-    if (isInCut && directive === 'up') {
-      directive = 'hold';
-      suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
-    }
+    const { suggestedSets, suggestedWeightKg, directive } =
+      applyModeToProgression(prog, targetSets, mode, suppressProgression, increasedRecently.has(row.id));
 
     const lastDate = lastDates.get(row.id);
     let daysSince = 7;
@@ -609,7 +655,7 @@ export function generateFromProgram(
   }
 
   return {
-    dayType, globalModifier, isInCut, programDriven: true, exercises,
+    dayType, globalModifier, isInCut, trainingMode: mode, programDriven: true, exercises,
     ...(injuryRemoved.length > 0 ? { injuryRemoved } : {}),
   };
 }

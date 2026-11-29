@@ -462,3 +462,43 @@ export function computeProgressionBatch(
 function round(kg: number): number {
   return Math.round(kg * 100) / 100;
 }
+
+/** Whole days from date a to date b (both YYYY-MM-DD). */
+function dayDiff(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Exercises whose working weight went up within the last `withinDays` days (#132).
+ * A session counts as an increase when its heaviest working set is heavier than
+ * the heaviest working set of the session before it. Lean-out mode uses this to
+ * allow at most one weight increase per lift per `withinDays`.
+ *
+ * @param today the user's calendar date (America/Chicago), YYYY-MM-DD
+ */
+export function recentWeightIncreaseIds(exerciseIds: number[], db: DB, today: string, withinDays = 7): Set<number> {
+  const result = new Set<number>();
+  if (exerciseIds.length === 0) return result;
+  const rows = db.all<{ exercise_id: number; workout_date: string; max_kg: number }>(
+    sql`SELECT we.exercise_id, w.date as workout_date, MAX(s.weight_kg) as max_kg
+    FROM sets s
+    JOIN workout_exercises we ON s.workout_exercise_id = we.id
+    JOIN workouts w ON we.workout_id = w.id
+    WHERE we.exercise_id IN (${sql.join(exerciseIds.map(id => sql`${id}`), sql`, `)})
+      AND s.is_warmup = 0
+      AND s.reps > 0
+      AND s.weight_kg > 0
+      AND w.date <= ${today}
+    GROUP BY we.exercise_id, w.date
+    ORDER BY we.exercise_id, w.date`
+  );
+  let prev: { exercise_id: number; max_kg: number } | null = null;
+  for (const r of rows) {
+    if (prev && prev.exercise_id === r.exercise_id && r.max_kg > prev.max_kg
+        && dayDiff(r.workout_date, today) < withinDays) {
+      result.add(r.exercise_id);
+    }
+    prev = r;
+  }
+  return result;
+}

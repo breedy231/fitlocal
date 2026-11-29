@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { KG_TO_LBS, weeklyWeightRateLbs } from 'fitlocal-shared';
 import { localDate } from '../lib/session-window.js';
+import { getTrainingMode } from '../lib/training-mode.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const updateGoalsBody = {
@@ -17,8 +18,24 @@ const updateGoalsBody = {
     cutStartDate: { type: ['string', 'null'] },
     cutEndDate: { type: ['string', 'null'] },
     maxHr: { type: ['number', 'null'] },
+    goalMode: { type: ['string', 'null'], enum: ['leanout', null] },
+    goalModeStartDate: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
   },
 } as const;
+
+function goalsResponse(g: any) {
+  return {
+    maintenanceCalories: g.maintenance_calories,
+    targetCalories: g.target_calories,
+    targetProteinG: g.target_protein_g,
+    targetWeightKg: g.target_weight_kg,
+    cutStartDate: g.cut_start_date,
+    cutEndDate: g.cut_end_date,
+    maxHr: g.max_hr,
+    goalMode: g.goal_mode ?? null,
+    goalModeStartDate: g.goal_mode_start_date ?? null,
+  };
+}
 
 export async function goalRoutes(app: FastifyInstance) {
   // GET /goals — returns current goals or empty defaults
@@ -33,19 +50,16 @@ export async function goalRoutes(app: FastifyInstance) {
         cutStartDate: null,
         cutEndDate: null,
         maxHr: null,
+        goalMode: null,
+        goalModeStartDate: null,
       };
     }
-    const g = row[0];
-    return {
-      maintenanceCalories: g.maintenance_calories,
-      targetCalories: g.target_calories,
-      targetProteinG: g.target_protein_g,
-      targetWeightKg: g.target_weight_kg,
-      cutStartDate: g.cut_start_date,
-      cutEndDate: g.cut_end_date,
-      maxHr: g.max_hr,
-    };
+    return goalsResponse(row[0]);
   });
+
+  // GET /goals/training-mode — the mode the generator uses today, and why a
+  // set lean-out mode isn't on yet (start date ahead, or re-entry still running).
+  app.get('/goals/training-mode', async () => getTrainingMode(db, localDate()));
 
   // PUT /goals — upsert the single goals row
   app.put<{
@@ -57,10 +71,12 @@ export async function goalRoutes(app: FastifyInstance) {
       cutStartDate?: string | null;
       cutEndDate?: string | null;
       maxHr?: number | null;
+      goalMode?: 'leanout' | null;
+      goalModeStartDate?: string | null;
     };
   }>('/goals', { schema: { body: updateGoalsBody } }, async (req) => {
     const body = req.body;
-    const { maintenanceCalories, targetCalories, targetProteinG, targetWeightKg, cutStartDate, cutEndDate, maxHr } = body;
+    const { maintenanceCalories, targetCalories, targetProteinG, targetWeightKg, cutStartDate, cutEndDate, maxHr, goalMode, goalModeStartDate } = body;
 
     // Omitted key = leave the column alone; explicit null = clear it.
     const has = (k: keyof typeof body) => body[k] !== undefined;
@@ -69,8 +85,8 @@ export async function goalRoutes(app: FastifyInstance) {
 
     if (existing.length === 0) {
       db.run(sql`
-        INSERT INTO user_goals (maintenance_calories, target_calories, target_protein_g, target_weight_kg, cut_start_date, cut_end_date, max_hr, updated_at)
-        VALUES (${maintenanceCalories ?? null}, ${targetCalories ?? null}, ${targetProteinG ?? null}, ${targetWeightKg ?? null}, ${cutStartDate ?? null}, ${cutEndDate ?? null}, ${maxHr ?? null}, datetime('now'))
+        INSERT INTO user_goals (maintenance_calories, target_calories, target_protein_g, target_weight_kg, cut_start_date, cut_end_date, max_hr, goal_mode, goal_mode_start_date, updated_at)
+        VALUES (${maintenanceCalories ?? null}, ${targetCalories ?? null}, ${targetProteinG ?? null}, ${targetWeightKg ?? null}, ${cutStartDate ?? null}, ${cutEndDate ?? null}, ${maxHr ?? null}, ${goalMode ?? null}, ${goalModeStartDate ?? null}, datetime('now'))
       `);
     } else {
       db.run(sql`
@@ -82,6 +98,8 @@ export async function goalRoutes(app: FastifyInstance) {
           cut_start_date = CASE WHEN ${has('cutStartDate') ? 1 : 0} THEN ${cutStartDate ?? null} ELSE cut_start_date END,
           cut_end_date = CASE WHEN ${has('cutEndDate') ? 1 : 0} THEN ${cutEndDate ?? null} ELSE cut_end_date END,
           max_hr = CASE WHEN ${has('maxHr') ? 1 : 0} THEN ${maxHr ?? null} ELSE max_hr END,
+          goal_mode = CASE WHEN ${has('goalMode') ? 1 : 0} THEN ${goalMode ?? null} ELSE goal_mode END,
+          goal_mode_start_date = CASE WHEN ${has('goalModeStartDate') ? 1 : 0} THEN ${goalModeStartDate ?? null} ELSE goal_mode_start_date END,
           updated_at = datetime('now')
         WHERE id = ${existing[0].id}
       `);
@@ -89,16 +107,7 @@ export async function goalRoutes(app: FastifyInstance) {
 
     // Return the saved goals
     const saved = db.all(sql`SELECT * FROM user_goals LIMIT 1`) as any[];
-    const g = saved[0];
-    return {
-      maintenanceCalories: g.maintenance_calories,
-      targetCalories: g.target_calories,
-      targetProteinG: g.target_protein_g,
-      targetWeightKg: g.target_weight_kg,
-      cutStartDate: g.cut_start_date,
-      cutEndDate: g.cut_end_date,
-      maxHr: g.max_hr,
-    };
+    return goalsResponse(saved[0]);
   });
 
   // GET /goals/daily-nutrition — today's intake vs targets

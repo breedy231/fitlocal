@@ -4,7 +4,7 @@
   import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
   import { onMount } from 'svelte';
-  import type { UserGoals, EquipmentProfile } from 'fitlocal-shared';
+  import type { UserGoals, EquipmentProfile, TrainingModeStatus } from 'fitlocal-shared';
   import InjuryCard from '$lib/InjuryCard.svelte';
 
   const KG_TO_LBS = 2.20462;
@@ -12,6 +12,57 @@
 
   // Cut phase goals
   const goalsCache = cachedGet<UserGoals>('/goals');
+  const trainingModeCache = cachedGet<TrainingModeStatus>('/goals/training-mode');
+
+  // Lean-out goal mode (#132): lose fat, keep muscle. Can be set ahead of time
+  // with a start date; it stays off while a re-entry plan is running.
+  let leanoutOn = $state(false);
+  let leanoutStart = $state('');
+  let leanoutLoaded = $state(false);
+  let leanoutSaving = $state(false);
+
+  $effect(() => {
+    const g = goalsCache.data;
+    if (g && !leanoutLoaded) {
+      leanoutLoaded = true;
+      leanoutOn = g.goalMode === 'leanout';
+      leanoutStart = g.goalModeStartDate ?? '';
+    }
+  });
+
+  const leanoutStatus = $derived.by(() => {
+    const t = trainingModeCache.data;
+    if (!t || goalsCache.data?.goalMode !== 'leanout') return null;
+    if (t.mode === 'leanout') return 'On now';
+    if (t.pending?.reason === 'starts_later') {
+      return `Starts ${new Date(t.pending.startDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+    }
+    if (t.pending?.reason === 'reentry') {
+      return `Waiting for re-entry to finish (week ${t.pending.week} of ${t.pending.totalWeeks})`;
+    }
+    return null;
+  });
+
+  async function saveLeanout(on: boolean) {
+    leanoutSaving = true;
+    try {
+      await api('/goals', {
+        method: 'PUT',
+        body: JSON.stringify({
+          goalMode: on ? 'leanout' : null,
+          goalModeStartDate: on && leanoutStart ? leanoutStart : null,
+        }),
+      });
+      leanoutOn = on;
+      if (!on) leanoutStart = '';
+      invalidateAfterMutation('/goals');
+      showToast(on ? 'Lean-out mode saved' : 'Lean-out mode off', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save', 'error');
+    } finally {
+      leanoutSaving = false;
+    }
+  }
   let goalsLoaded = $state(false);
   let cutMaintenance = $state('');
   let cutTargetCal = $state('');
@@ -483,6 +534,43 @@
   <h1 class="text-2xl font-bold mb-6">Settings</h1>
   <div class="space-y-4">
     <InjuryCard />
+
+    <!-- Lean-out goal mode -->
+    <div class="rounded-xl p-4" style="background-color: #1a1a1a;">
+      <h2 class="font-medium mb-1">Lean-out Mode</h2>
+      <p class="text-sm text-neutral-400 mb-4">Lose fat and keep muscle. Weights stay heavy, each lift goes up at most once a week, cardio is one low-impact block, and sets are only cut for poor recovery, not for calories. Re-entry and the injury filter still come first.</p>
+
+      <div class="space-y-3">
+        <div>
+          <label for="leanout-start" class="text-xs text-neutral-500 block mb-1">Start date (blank = now)</label>
+          <input
+            id="leanout-start"
+            type="date"
+            bind:value={leanoutStart}
+            class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none min-h-[44px]"
+          />
+        </div>
+        {#if leanoutStatus}
+          <p class="text-sm text-emerald-400">{leanoutStatus}</p>
+        {/if}
+        <button
+          onclick={() => saveLeanout(true)}
+          disabled={leanoutSaving}
+          class="w-full py-3 px-4 rounded-lg bg-green-600 text-white font-medium text-sm min-h-[48px] disabled:opacity-50"
+        >
+          {leanoutSaving ? 'Saving...' : leanoutOn ? 'Save Lean-out' : 'Turn On Lean-out'}
+        </button>
+        {#if leanoutOn}
+          <button
+            onclick={() => saveLeanout(false)}
+            disabled={leanoutSaving}
+            class="w-full py-3 px-4 rounded-lg bg-neutral-800 text-red-400 font-medium text-sm min-h-[48px] disabled:opacity-50"
+          >
+            Turn off lean-out
+          </button>
+        {/if}
+      </div>
+    </div>
 
     <!-- Cut Phase -->
     <div class="rounded-xl p-4" style="background-color: #1a1a1a;">

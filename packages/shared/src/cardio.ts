@@ -18,3 +18,11 @@
  */
 export const CARDIO_PATTERN =
   /\b(?:treadmill|elliptical|cycling|rowing|rower|stair\s*(?:stepper|climber|master)|bike|jog(?:ging)?|sprinting|running|swimming|hiking|walking(?!\s+lunge))\b/i;
+
+/**
+ * Cardio that loads the calves and shins hard (running, jogging, sprinting).
+ * Lean-out mode leaves these out so cardio doesn't eat into lifting recovery,
+ * and to protect the lower legs. Apply it only to names that already match
+ * CARDIO_PATTERN. Same rule: whole words with \b boundaries.
+ */
+export const HIGH_IMPACT_CARDIO_PATTERN = /\b(?:running|jog(?:ging)?|sprinting)\b/i;

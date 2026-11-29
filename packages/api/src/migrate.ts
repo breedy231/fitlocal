@@ -271,6 +271,18 @@ sqlite.exec(`
 // an age-based estimate or skip zones. Edited from Settings via user_goals.
 try { sqlite.exec('ALTER TABLE user_goals ADD COLUMN max_hr INTEGER'); } catch { /* exists */ }
 
+// Goal mode (#132): 'leanout' = lose fat while keeping muscle. Replaces the
+// dated cut window for that goal; goal_mode_start_date lets it switch itself on
+// later (e.g. when the re-entry phase ends). Null mode = legacy cut dates apply.
+for (const ddl of [
+  'ALTER TABLE user_goals ADD COLUMN goal_mode TEXT',
+  'ALTER TABLE user_goals ADD COLUMN goal_mode_start_date TEXT',
+]) {
+  try { sqlite.exec(ddl); } catch (e) {
+    if (!String((e as Error).message).includes('duplicate column name')) throw e;
+  }
+}
+
 // Per-workout heart-rate samples (#59). Apple Watch HR is captured by an iOS
 // Shortcut and POSTed to /hr-samples; the server buckets each sample into the
 // workout whose [started_at, ended_at] window contains it (so capture needs no

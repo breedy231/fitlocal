@@ -7,13 +7,15 @@ import {
   computeReentry,
   type ReentryResponse,
 } from 'fitlocal-shared';
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import type * as schemaTypes from '../schema/index.js';
 import { db } from '../db.js';
 import { getActiveRestriction } from '../lib/injury.js';
 import { localDate } from '../lib/session-window.js';
 
 /** Dates of workouts with at least one logged set on a strength exercise. */
-export function strengthWorkoutDates(): string[] {
-  const rows = db.all<{ date: string; name: string }>(sql`
+export function strengthWorkoutDates(database: BetterSQLite3Database<typeof schemaTypes> = db): string[] {
+  const rows = database.all<{ date: string; name: string }>(sql`
     SELECT DISTINCT w.date, e.name
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id

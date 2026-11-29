@@ -82,3 +82,33 @@ describe('GET /goals/weight-trend weekly rate', () => {
     }
   });
 });
+
+describe('goal mode (#132)', () => {
+  it('saves lean-out with a start date and reports it as pending before then', async () => {
+    const g = await put({ goalMode: 'leanout', goalModeStartDate: '2999-01-01' });
+    expect(g.goalMode).toBe('leanout');
+    expect(g.goalModeStartDate).toBe('2999-01-01');
+    const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
+    expect(t).toEqual({ mode: 'normal', pending: { reason: 'starts_later', startDate: '2999-01-01' } });
+  });
+
+  it('is on when the start date is cleared (no workouts, so no re-entry)', async () => {
+    await put({ goalModeStartDate: null });
+    const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
+    expect(t).toEqual({ mode: 'leanout', pending: null });
+  });
+
+  it('rejects an unknown mode and a malformed date', async () => {
+    for (const payload of [{ goalMode: 'bulk' }, { goalModeStartDate: '12/10/2026' }]) {
+      const res = await app.inject({ method: 'PUT', url: '/goals', payload });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it('turning it off clears the mode', async () => {
+    const g = await put({ goalMode: null, goalModeStartDate: null });
+    expect(g.goalMode).toBeNull();
+    const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
+    expect(t.mode).toBe('normal');
+  });
+});

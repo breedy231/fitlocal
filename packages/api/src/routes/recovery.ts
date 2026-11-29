@@ -2,6 +2,8 @@ import { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { computeAllMuscleRecoveries } from '../lib/recovery.js';
+import { getTrainingMode } from '../lib/training-mode.js';
+import { localDate } from '../lib/session-window.js';
 
 const MUSCLE_GROUPS = [
   'chest', 'shoulders', 'triceps', 'back', 'biceps',
@@ -166,13 +168,10 @@ export async function recoveryRoutes(app: FastifyInstance) {
       return { suggest: false, reason: 'Not enough data (need 3+ weeks)', consecutiveWeeks: 0 };
     }
 
-    // Check if currently in a cut phase
-    const today = new Date().toISOString().slice(0, 10);
-    const goals = db.all<{ cut_start_date: string | null; cut_end_date: string | null }>(
-      sql`SELECT cut_start_date, cut_end_date FROM user_goals LIMIT 1`
-    );
-    const isInCut = goals.length > 0 && goals[0].cut_start_date && goals[0].cut_end_date &&
-      today >= goals[0].cut_start_date && today <= goals[0].cut_end_date;
+    // In a deficit (cut or lean-out), fatigue builds faster. Lean-out takes its
+    // volume trims from this signal instead of from daily calories (#132).
+    const mode = getTrainingMode(db, localDate()).mode;
+    const isInCut = mode === 'cut' || mode === 'leanout';
 
     // Count consecutive weeks of increasing volume
     let consecutive = 0;
@@ -193,7 +192,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
       isInCut: !!isInCut,
       message: suggest
         ? isInCut
-          ? `You've increased volume for ${consecutive} straight weeks during a cut. Recovery is reduced in a deficit — consider a deload week (reduce volume 40%).`
+          ? `You've increased volume for ${consecutive} straight weeks in a calorie deficit. Recovery is reduced in a deficit — consider a deload week (reduce volume 40%).`
           : `You've increased volume for ${consecutive} straight weeks. Consider reducing volume 40% this week.`
         : null,
       weeklyVolumes: rows.map(r => ({ week: r.week, volume: Math.round(r.weeklyVolume) })),
