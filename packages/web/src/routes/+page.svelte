@@ -8,6 +8,7 @@
   import NutritionCard from '$lib/NutritionCard.svelte';
   import CutProgressCard from '$lib/CutProgressCard.svelte';
   import ReentryCard from '$lib/ReentryCard.svelte';
+  import LeanoutCard from '$lib/LeanoutCard.svelte';
   import Expandable from '$lib/Expandable.svelte';
   import BarChart from '$lib/BarChart.svelte';
   import type {
@@ -282,6 +283,9 @@
         <CutProgressCard data={weeklyProgress} />
       </section>
     {/if}
+
+    <!-- Lean-out progress (renders nothing unless lean-out mode is set) -->
+    <LeanoutCard />
 
     <!-- Monthly Challenge -->
     {#if challenge}

@@ -133,6 +133,9 @@ export const healthSnapshots = sqliteTable('health_snapshots', {
   proteinG: real('protein_g'),
   steps: integer('steps'),
   bodyWeightKg: real('body_weight_kg'),
+  bodyFatPct: real('body_fat_pct'),
+  leanMassKg: real('lean_mass_kg'),
+  waistCm: real('waist_cm'),
 });
 
 export const routines = sqliteTable('routines', {
