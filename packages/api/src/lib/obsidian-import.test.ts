@@ -61,3 +61,69 @@ Running - Treadmill
     expect(p.exercises[0].sets).toHaveLength(3);
   });
 });
+
+// Edge cases pinned before the log-page split. "it.fails" marks a real bug that
+// is recorded here and deliberately NOT fixed in this change.
+describe('parseObsidianWorkout edge cases', () => {
+  it('accepts the short "2 RIR" form', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n3 sets x 8 reps x 135 lbs\n2 RIR');
+    expect(p.exercises[0].sets.map((s) => s.rir)).toEqual([2, 2, 2]);
+  });
+
+  it('accepts singular units, decimals, any letter case and CRLF line endings', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\r\nBench Press\r\n1 set x 1 rep x 225.5 lb\r\nPull Up\r\n3 Sets X 8 Reps\r\n');
+    expect(p.exercises).toEqual([
+      { name: 'Bench Press', sets: [{ reps: 1, weightLbs: 225.5 }] },
+      { name: 'Pull Up', sets: [{ reps: 8 }, { reps: 8 }, { reps: 8 }] },
+    ]);
+  });
+
+  it('skips leading blank lines and returns a null date when the title has none', () => {
+    const p = parseObsidianWorkout('\n\nPull Day\n\nPull Up\n3 sets x 8 reps\n');
+    expect(p.date).toBeNull();
+    expect(p.notes).toBe('Pull Day');
+    expect(p.exercises.map((e) => e.name)).toEqual(['Pull Up']);
+  });
+
+  it('ignores a treadmill incline line instead of reading it as an exercise', () => {
+    const p = parseObsidianWorkout('Legs 2026-01-02\nTreadmill\n1.0 incline\n48 mins');
+    expect(p.exercises).toEqual([{ name: 'Treadmill', sets: [{ durationMin: 48 }] }]);
+  });
+
+  it('a set line before any exercise name lands on an "Unknown" exercise', () => {
+    const p = parseObsidianWorkout('2026-01-02\n3 sets x 8 reps x 135 lbs');
+    expect(p.exercises.map((e) => [e.name, e.sets.length])).toEqual([['Unknown', 3]]);
+  });
+
+  it('cardio lines never get an RIR', () => {
+    const p = parseObsidianWorkout('Legs 2026-01-02\nTreadmill\n48 mins\n2 RIR');
+    expect(p.exercises[0].sets).toEqual([{ durationMin: 48 }]);
+  });
+
+  // BUG: only the FIRST "reps x lbs" line of an exercise is read as a set. A
+  // second warm-up line becomes a phantom exercise named "8 reps x 95 lbs", and
+  // the working sets that follow are attached to that phantom.
+  it.fails('BUG: two warm-up lines stay on one exercise', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n10 reps x 45 lbs\n8 reps x 95 lbs\n3 sets x 8 reps x 135 lbs');
+    expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press']);
+    expect(p.exercises[0].sets).toHaveLength(5);
+  });
+
+  // BUG (same cause): a single-set line after the working line, e.g. a heavy
+  // top set, becomes an empty phantom exercise and the set itself is lost.
+  it.fails('BUG: a single-set line after the working line is kept as a set', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n3 sets x 8 reps x 135 lbs\n1 reps x 185 lbs');
+    expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press']);
+    expect(p.exercises[0].sets).toHaveLength(4);
+  });
+
+  // BUG: one cardio session written as "48 mins" + "4.45 mi" is split into two
+  // sets, one with only a duration and one with only a distance, so the
+  // imported workout shows two cardio sets and neither has a pace. (The test
+  // above, 'classifies cardio lines as duration/distance', pins the current
+  // two-set output.)
+  it.fails('BUG: minutes + miles of one cardio session are one set', () => {
+    const p = parseObsidianWorkout('Legs 2026-01-02\nTreadmill\n48 mins\n4.45 mi');
+    expect(p.exercises[0].sets).toEqual([{ durationMin: 48, distanceMi: 4.45 }]);
+  });
+});
