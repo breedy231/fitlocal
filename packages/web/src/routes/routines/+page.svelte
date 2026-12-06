@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, getApiBase, getAuthHeaders, isNetworkError } from '$lib/api';
+  import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
   import type { Routine, RoutineCreateResponse } from 'fitlocal-shared';
 
@@ -106,6 +107,9 @@
       const result: { id: number; name: string; exercisesImported: number } = await res.json();
       importResult = `Imported "${result.name}" — ${result.exercisesImported} exercises`;
       showToast(importResult, 'success');
+      // The raw fetch above skips api()'s cache clearing; do it here so the
+      // reload below (and the service worker) can't serve the pre-import list.
+      invalidateAfterMutation('/routines/import-json');
       await loadRoutines();
     } catch (err: any) {
       importResult = isNetworkError(err) ? "Can't reach the server. Try again." : (err.message || 'Import failed');
@@ -203,7 +207,7 @@
           </button>
           <button
             onclick={() => exportRoutine(routine.id, routine.name)}
-            class="absolute top-1 right-11 w-11 h-11 rounded-lg flex items-center justify-center text-neutral-600 hover:text-blue-400 hover:bg-neutral-800 transition-colors"
+            class="absolute top-1 right-14 w-11 h-11 rounded-lg flex items-center justify-center text-neutral-600 hover:text-blue-400 hover:bg-neutral-800 transition-colors"
             title="Export as JSON"
             aria-label="Export {routine.name} as JSON"
           >
@@ -211,7 +215,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
             </svg>
           </button>
-          <h3 class="font-medium mb-1 pr-24">{routine.name}</h3>
+          <h3 class="font-medium mb-1 pr-28">{routine.name}</h3>
           <p class="text-sm text-neutral-400">
             {routine.exercises.length} exercises
             <span class="text-neutral-600 ml-1">
