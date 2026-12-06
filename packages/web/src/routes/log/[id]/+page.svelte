@@ -49,29 +49,38 @@
   let swapReason: 'equipment' | 'variation' | null = $state(null);
   let swapCandidates: Record<number, GeneratedAlternative[] | 'loading'> = $state({});
 
-  async function prefetchSwapCandidates(w: Workout) {
-    await Promise.all(w.exercises.map(async (ex) => {
-      try {
-        swapCandidates[ex.exerciseId] = 'loading';
-        swapCandidates = { ...swapCandidates };
-        const excludeIds = w.exercises
-          .filter(e => e.exerciseId !== ex.exerciseId)
-          .map(e => e.exerciseId)
-          .join(',');
-        const res = await api<{ alternatives: GeneratedAlternative[] }>(
-          `/generate-workout/replace?exerciseId=${ex.exerciseId}${excludeIds ? `&excludeIds=${excludeIds}` : ''}`
-        );
-        swapCandidates[ex.exerciseId] = res.alternatives.slice(0, 3);
-      } catch {
-        swapCandidates[ex.exerciseId] = [];
-      }
+  async function loadSwapCandidates(w: Workout, exerciseId: number) {
+    try {
+      swapCandidates[exerciseId] = 'loading';
       swapCandidates = { ...swapCandidates };
-    }));
+      const excludeIds = w.exercises
+        .filter(e => e.exerciseId !== exerciseId)
+        .map(e => e.exerciseId)
+        .join(',');
+      const res = await api<{ alternatives: GeneratedAlternative[] }>(
+        `/generate-workout/replace?exerciseId=${exerciseId}${excludeIds ? `&excludeIds=${excludeIds}` : ''}`
+      );
+      swapCandidates[exerciseId] = res.alternatives.slice(0, 3);
+    } catch {
+      swapCandidates[exerciseId] = [];
+    }
+    swapCandidates = { ...swapCandidates };
+  }
+
+  async function prefetchSwapCandidates(w: Workout) {
+    await Promise.all(w.exercises.map((ex) => loadSwapCandidates(w, ex.exerciseId)));
   }
 
   function openInlineSwap(ex: WorkoutExercise) {
     swapInlineExercise = ex;
     swapReason = null;
+    // Exercises swapped or added mid-workout were never prefetched, so load
+    // their candidates on demand (otherwise the panel sits on "Loading…" forever).
+    // Also retry after an earlier failed/empty fetch.
+    const cached = swapCandidates[ex.exerciseId];
+    if (workout && (cached === undefined || (Array.isArray(cached) && cached.length === 0))) {
+      loadSwapCandidates(workout, ex.exerciseId);
+    }
   }
 
   function closeInlineSwap() {
