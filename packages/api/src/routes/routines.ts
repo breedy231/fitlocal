@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { sql, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { computeProgressionBatch, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const createRoutineBody = {
@@ -15,53 +16,40 @@ const createRoutineBody = {
   },
 } as const;
 
-// Normalize exercise name for fuzzy matching (shared logic with programs)
-function normalizeExName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\(.*?\)/g, '')
-    .replace(/^(barbell|dumbbell|cable|machine|smith machine|ez bar|flat|seated|standing|weighted)\s+/g, '')
-    .replace(/\s+(barbell|dumbbell|cable|machine)\s*/g, ' ')
-    .replace(/deadlifts/g, 'deadlift')
-    .replace(/squats/g, 'squat')
-    .replace(/curls/g, 'curl')
-    .replace(/raises/g, 'raise')
-    .replace(/extensions/g, 'extension')
-    .replace(/presses/g, 'press')
-    .replace(/rows/g, 'row')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+// Routine JSON export/import (spec 02). Permissive (additionalProperties:
+// true) like programs' import-json: a file may carry fields from a newer
+// export, and rejecting them would make old installs unable to restore it.
+// `version` and `kind` are optional so a hand-written file works, but if
+// present they must say "routine v1".
+const importRoutineJsonBody = {
+  type: 'object',
+  additionalProperties: true,
+  required: ['name', 'exercises'],
+  properties: {
+    version: { const: 1 },
+    kind: { const: 'routine' },
+    name: { type: 'string', minLength: 1, pattern: '\\S' },
+    exercises: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1, pattern: '\\S' },
+          sets: { type: 'integer', minimum: 1 },
+          reps: { type: 'string', pattern: '\\S' },
+        },
+      },
+    },
+  },
+} as const;
 
-function fuzzyMatchExercise(name: string, allExercises: { id: number; name: string; workouts: number }[]): { id: number; name: string; workouts: number } | null {
-  const norm = normalizeExName(name);
-  if (!norm) return null;
-
-  const exactNormMatches = allExercises.filter(ex => normalizeExName(ex.name) === norm);
-  if (exactNormMatches.length > 0) {
-    exactNormMatches.sort((a, b) => b.workouts - a.workouts);
-    return exactNormMatches[0];
-  }
-
-  const normWords = norm.split(' ').filter(w => w.length > 2);
-  let bestMatch: { id: number; name: string; workouts: number } | null = null;
-  let bestScore = 0;
-  let bestWorkouts = 0;
-
-  for (const ex of allExercises) {
-    const exNorm = normalizeExName(ex.name);
-    const exWords = exNorm.split(' ').filter(w => w.length > 2);
-    const overlap = normWords.filter(w => exWords.includes(w)).length;
-    const score = overlap / Math.max(normWords.length, exWords.length);
-    if (score >= 0.5 && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
-      bestScore = score;
-      bestMatch = ex;
-      bestWorkouts = ex.workouts;
-    }
-  }
-
-  return bestMatch;
-}
+// Defaults for an exercise given as a bare name; shared by POST /routines and
+// the JSON import so the two can't drift.
+const DEFAULT_TARGET_SETS = 3;
+const DEFAULT_TARGET_REPS = '10';
 
 interface RoutineExercise {
   exerciseName: string;
@@ -84,12 +72,7 @@ export async function routineRoutes(app: FastifyInstance) {
     if (!routine) return reply.status(404).send({ error: 'Routine not found' });
 
     // Fetch all exercises with workout counts for fuzzy matching
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id
-    `);
+    const allExercises = loadMatchCandidates(db);
 
     const exercises = routine.exercises as RoutineExercise[];
 
@@ -158,12 +141,7 @@ export async function routineRoutes(app: FastifyInstance) {
     const { name, text } = req.body;
 
     // Fetch all exercises with workout counts
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id
-    `);
+    const allExercises = loadMatchCandidates(db);
 
     // Parse lines: "exercise name" or "3x10 exercise name" or "exercise name 3x10"
     const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
@@ -172,8 +150,8 @@ export async function routineRoutes(app: FastifyInstance) {
     const exercises: RoutineExercise[] = lines.map(line => {
       const match = setsRepsPattern.exec(line);
       let exerciseName: string;
-      let targetSets = 3;
-      let targetReps = '10';
+      let targetSets = DEFAULT_TARGET_SETS;
+      let targetReps = DEFAULT_TARGET_REPS;
 
       if (match) {
         if (match[1]) {
@@ -213,6 +191,65 @@ export async function routineRoutes(app: FastifyInstance) {
       unmatched: exercises.filter(e => e.exerciseId == null).length,
     });
   });
+
+  // Export routine as portable JSON. exerciseId is deliberately omitted: ids
+  // differ between installs, so the importer re-matches by name.
+  app.get<{ Params: { id: string } }>('/routines/:id/export', { schema: { params: idParams } }, async (req, reply) => {
+    const id = parseInt(req.params.id);
+    const routine = db.select().from(schema.routines).where(eq(schema.routines.id, id)).get();
+    if (!routine) return reply.status(404).send({ error: 'Routine not found' });
+
+    reply.header('Content-Disposition', `attachment; filename="${routine.name.replace(/[^a-zA-Z0-9]/g, '_')}.json"`);
+    return {
+      version: 1,
+      kind: 'routine',
+      name: routine.name,
+      exercises: (routine.exercises as RoutineExercise[]).map(ex => ({
+        name: ex.exerciseName,
+        sets: ex.targetSets,
+        reps: ex.targetReps,
+      })),
+    };
+  });
+
+  // Import a routine from the JSON that /routines/:id/export produces.
+  app.post<{ Body: { name: string; exercises: { name: string; sets?: number; reps?: string }[] } }>(
+    '/routines/import-json',
+    {
+      schema: { body: importRoutineJsonBody },
+      // Runs before validation so a program file (it has `days`, no
+      // `exercises`) gets an explanation instead of "required property".
+      preValidation: async (req, reply) => {
+        const b = req.body as { days?: unknown; exercises?: unknown } | null;
+        if (b && typeof b === 'object' && Array.isArray(b.days) && b.exercises === undefined) {
+          return reply.status(400).send({
+            error: 'This looks like a program file, not a routine. Import it from the Programs page.',
+          });
+        }
+      },
+    },
+    async (req, reply) => {
+      const name = req.body.name.trim();
+      const items = req.body.exercises.map(i => ({ ...i, name: i.name.trim() }));
+      const candidates = loadMatchCandidates(db);
+
+      // Same as POST /routines: a matched exercise takes the local exercise's
+      // name, so the name on screen is the exercise whose history drives the
+      // suggested weights. Unmatched names are kept as written, id null.
+      const exercises: RoutineExercise[] = items.map(item => {
+        const match = fuzzyMatchExercise(item.name, candidates);
+        return {
+          exerciseName: match ? match.name : item.name,
+          exerciseId: match ? match.id : null,
+          targetSets: item.sets ?? DEFAULT_TARGET_SETS,
+          targetReps: item.reps ?? DEFAULT_TARGET_REPS,
+        };
+      });
+
+      const result = db.insert(schema.routines).values({ name, exercises }).returning().get();
+      return reply.status(201).send({ id: result.id, name: result.name, exercisesImported: exercises.length });
+    },
+  );
 
   // Delete routine
   app.delete<{ Params: { id: string } }>('/routines/:id', { schema: { params: idParams } }, async (req, reply) => {

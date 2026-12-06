@@ -4,6 +4,7 @@ import { db, schema } from '../db.js';
 import { parseMASPdf } from '../lib/pdf-parser.js';
 import { computeProgression, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
 
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
 // true at every level): this validates external user JSON whose optional
@@ -21,59 +22,6 @@ const importProgramJsonBody = {
     },
   },
 } as const;
-
-// Normalize exercise name for fuzzy matching: lowercase, strip parentheticals, common prefixes, plurals
-function normalizeExName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\(.*?\)/g, '') // remove parentheticals
-    .replace(/^(barbell|dumbbell|cable|machine|smith machine|ez bar|flat|seated|standing|weighted)\s+/g, '')
-    .replace(/\s+(barbell|dumbbell|cable|machine)\s*/g, ' ')
-    .replace(/deadlifts/g, 'deadlift')
-    .replace(/squats/g, 'squat')
-    .replace(/curls/g, 'curl')
-    .replace(/raises/g, 'raise')
-    .replace(/extensions/g, 'extension')
-    .replace(/presses/g, 'press')
-    .replace(/rows/g, 'row')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-// Find best matching exercise from DB by fuzzy name comparison
-// Prefers exercises with workout history over exact-name matches with none
-function fuzzyMatchExercise(name: string, allExercises: { id: number; name: string; workouts: number }[]): { id: number; name: string; workouts: number } | null {
-  const norm = normalizeExName(name);
-  if (!norm) return null;
-
-  // Collect all normalized matches
-  const exactNormMatches = allExercises.filter(ex => normalizeExName(ex.name) === norm);
-  if (exactNormMatches.length > 0) {
-    // Prefer the one with most workout history
-    exactNormMatches.sort((a, b) => b.workouts - a.workouts);
-    return exactNormMatches[0];
-  }
-
-  // Fuzzy: word overlap scoring, with history as tiebreaker
-  const normWords = norm.split(' ').filter(w => w.length > 2);
-  let bestMatch: { id: number; name: string; workouts: number } | null = null;
-  let bestScore = 0;
-  let bestWorkouts = 0;
-
-  for (const ex of allExercises) {
-    const exNorm = normalizeExName(ex.name);
-    const exWords = exNorm.split(' ').filter(w => w.length > 2);
-    const overlap = normWords.filter(w => exWords.includes(w)).length;
-    const score = overlap / Math.max(normWords.length, exWords.length);
-    if (score >= 0.5 && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
-      bestScore = score;
-      bestMatch = ex;
-      bestWorkouts = ex.workouts;
-    }
-  }
-
-  return bestMatch;
-}
 
 export async function programRoutes(app: FastifyInstance) {
 
@@ -152,11 +100,7 @@ export async function programRoutes(app: FastifyInstance) {
         const pEx = pDay.exercises[exIdx];
 
         // Try to match to existing exercise in DB (exact first, then fuzzy)
-        const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-          SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-          FROM exercises e
-          LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-          GROUP BY e.id`);
+        const allExercises = loadMatchCandidates(db);
         // Prefer exact name match WITH history, then fuzzy match with history
         const exactMatches = allExercises.filter(e => e.name.toLowerCase() === pEx.name.toLowerCase());
         exactMatches.sort((a, b) => b.workouts - a.workouts);
@@ -239,11 +183,7 @@ export async function programRoutes(app: FastifyInstance) {
     const data = req.body as any;
 
     // Fetch all exercises for matching
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id`);
+    const allExercises = loadMatchCandidates(db);
 
     const program = db.insert(schema.programs).values({
       name: data.name,
@@ -346,11 +286,7 @@ export async function programRoutes(app: FastifyInstance) {
       .all();
 
     // Enrich with progression data — fuzzy match unlinked exercises on the fly
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id`);
+    const allExercises = loadMatchCandidates(db);
     const enriched = exercises.map(ex => {
       let exerciseId = ex.exerciseId;
 
