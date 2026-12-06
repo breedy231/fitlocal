@@ -54,8 +54,8 @@ suffixes on purpose; `\bextensions\b` would stop matching the first.)
 
 ## Out of scope
 
-- Making the PDF rule the same as the JSON import rule. That changes which
-  exercise a program links to; see `draft-pdf-import-matching-rule.md`.
+- Making the PDF rule the same as the JSON import rule. The stricter PDF
+  rule is intentional (decided by Brendan, Dec 6, 2026): keep it exactly.
 - A route-level test of `import-pdf` (needs a real PDF fixture).
 - Wrapping the import in a transaction.
 
