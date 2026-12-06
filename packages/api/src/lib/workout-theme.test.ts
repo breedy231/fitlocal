@@ -117,18 +117,58 @@ describe('deriveWorkoutType', () => {
   });
 });
 
-// BUG (found while splitting the log page, not fixed here): an exercise swapped
-// in or added mid-workout exists on the log page as { id, name } only, with no
-// primaryMuscles, until the page is reloaded. The post-workout summary card
-// passes that workout to deriveWorkoutType, which throws
-// "Cannot read properties of undefined (reading '0')", so after "Skip Cool
-// Down" the summary never renders and the page stays on the cool-down screen.
-// The workout itself is already saved by then. Reproduced in a browser on the
-// build before and after the split.
-describe('deriveWorkoutType with an exercise added mid-workout', () => {
-  it.fails('BUG: does not throw when an exercise has no primaryMuscles', () => {
-    const added = ex('Barbell Curl');
-    delete (added.exercise as { primaryMuscles?: string[] }).primaryMuscles;
-    expect(() => deriveWorkoutType([ex('Bench Press', ['chest']), added])).not.toThrow();
+// An exercise swapped in or added mid-workout used to exist on the log page as
+// { id, name } only, with no primaryMuscles, until the page was reloaded. The
+// post-workout summary card passes that workout to deriveWorkoutType, which
+// threw "Cannot read properties of undefined (reading '0')", so after "Skip
+// Cool Down" the summary never rendered and the page stayed on the cool-down
+// screen. The log page now carries the muscles, and deriveWorkoutType treats
+// missing muscle data as unclassified so a classification detail can never
+// block the summary again.
+describe('deriveWorkoutType with incomplete muscle data', () => {
+  /** An exercise as the log page used to hold it after a swap/add: no primaryMuscles at all. */
+  function bare(name: string): WorkoutExercise {
+    const e = ex(name);
+    delete (e.exercise as { primaryMuscles?: string[] }).primaryMuscles;
+    return e;
+  }
+
+  it('does not throw when an exercise has no primaryMuscles', () => {
+    expect(() => deriveWorkoutType([ex('Bench Press', ['chest']), bare('Barbell Curl')])).not.toThrow();
+  });
+
+  it('missing primaryMuscles classifies exactly like an empty list', () => {
+    const rest = [ex('Bench Press', ['chest']), ex('Overhead Press', ['shoulders']), ex('Back Squat', ['quads'])];
+    for (const others of [rest, rest.slice(0, 2), rest.slice(0, 1), []]) {
+      expect(deriveWorkoutType([...others, bare('Barbell Curl')])).toBe(deriveWorkoutType([...others, ex('Barbell Curl')]));
+    }
+  });
+
+  it('swap then finish / add then finish / both: the known exercises still decide the type', () => {
+    const push = [ex('Bench Press', ['chest']), ex('Overhead Press', ['shoulders']), ex('Tricep Pushdown', ['triceps'])];
+    // swap: one slot replaced by a bare exercise
+    expect(deriveWorkoutType([bare('Incline Press'), push[1], push[2]])).toBe('push');
+    // add: a bare exercise appended
+    expect(deriveWorkoutType([...push, bare('Chest Fly')])).toBe('push');
+    // both
+    expect(deriveWorkoutType([bare('Incline Press'), push[1], push[2], bare('Chest Fly')])).toBe('push');
+  });
+
+  it('a workout of only unclassified exercises is full_body', () => {
+    expect(deriveWorkoutType([bare('Incline Press'), bare('Chest Fly')])).toBe('full_body');
+  });
+
+  it('a bare cardio exercise is still cardio by name', () => {
+    expect(deriveWorkoutType([bare('Treadmill')])).toBe('cardio');
+  });
+
+  it('null, a non-array, or a missing exercise record are unclassified, not a crash', () => {
+    const nulled = ex('Barbell Curl');
+    (nulled.exercise as unknown as { primaryMuscles: unknown }).primaryMuscles = null;
+    const stringy = ex('Barbell Curl');
+    (stringy.exercise as unknown as { primaryMuscles: unknown }).primaryMuscles = '["biceps"]';
+    const orphan = ex('x');
+    delete (orphan as { exercise?: unknown }).exercise;
+    expect(deriveWorkoutType([ex('Bench Press', ['chest']), nulled, stringy, orphan])).toBe('push');
   });
 });

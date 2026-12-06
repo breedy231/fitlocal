@@ -297,6 +297,28 @@ describe('swap candidates (GET /generate-workout/replace)', () => {
     expect(alts.map((a) => a.id)).not.toContain(swappedIn);
   });
 
+  // The log page builds the swapped-in exercise from the picked alternative, so
+  // the alternative must carry the same muscles a reload (GET /workouts/:id) gives.
+  it('each alternative carries its primaryMuscles, [] when the exercise has none or they are unreadable', async () => {
+    sqlite.prepare('UPDATE exercises SET primary_muscles = ? WHERE id = ?').run('["chest","shoulders"]', ex.inclineBench);
+    sqlite.prepare('UPDATE exercises SET primary_muscles = ? WHERE id = ?').run('{bad', ex.chestFly);
+    try {
+      const res = await app.inject({ method: 'GET', url: `/generate-workout/replace?exerciseId=${ex.bench}` });
+      const alts: { id: number; primaryMuscles?: unknown }[] = res.json().alternatives;
+      const incline = alts.find((a) => a.id === ex.inclineBench);
+      expect(incline?.primaryMuscles).toEqual(['chest', 'shoulders']);
+      expect(alts.find((a) => a.id === ex.chestFly)?.primaryMuscles).toEqual([]);
+      for (const a of alts) expect(Array.isArray(a.primaryMuscles)).toBe(true);
+
+      const w = await startWorkout([{ key: 'bench', sets: 1 }]);
+      expect((await swap(w, w.exercises[0], 'inclineBench', 0)).statusCode).toBe(201);
+      const reloaded = (await getWorkout(w.id)).exercises[0].exercise as { name: string; primaryMuscles?: string[] };
+      expect(reloaded.primaryMuscles).toEqual(incline?.primaryMuscles);
+    } finally {
+      sqlite.prepare("UPDATE exercises SET primary_muscles = '[]' WHERE id IN (?, ?)").run(ex.inclineBench, ex.chestFly);
+    }
+  });
+
   it('unknown exercise id is a 404, missing id a 400', async () => {
     expect((await app.inject({ method: 'GET', url: '/generate-workout/replace?exerciseId=99999999' })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/generate-workout/replace' })).statusCode).toBe(400);

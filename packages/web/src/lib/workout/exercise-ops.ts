@@ -79,17 +79,23 @@ export function buildAddRequest(exerciseId: number, exerciseCount: number): Exer
  * The local entry for an exercise the server just created (swap or add): its
  * sets start unticked and the card starts open. Rest time is the 60s default
  * and there is no PR weight or last performance until the next reload.
+ *
+ * primaryMuscles comes from whatever the user picked (the swap alternative or
+ * the search result), so the post-workout summary groups and themes the
+ * exercise the same way a reload would. Unknown muscles are an empty list,
+ * never undefined.
  */
 export function newLocalExercise(
   created: { id: number; sets: SetData[] },
   exerciseId: number,
   name: string,
   supersetGroup: number | null | undefined,
+  primaryMuscles?: string[] | null,
 ): LogExercise {
   return {
     id: created.id,
     exerciseId,
-    exercise: { id: exerciseId, name },
+    exercise: { id: exerciseId, name, primaryMuscles: Array.isArray(primaryMuscles) ? primaryMuscles : [] },
     sets: created.sets.map((s) => ({ ...s, completed: false })),
     restSeconds: 60,
     expanded: true,
