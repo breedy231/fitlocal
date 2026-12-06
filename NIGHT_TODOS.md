@@ -1,0 +1,4 @@
+- packages/api/src/lib/exercise-name-match.ts:70 fuzzy score threshold 0.5 lets one shared word link different lifts (e.g. "Chest Press" -> "Leg Press"), inheriting wrong progression weights; consider requiring 2+ shared words.
+- packages/api/src/lib/exercise-name-match.ts:34-40 plural replaces (/rows/g, /presses/g...) have no word boundary; they also rewrite substrings.
+- packages/api/src/routes/programs.ts:103 loadMatchCandidates query runs once per exercise inside the PDF-import loop; hoist above the loop.
+- packages/api/src/routes/programs.ts:105 hand-rolled exact match (toLowerCase only) bypasses the shared matcher.

@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { sql, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { computeProgressionBatch, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const createRoutineBody = {
@@ -14,54 +15,6 @@ const createRoutineBody = {
     text: { type: 'string', minLength: 1 },
   },
 } as const;
-
-// Normalize exercise name for fuzzy matching (shared logic with programs)
-function normalizeExName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\(.*?\)/g, '')
-    .replace(/^(barbell|dumbbell|cable|machine|smith machine|ez bar|flat|seated|standing|weighted)\s+/g, '')
-    .replace(/\s+(barbell|dumbbell|cable|machine)\s*/g, ' ')
-    .replace(/deadlifts/g, 'deadlift')
-    .replace(/squats/g, 'squat')
-    .replace(/curls/g, 'curl')
-    .replace(/raises/g, 'raise')
-    .replace(/extensions/g, 'extension')
-    .replace(/presses/g, 'press')
-    .replace(/rows/g, 'row')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function fuzzyMatchExercise(name: string, allExercises: { id: number; name: string; workouts: number }[]): { id: number; name: string; workouts: number } | null {
-  const norm = normalizeExName(name);
-  if (!norm) return null;
-
-  const exactNormMatches = allExercises.filter(ex => normalizeExName(ex.name) === norm);
-  if (exactNormMatches.length > 0) {
-    exactNormMatches.sort((a, b) => b.workouts - a.workouts);
-    return exactNormMatches[0];
-  }
-
-  const normWords = norm.split(' ').filter(w => w.length > 2);
-  let bestMatch: { id: number; name: string; workouts: number } | null = null;
-  let bestScore = 0;
-  let bestWorkouts = 0;
-
-  for (const ex of allExercises) {
-    const exNorm = normalizeExName(ex.name);
-    const exWords = exNorm.split(' ').filter(w => w.length > 2);
-    const overlap = normWords.filter(w => exWords.includes(w)).length;
-    const score = overlap / Math.max(normWords.length, exWords.length);
-    if (score >= 0.5 && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
-      bestScore = score;
-      bestMatch = ex;
-      bestWorkouts = ex.workouts;
-    }
-  }
-
-  return bestMatch;
-}
 
 interface RoutineExercise {
   exerciseName: string;
@@ -84,12 +37,7 @@ export async function routineRoutes(app: FastifyInstance) {
     if (!routine) return reply.status(404).send({ error: 'Routine not found' });
 
     // Fetch all exercises with workout counts for fuzzy matching
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id
-    `);
+    const allExercises = loadMatchCandidates(db);
 
     const exercises = routine.exercises as RoutineExercise[];
 
@@ -158,12 +106,7 @@ export async function routineRoutes(app: FastifyInstance) {
     const { name, text } = req.body;
 
     // Fetch all exercises with workout counts
-    const allExercises = db.all<{ id: number; name: string; workouts: number }>(sql`
-      SELECT e.id, e.name, COUNT(DISTINCT we.workout_id) as workouts
-      FROM exercises e
-      LEFT JOIN workout_exercises we ON we.exercise_id = e.id
-      GROUP BY e.id
-    `);
+    const allExercises = loadMatchCandidates(db);
 
     // Parse lines: "exercise name" or "3x10 exercise name" or "exercise name 3x10"
     const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);

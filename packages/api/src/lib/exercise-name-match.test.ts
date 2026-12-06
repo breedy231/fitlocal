@@ -1,0 +1,166 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { normalizeExName, fuzzyMatchExercise, loadMatchCandidates } from './exercise-name-match.js';
+import { createTestDb } from './test-helpers.js';
+
+const ex = (id: number, name: string, workouts = 0) => ({ id, name, workouts });
+
+describe('normalizeExName', () => {
+  it('strips parentheticals', () => {
+    expect(normalizeExName('Bench Press (Barbell)')).toBe('bench press');
+    expect(normalizeExName('Bench Press (Barbell)')).toBe(normalizeExName('bench press'));
+  });
+
+  it('strips one leading equipment word', () => {
+    expect(normalizeExName('Dumbbell Curl')).toBe('curl');
+    expect(normalizeExName('Smith Machine Squat')).toBe('squat');
+    expect(normalizeExName('EZ Bar Curl')).toBe('curl');
+  });
+
+  it('strips only one leading word (existing behavior)', () => {
+    // KNOWN QUIRK: pinned, not endorsed. The ideal result is "press"; if
+    // matching is ever improved, changing this assertion is deliberate.
+    // "flat" goes, then "dumbbell" is no longer preceded by whitespace.
+    expect(normalizeExName('Flat Dumbbell Press')).toBe('dumbbell press');
+  });
+
+  it('strips equipment words after the first word', () => {
+    expect(normalizeExName('Chest Press Machine')).toBe('chest press');
+    expect(normalizeExName('Incline Dumbbell Press')).toBe('incline press');
+  });
+
+  it('singularizes the known plurals', () => {
+    expect(normalizeExName('Squats')).toBe('squat');
+    expect(normalizeExName('Lateral Raises')).toBe('lateral raise');
+    expect(normalizeExName('Deadlifts')).toBe('deadlift');
+    expect(normalizeExName('Bicep Curls')).toBe('bicep curl');
+    expect(normalizeExName('Leg Extensions')).toBe('leg extension');
+    expect(normalizeExName('Overhead Presses')).toBe('overhead press');
+    expect(normalizeExName('Cable Rows')).toBe('row');
+  });
+
+  it('collapses whitespace and trims', () => {
+    expect(normalizeExName('  Lat   Pulldown  ')).toBe('lat pulldown');
+  });
+
+  it('returns an empty string for empty or fully-stripped names', () => {
+    expect(normalizeExName('')).toBe('');
+    expect(normalizeExName('   ')).toBe('');
+    expect(normalizeExName('(Barbell)')).toBe('');
+  });
+});
+
+describe('fuzzyMatchExercise', () => {
+  it('returns null for an empty or all-stripped name', () => {
+    const all = [ex(1, 'Bench Press', 5)];
+    expect(fuzzyMatchExercise('', all)).toBeNull();
+    expect(fuzzyMatchExercise('   ', all)).toBeNull();
+    expect(fuzzyMatchExercise('(Barbell)', all)).toBeNull();
+  });
+
+  it('returns null when there are no candidates', () => {
+    expect(fuzzyMatchExercise('Bench Press', [])).toBeNull();
+  });
+
+  it('matches on normalized name', () => {
+    const all = [ex(1, 'Bench Press'), ex(2, 'Squat')];
+    expect(fuzzyMatchExercise('Barbell Bench Press', all)?.id).toBe(1);
+    expect(fuzzyMatchExercise('Squats', all)?.id).toBe(2);
+  });
+
+  it('exact normalized match ties go to the exercise with more workouts', () => {
+    const all = [ex(1, 'Bench Press', 2), ex(2, 'Barbell Bench Press', 10), ex(3, 'Bench Press (Barbell)', 4)];
+    expect(fuzzyMatchExercise('bench press', all)?.id).toBe(2);
+    expect(fuzzyMatchExercise('bench press', [...all].reverse())?.id).toBe(2);
+  });
+
+  it('an exact normalized match beats a better-trained fuzzy candidate', () => {
+    const all = [ex(1, 'Bench Press', 0), ex(2, 'Bench Press Close Grip', 50)];
+    expect(fuzzyMatchExercise('Bench Press', all)?.id).toBe(1);
+  });
+
+  it('does not mutate the candidate list order', () => {
+    const all = [ex(1, 'Bench Press', 1), ex(2, 'Barbell Bench Press', 9)];
+    fuzzyMatchExercise('bench press', all);
+    expect(all.map(e => e.id)).toEqual([1, 2]);
+  });
+
+  describe('word-overlap fallback', () => {
+    it('matches at a score above 0.5', () => {
+      // [incline, chest, fly] vs [incline, fly]: 2/3
+      const all = [ex(1, 'Incline Fly')];
+      expect(fuzzyMatchExercise('Incline Chest Fly', all)?.id).toBe(1);
+    });
+
+    // KNOWN HAZARD: pinned, not endorsed. A single shared word can link two
+    // different lifts at 0.5 (see NIGHT_TODOS.md).
+    it('matches at exactly 0.5', () => {
+      // [crossover, low] vs [crossover, pulley]: 1/2
+      const all = [ex(1, 'Crossover Pulley')];
+      expect(fuzzyMatchExercise('Cable Crossover Low', all)?.id).toBe(1);
+    });
+
+    it('does not match below 0.5', () => {
+      // [wide, grip, lat, pulldown] vs [wide, stance, leg, press]: 1/4
+      const all = [ex(1, 'Wide Stance Leg Press', 99)];
+      expect(fuzzyMatchExercise('Wide Grip Lat Pulldown', all)).toBeNull();
+    });
+
+    it('ignores words of 2 chars or fewer', () => {
+      // Counted, "up" and "go" would give 2/3. Ignored: [rope] vs [row] = 0.
+      const all = [ex(1, 'Up Go Row')];
+      expect(fuzzyMatchExercise('Rope Up Go', all)).toBeNull();
+    });
+
+    it('returns null when every word is too short to score (0/0 is NaN)', () => {
+      const all = [ex(1, 'Ab Up')];
+      expect(fuzzyMatchExercise('Up Ab', all)).toBeNull();
+    });
+
+    it('a higher score beats more workouts', () => {
+      // query [hammer, rope, curl]; B = 2/3 with 5 workouts, C = 3/4 with 0
+      const all = [ex(2, 'Rope Hammer Pull', 5), ex(3, 'Hammer Rope Curl Plus', 0)];
+      expect(fuzzyMatchExercise('Hammer Rope Curl', all)?.id).toBe(3);
+    });
+
+    it('equal scores go to the exercise with more workouts, regardless of list order', () => {
+      const a = ex(1, 'Hammer Strap Curl', 1); // 2/3
+      const b = ex(2, 'Rope Hammer Pull', 5); // 2/3
+      expect(fuzzyMatchExercise('Hammer Rope Curl', [a, b])?.id).toBe(2);
+      expect(fuzzyMatchExercise('Hammer Rope Curl', [b, a])?.id).toBe(2);
+    });
+
+    // Characterization only: the first-wins order is an artifact of the strict
+    // `>` comparison, not a product requirement.
+    it('equal scores and equal workouts keep the first candidate', () => {
+      const a = ex(1, 'Hammer Strap Curl', 3);
+      const b = ex(2, 'Rope Hammer Pull', 3);
+      expect(fuzzyMatchExercise('Hammer Rope Curl', [a, b])?.id).toBe(1);
+      expect(fuzzyMatchExercise('Hammer Rope Curl', [b, a])?.id).toBe(2);
+    });
+  });
+});
+
+describe('loadMatchCandidates', () => {
+  let ctx: ReturnType<typeof createTestDb>;
+  beforeEach(() => { ctx = createTestDb(); });
+  afterEach(() => ctx.cleanup());
+
+  it('returns every exercise with its distinct workout count (0 when never logged)', () => {
+    const bench = ctx.seedExercise('Bench Press');
+    const squat = ctx.seedExercise('Squat');
+    ctx.seedExercise('Never Done');
+    const w1 = ctx.seedWorkout('2026-01-01');
+    const w2 = ctx.seedWorkout('2026-01-03');
+    ctx.seedWorkoutExercise(w1, bench);
+    ctx.seedWorkoutExercise(w2, bench);
+    ctx.seedWorkoutExercise(w2, squat);
+    // Same exercise twice in one workout still counts as one workout.
+    ctx.seedWorkoutExercise(w2, squat);
+
+    const rows = loadMatchCandidates(ctx.db);
+    const byName = Object.fromEntries(rows.map(r => [r.name, r.workouts]));
+    expect(rows).toHaveLength(3);
+    expect(byName).toEqual({ 'Bench Press': 2, Squat: 1, 'Never Done': 0 });
+    expect(rows.find(r => r.name === 'Squat')?.id).toBe(squat);
+  });
+});
