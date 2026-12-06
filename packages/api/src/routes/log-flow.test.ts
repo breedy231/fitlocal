@@ -1,7 +1,8 @@
 // The workout log page's riskiest server round-trips, pinned end to end:
 // swap (incl. the same slot twice, and swap then add), add mid-workout, finish,
 // cardio sets, and the Obsidian import route. Each test sends the same request
-// bodies the log page sends (packages/web/src/routes/log/[id])
+// bodies the log page sends (built in packages/web/src/lib/workout/exercise-ops.ts
+// and workout-cache.ts)
 // and then reads the workout back the way a reload would (GET /workouts/:id).
 //
 // Schema comes from migrate.ts on a throwaway DATABASE_PATH (CLAUDE.md), never
@@ -232,6 +233,25 @@ describe('swap an exercise mid-workout', () => {
     const w = await startWorkout([{ key: 'bench', sets: 2 }]);
     const res = await swap(w, w.exercises[0], 'chestFly', 0);
     expect(res.json().sets.map((s: SetOut) => [s.reps, s.weightKg])).toEqual([[8, 0], [8, 0]]);
+  });
+});
+
+describe('swap position after finished exercises have sunk', () => {
+  // BUG (low severity, not fixed here): the log page moves finished exercises
+  // to the bottom of the list on screen, then sends a swap's displayOrder as
+  // the exercise's ON-SCREEN index. The server's order never sank, so after a
+  // reload the swapped-in exercise can jump ahead of one it was below.
+  it.fails('BUG: a swap keeps its on-screen position after a reload', async () => {
+    const w = await startWorkout([{ key: 'squat', sets: 1 }, { key: 'crunch', sets: 1 }, { key: 'bench', sets: 1 }, { key: 'chestFly', sets: 1 }]);
+    // Squat and Crunch are finished, so the screen shows: Bench, Chest Fly, Squat, Crunch.
+    await saveSet(w.exercises[0].sets[0], { completed: true });
+    await saveSet(w.exercises[1].sets[0], { completed: true });
+    // Swap Chest Fly (on-screen index 1) for Incline Bench.
+    expect((await swap(w, w.exercises[3], 'inclineBench', 1)).statusCode).toBe(201);
+
+    const reloaded = names(await getWorkout(w.id));
+    // On screen (before and after the reload's own sink) Bench stays above the swapped-in exercise.
+    expect(reloaded.indexOf(EXERCISES.bench)).toBeLessThan(reloaded.indexOf(EXERCISES.inclineBench));
   });
 });
 
