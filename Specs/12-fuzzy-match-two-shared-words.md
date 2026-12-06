@@ -60,7 +60,8 @@ Also test:
   with "Hammer Strap Curl" (1 workout) and "Rope Hammer Pull" (5), both 2/3 →
   the 5-workout one, in either list order.
 - A rejected candidate does not block a valid one: query "Chest Press" with
-  "Leg Press" (99 workouts) and "Chest Press Machine" (0) → the second.
+  "Leg Press" (99 workouts) and "Incline Chest Press" (0; 2 shared of 3) →
+  the second.
 - Query "Chest Press" with only "Leg Press" (99 workouts) → `null`: history
   never rescues a one-word overlap.
 
