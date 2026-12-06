@@ -116,3 +116,19 @@ describe('deriveWorkoutType', () => {
     }
   });
 });
+
+// BUG (found while splitting the log page, not fixed here): an exercise swapped
+// in or added mid-workout exists on the log page as { id, name } only, with no
+// primaryMuscles, until the page is reloaded. The post-workout summary card
+// passes that workout to deriveWorkoutType, which throws
+// "Cannot read properties of undefined (reading '0')", so after "Skip Cool
+// Down" the summary never renders and the page stays on the cool-down screen.
+// The workout itself is already saved by then. Reproduced in a browser on the
+// build before and after the split.
+describe('deriveWorkoutType with an exercise added mid-workout', () => {
+  it.fails('BUG: does not throw when an exercise has no primaryMuscles', () => {
+    const added = ex('Barbell Curl');
+    delete (added.exercise as { primaryMuscles?: string[] }).primaryMuscles;
+    expect(() => deriveWorkoutType([ex('Bench Press', ['chest']), added])).not.toThrow();
+  });
+});
