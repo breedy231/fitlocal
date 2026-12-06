@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { deriveWorkoutType, type WorkoutExercise } from 'fitlocal-shared';
 import type { LogExercise, SetData } from './log-types';
 import {
   computeSummary, FALLBACK_STRETCHES, groupExercises, isAllComplete, isCardioExercise, loadStretches, workoutMuscles,
 } from './workout-summary';
+import { newLocalExercise } from './exercise-ops';
 import { lbsToKg } from './weight-units';
 
 const set = (id: number, over: Partial<SetData> = {}): SetData => ({
@@ -146,5 +148,66 @@ describe('loadStretches', () => {
     expect(get).not.toHaveBeenCalled();
     expect(await loadStretches(['quads'], async () => [])).toBe(FALLBACK_STRETCHES);
     expect(await loadStretches(['quads'], async () => { throw new TypeError('Load failed'); })).toBe(FALLBACK_STRETCHES);
+  });
+});
+
+// The summary screen after a mid-workout swap/add. It used to never appear:
+// the local entry had no primaryMuscles and deriveWorkoutType (used by the
+// summary card for its theme and label) threw on it. Everything the summary
+// screen computes from the workout is run here on entries built the way the
+// log page builds them.
+describe('summary after a swap or add mid-workout', () => {
+  const planned = (id: number, name: string, primaryMuscles: string[]): LogExercise =>
+    exercise(id, name, [set(id, done)], { exercise: { id: id * 10, name, primaryMuscles } });
+  const bench = planned(1, 'Bench Press', ['chest']);
+  const press = planned(2, 'Overhead Press', ['shoulders']);
+  const pushdown = planned(3, 'Tricep Pushdown', ['triceps']);
+  const created = (id: number) => ({ id, sets: [set(id * 100, done)] });
+  const type = (exercises: LogExercise[]) => deriveWorkoutType(exercises as unknown as WorkoutExercise[]);
+
+  const summarize = (exercises: LogExercise[]) => ({
+    summary: computeSummary(exercises, 0, 30 * 60000),
+    type: type(exercises),
+    stretch: workoutMuscles(exercises),
+  });
+
+  it('swap then finish: the swapped-in exercise is counted and classified by its own muscles', () => {
+    const swapped = newLocalExercise(created(7), 70, 'Incline Press', null, ['chest', 'shoulders']);
+    const r = summarize([swapped, press, pushdown]);
+    expect(r.summary).toMatchObject({ exerciseCount: 3, totalSets: 3 });
+    expect(r.summary.exercises.map((e) => e.name)).toEqual(['Incline Press', 'Overhead Press', 'Tricep Pushdown']);
+    expect(r.type).toBe('push');
+    expect(r.stretch).toEqual(['chest', 'shoulders', 'triceps']);
+  });
+
+  it('add then finish: the added exercise changes the type when its muscles do', () => {
+    const added = newLocalExercise(created(8), 80, 'Back Squat', null, ['quads']);
+    const r = summarize([bench, added]);
+    expect(r.summary).toMatchObject({ exerciseCount: 2, totalSets: 2 });
+    expect(r.type).toBe('full_body');
+    expect(r.stretch).toEqual(['chest', 'quads']);
+  });
+
+  it('swap and add in one workout', () => {
+    const swapped = newLocalExercise(created(7), 70, 'Incline Press', null, ['chest']);
+    const added = newLocalExercise(created(8), 80, 'Chest Fly', null, ['chest']);
+    const r = summarize([swapped, press, pushdown, added]);
+    expect(r.summary).toMatchObject({ exerciseCount: 4, totalSets: 4 });
+    expect(r.type).toBe('push');
+  });
+
+  it('no muscle data at all (older cached alternative): still a summary, typed by the other exercises', () => {
+    const swapped = newLocalExercise(created(7), 70, 'Incline Press', null);
+    const added = newLocalExercise(created(8), 80, 'Chest Fly', null, null);
+    const r = summarize([swapped, press, pushdown, added]);
+    expect(r.summary).toMatchObject({ exerciseCount: 4, totalSets: 4 });
+    expect(r.type).toBe('push');
+    expect(type([swapped, added])).toBe('full_body');
+  });
+
+  it('an entry with no primaryMuscles key (restored from a pre-fix local cache) does not throw', () => {
+    const stale = exercise(9, 'Barbell Curl', [set(9, done)]);
+    expect(() => summarize([bench, stale])).not.toThrow();
+    expect(type([bench, stale])).toBe('push');
   });
 });

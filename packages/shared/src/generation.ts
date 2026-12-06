@@ -54,6 +54,8 @@ export interface GeneratedAlternative {
   progression: ProgressionDirective;
   layoffDays?: number;
   repRange: { min: number; max: number };
+  /** Set on swap alternatives (GET /generate-workout/replace) so a swap keeps its muscle data client-side. */
+  primaryMuscles?: string[];
 }
 export interface GenerateReplaceResponse {
   alternatives: GeneratedAlternative[];

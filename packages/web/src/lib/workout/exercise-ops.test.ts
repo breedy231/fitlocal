@@ -112,12 +112,17 @@ describe('newLocalExercise', () => {
     expect(ex.lastPerformance).toBeUndefined();
   });
 
-  // Also current behaviour, and the cause of a real bug: with no primaryMuscles
-  // the post-workout summary card throws (see the it.fails in
-  // packages/api/src/lib/workout-theme.test.ts).
-  it('carries no muscle data for the new exercise', () => {
-    const ex = newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null);
-    expect(ex.exercise).toEqual({ id: 99, name: 'Chest Fly' });
+  // Without muscle data the post-workout summary could not classify the
+  // exercise (and used to throw, see packages/api/src/lib/workout-theme.test.ts).
+  it('carries the muscle data of the picked exercise (swap alternative or search result)', () => {
+    const ex = newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, ['chest', 'shoulders']);
+    expect(ex.exercise).toEqual({ id: 99, name: 'Chest Fly', primaryMuscles: ['chest', 'shoulders'] });
+  });
+
+  it('unknown muscles (older cached alternative, null from the API) are an empty list, never undefined', () => {
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null).exercise.primaryMuscles).toEqual([]);
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, null).exercise.primaryMuscles).toEqual([]);
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, '["chest"]' as unknown as string[]).exercise.primaryMuscles).toEqual([]);
   });
 });
 

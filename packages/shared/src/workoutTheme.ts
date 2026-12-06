@@ -20,19 +20,24 @@ export const WORKOUT_THEMES: Record<WorkoutType, { accent: string; secondary: st
  * quads/hamstrings/glutes/calves). A workout is full_body when at least two
  * buckets each hold >= 25% of the strength exercises; otherwise the dominant
  * bucket wins. Falls back to full_body when muscle data is missing/unclassified.
+ *
+ * Never throws on incomplete data: an exercise with no primaryMuscles (or no
+ * exercise record at all) counts as unclassified strength work, exactly like one
+ * with an empty list. The post-workout summary renders from this.
  */
 export function deriveWorkoutType(exercises: WorkoutExercise[]): WorkoutType {
   if (exercises.length === 0) {
     return 'full_body';
   }
 
-  const cardioCount = exercises.filter(ex => CARDIO_PATTERN.test(ex.exercise.name)).length;
+  const isCardio = (ex: WorkoutExercise) => CARDIO_PATTERN.test(ex.exercise?.name ?? '');
+  const cardioCount = exercises.filter(isCardio).length;
 
   if (cardioCount >= exercises.length / 2) {
     return 'cardio';
   }
 
-  const strengthExercises = exercises.filter(ex => !CARDIO_PATTERN.test(ex.exercise.name));
+  const strengthExercises = exercises.filter(ex => !isCardio(ex));
   const strengthTotal = strengthExercises.length;
 
   if (strengthTotal === 0) {
@@ -44,7 +49,9 @@ export function deriveWorkoutType(exercises: WorkoutExercise[]): WorkoutType {
   let legsCount = 0;
 
   for (const ex of strengthExercises) {
-    const primary = ex.exercise.primaryMuscles[0]?.toLowerCase();
+    const muscles: unknown = ex.exercise?.primaryMuscles;
+    const first: unknown = Array.isArray(muscles) ? muscles[0] : undefined;
+    const primary = typeof first === 'string' ? first.toLowerCase() : undefined;
     if (!primary) continue;
 
     switch (primary) {

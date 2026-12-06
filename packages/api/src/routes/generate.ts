@@ -11,6 +11,17 @@ import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate } from '../lib/session-window.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
+/** exercises.primary_muscles is a JSON array in a text column; anything else reads as "unknown" ([]). */
+function parseMuscles(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((m): m is string => typeof m === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {
   if (profileId) {
     const profile = db.select().from(schema.equipmentProfiles).where(eq(schema.equipmentProfiles.id, parseInt(profileId))).get();
@@ -145,8 +156,8 @@ export async function generateRoutes(app: FastifyInstance) {
     }
 
     // Get all exercises and find alternatives with overlapping muscles
-    const allExercises = db.all<{ id: number; name: string; rest_seconds: number | null; equipment: string | null }>(
-      sql`SELECT id, name, rest_seconds, equipment FROM exercises`
+    const allExercises = db.all<{ id: number; name: string; rest_seconds: number | null; equipment: string | null; primary_muscles: string | null }>(
+      sql`SELECT id, name, rest_seconds, equipment, primary_muscles FROM exercises`
     );
 
     const excludeSet = new Set([exerciseId, ...excludeIds]);
@@ -246,6 +257,8 @@ export async function generateRoutes(app: FastifyInstance) {
         progression: prog.directive,
         ...(prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
         repRange: { min: prog.repRange.min, max: prog.repRange.max },
+        // The log page keeps this on the swapped-in exercise (the summary groups by it).
+        primaryMuscles: parseMuscles(e.primary_muscles),
         _daysSince: daysSince,
       };
     });

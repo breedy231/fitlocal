@@ -8,7 +8,7 @@
 
   interface Props {
     open: boolean;
-    onSelect: (exerciseId: number, name: string) => void;
+    onSelect: (exerciseId: number, name: string, primaryMuscles?: string[] | null) => void;
     onClose: () => void;
   }
 
@@ -53,6 +53,6 @@
   suggestions={[]}
   suggestionsLabel=""
   {onInput}
-  onSelect={(r) => onSelect(r.id, r.name)}
+  onSelect={(r) => onSelect(r.id, r.name, r.primaryMuscles)}
   onClose={close}
 />

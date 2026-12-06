@@ -246,7 +246,8 @@
     if (rest) restTimerRef?.startRest(rest.seconds, rest.label);
   }
 
-  async function swapExercise(ex: WorkoutExercise, newExerciseId: number, newExerciseName: string, reason?: string) {
+  async function swapExercise(ex: WorkoutExercise, alt: { id: number; name: string; primaryMuscles?: string[] | null }, reason?: string) {
+    const { id: newExerciseId, name: newExerciseName } = alt;
     if (!workout) return;
     try {
       // Last performance of the new exercise pre-fills its reps and weights.
@@ -260,7 +261,7 @@
       });
       // Replace in local state
       const idx = workout.exercises.indexOf(ex);
-      workout.exercises[idx] = newLocalExercise(newWe, newExerciseId, newExerciseName, ex.supersetGroup);
+      workout.exercises[idx] = newLocalExercise(newWe, newExerciseId, newExerciseName, ex.supersetGroup, alt.primaryMuscles);
       workout.exercises = [...workout.exercises]; // trigger reactivity
       closeInlineSwap();
       showToast('Exercise swapped', 'info');
@@ -270,7 +271,7 @@
     }
   }
 
-  async function addExerciseToWorkout(exerciseId: number, exerciseName: string) {
+  async function addExerciseToWorkout(exerciseId: number, exerciseName: string, primaryMuscles?: string[] | null) {
     if (!workout) return;
     try {
       // One atomic request: exercise + 3 default sets.
@@ -278,7 +279,7 @@
         method: 'POST',
         body: JSON.stringify(buildAddRequest(exerciseId, workout.exercises.length)),
       });
-      workout.exercises = [...workout.exercises, newLocalExercise(newWe, exerciseId, exerciseName, null)];
+      workout.exercises = [...workout.exercises, newLocalExercise(newWe, exerciseId, exerciseName, null, primaryMuscles)];
       addingExercise = false;
       showToast(`Added ${exerciseName}`, 'info');
     } catch (e) {
@@ -439,7 +440,7 @@
             reason={swapReason}
             candidates={swapCandidates.of(ex.exerciseId)}
             onReason={(r) => swapReason = r}
-            onPick={(alt, reason) => swapExercise(ex, alt.id, alt.name, reason)}
+            onPick={(alt, reason) => swapExercise(ex, alt, reason)}
             onCancel={closeInlineSwap}
           />
         {/if}
