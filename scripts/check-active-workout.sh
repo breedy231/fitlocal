@@ -5,9 +5,15 @@
 #
 # "Active workout session" definition (kept deliberately simple/defensible):
 #   A workout dated TODAY (server-side date, America/Chicago) that has at least
-#   one uncompleted set (`completed = false`). Sets carry no timestamps, so a
-#   time-window heuristic isn't possible; "today + has uncompleted sets" is the
-#   closest reliable proxy for "user is mid-session".
+#   one uncompleted set (`completed = false`) AND shows recent activity.
+#
+#   "Recent activity" uses the session timestamps the log page stamps (#72):
+#   `endedAt` is rewritten every time the page is hidden or closed and when the
+#   workout is finished, so it is really "last seen". A workout counts as active
+#   only if its last-seen time (endedAt, else startedAt) is within the last
+#   FITLOCAL_ACTIVE_WINDOW_MIN minutes (default 45). A workout finished with
+#   sets left unticked, or abandoned hours ago, no longer blocks deploys.
+#   A workout with neither timestamp was imported, not logged live: not active.
 #
 # Exit codes:
 #   0  no active workout found  -> safe to deploy
@@ -73,6 +79,10 @@ if [[ -z "$TODAY_IDS" ]]; then
   exit 0
 fi
 
+WINDOW_MIN="${FITLOCAL_ACTIVE_WINDOW_MIN:-45}"
+# FITLOCAL_CHECK_NOW (ISO-8601 UTC) overrides the clock, for testing.
+NOW_ISO="${FITLOCAL_CHECK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+
 # For each of today's workouts, check the detail endpoint for uncompleted sets.
 for id in $TODAY_IDS; do
   DETAIL="$(curl -sf -H "Authorization: Bearer $FITLOCAL_API_KEY" \
@@ -80,8 +90,11 @@ for id in $TODAY_IDS; do
       echo "check-active-workout: could not fetch workout $id detail" >&2
       exit 1
     }
-  RESULT="$(printf '%s' "$DETAIL" | python3 -c '
-import json, sys
+  RESULT="$(printf '%s' "$DETAIL" | NOW_ISO="$NOW_ISO" python3 -c '
+import json, os, sys
+from datetime import datetime, timezone
+def parse(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
 w = json.load(sys.stdin)
 total = incomplete = 0
 for ex in w.get("exercises", []):
@@ -89,21 +102,30 @@ for ex in w.get("exercises", []):
         total += 1
         if not s.get("completed"):
             incomplete += 1
-notes = (w.get("notes") or "").strip()
-print(f"{incomplete}\t{total}\t{notes}")
+notes = (w.get("notes") or "").strip().replace("\t", " ").replace("\n", " ")
+seen = w.get("endedAt") or w.get("startedAt")
+idle = "none"
+if seen:
+    idle = str(int((parse(os.environ["NOW_ISO"]) - parse(seen)).total_seconds() // 60))
+print(f"{incomplete}\t{total}\t{idle}\t{notes}")
 ')" || { echo "check-active-workout: failed to parse workout $id" >&2; exit 1; }
 
   incomplete="$(printf '%s' "$RESULT" | cut -f1)"
   total="$(printf '%s' "$RESULT" | cut -f2)"
-  notes="$(printf '%s' "$RESULT" | cut -f3)"
+  idle="$(printf '%s' "$RESULT" | cut -f3)"
+  notes="$(printf '%s' "$RESULT" | cut -f4)"
 
-  if [[ "$incomplete" -gt 0 ]]; then
+  if [[ "$incomplete" -gt 0 && "$idle" == "none" ]]; then
+    echo "check-active-workout: workout #$id has $incomplete of $total sets uncompleted but no session timestamps (imported, not logged live) — not active."
+  elif [[ "$incomplete" -gt 0 && "$idle" -ge "$WINDOW_MIN" ]]; then
+    echo "check-active-workout: workout #$id has $incomplete of $total sets uncompleted but was last seen $idle min ago (window ${WINDOW_MIN} min) — not active."
+  elif [[ "$incomplete" -gt 0 ]]; then
     echo "check-active-workout: ACTIVE WORKOUT DETECTED" >&2
-    echo "  workout #$id ($TODAY${notes:+, \"$notes\"}): $incomplete of $total sets still uncompleted." >&2
+    echo "  workout #$id ($TODAY${notes:+, \"$notes\"}): $incomplete of $total sets still uncompleted, last seen $idle min ago." >&2
     echo "  Deploying now restarts the Fly machine and may interrupt the session." >&2
     exit 2
   fi
 done
 
-echo "check-active-workout: today's workout(s) [$TODAY_IDS] are fully completed — safe to deploy."
+echo "check-active-workout: no active session in today's workout(s) [$TODAY_IDS] — safe to deploy."
 exit 0
