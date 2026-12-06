@@ -48,11 +48,11 @@ Running - Treadmill
     expect(crunch.sets.every((s) => s.reps === 15 && s.weightLbs === undefined)).toBe(true);
   });
 
-  it('classifies cardio lines as duration/distance, not as new exercises (regression)', () => {
+  it('classifies cardio lines as one duration+distance set, not as new exercises (regression)', () => {
     const names = parsed.exercises.map((e) => e.name);
     expect(names).toEqual(['Back Squat', 'Reverse Crunch', 'Running - Treadmill']);
     const run = parsed.exercises.find((e) => e.name === 'Running - Treadmill')!;
-    expect(run.sets).toEqual([{ durationMin: 48 }, { distanceMi: 4.45 }]);
+    expect(run.sets).toEqual([{ durationMin: 48, distanceMi: 4.45 }]);
   });
 
   it('does not misread an exercise name containing "x" as a set', () => {
@@ -100,30 +100,97 @@ describe('parseObsidianWorkout edge cases', () => {
     expect(p.exercises[0].sets).toEqual([{ durationMin: 48 }]);
   });
 
-  // BUG: only the FIRST "reps x lbs" line of an exercise is read as a set. A
-  // second warm-up line becomes a phantom exercise named "8 reps x 95 lbs", and
-  // the working sets that follow are attached to that phantom.
-  it.fails('BUG: two warm-up lines stay on one exercise', () => {
+  it('two warm-up lines stay on one exercise', () => {
     const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n10 reps x 45 lbs\n8 reps x 95 lbs\n3 sets x 8 reps x 135 lbs');
     expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press']);
     expect(p.exercises[0].sets).toHaveLength(5);
+    expect(p.exercises[0].sets.map((s) => !!s.isWarmup)).toEqual([true, true, false, false, false]);
   });
 
-  // BUG (same cause): a single-set line after the working line, e.g. a heavy
-  // top set, becomes an empty phantom exercise and the set itself is lost.
-  it.fails('BUG: a single-set line after the working line is kept as a set', () => {
+  it('three warm-up lines stay on one exercise', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n10 reps x 45 lbs\n8 reps x 75 lbs\n5 reps x 95 lbs\n3 sets x 8 reps x 135 lbs');
+    expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press']);
+    expect(p.exercises[0].sets.map((s) => s.weightLbs)).toEqual([45, 75, 95, 135, 135, 135]);
+    expect(p.exercises[0].sets.filter((s) => s.isWarmup)).toHaveLength(3);
+  });
+
+  it('a single-set line after the working line is kept as a (non-warmup) set', () => {
     const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n3 sets x 8 reps x 135 lbs\n1 reps x 185 lbs');
     expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press']);
     expect(p.exercises[0].sets).toHaveLength(4);
+    expect(p.exercises[0].sets[3]).toEqual({ reps: 1, weightLbs: 185 });
   });
 
-  // BUG: one cardio session written as "48 mins" + "4.45 mi" is split into two
-  // sets, one with only a duration and one with only a distance, so the
-  // imported workout shows two cardio sets and neither has a pace. (The test
-  // above, 'classifies cardio lines as duration/distance', pins the current
-  // two-set output.)
-  it.fails('BUG: minutes + miles of one cardio session are one set', () => {
-    const p = parseObsidianWorkout('Legs 2026-01-02\nTreadmill\n48 mins\n4.45 mi');
-    expect(p.exercises[0].sets).toEqual([{ durationMin: 48, distanceMi: 4.45 }]);
+  it('warm-up + working + back-off on one exercise, RIR only on non-warmup sets', () => {
+    const p = parseObsidianWorkout('Push 2026-01-02\nBench Press\n8 reps x 95 lbs\n3 sets x 5 reps x 185 lbs\n10 reps x 135 lbs\n2 RIR\nRow\n3 sets x 8 reps x 100 lbs');
+    expect(p.exercises.map((e) => e.name)).toEqual(['Bench Press', 'Row']);
+    expect(p.exercises[0].sets).toEqual([
+      { reps: 8, weightLbs: 95, isWarmup: true },
+      { reps: 5, weightLbs: 185, rir: 2 },
+      { reps: 5, weightLbs: 185, rir: 2 },
+      { reps: 5, weightLbs: 185, rir: 2 },
+      { reps: 10, weightLbs: 135, rir: 2 },
+    ]);
+  });
+
+  it('a single-set line before any exercise name lands on "Unknown"', () => {
+    const p = parseObsidianWorkout('2026-01-02\n8 reps x 95 lbs');
+    expect(p.exercises).toEqual([{ name: 'Unknown', sets: [{ reps: 8, weightLbs: 95, isWarmup: true }] }]);
+  });
+});
+
+// Cardio merge rule: a duration-only line and a distance-only line that are
+// adjacent under one exercise (either order) form ONE set. Two of the same
+// kind, or a third line after a completed pair, start a new set.
+describe('parseObsidianWorkout cardio merging', () => {
+  const parse = (body: string) => parseObsidianWorkout(`Legs 2026-01-02\n${body}`).exercises;
+
+  it('minutes then miles are one set', () => {
+    expect(parse('Treadmill\n48 mins\n4.45 mi')).toEqual([
+      { name: 'Treadmill', sets: [{ durationMin: 48, distanceMi: 4.45 }] },
+    ]);
+  });
+
+  it('miles then minutes are one set', () => {
+    expect(parse('Treadmill\n4.45 mi\n48 mins')).toEqual([
+      { name: 'Treadmill', sets: [{ durationMin: 48, distanceMi: 4.45 }] },
+    ]);
+  });
+
+  it('two cardio sessions in a row under one exercise stay separate', () => {
+    expect(parse('Treadmill\n48 mins\n4.45 mi\n20 mins\n1.5 mi')[0].sets).toEqual([
+      { durationMin: 48, distanceMi: 4.45 },
+      { durationMin: 20, distanceMi: 1.5 },
+    ]);
+    // a third line after a completed pair always starts a new set
+    expect(parse('Treadmill\n48 mins\n4.45 mi\n20 mins')[0].sets).toEqual([
+      { durationMin: 48, distanceMi: 4.45 },
+      { durationMin: 20 },
+    ]);
+    expect(parse('Treadmill\n4.45 mi\n48 mins\n3 mi')[0].sets).toEqual([
+      { durationMin: 48, distanceMi: 4.45 },
+      { distanceMi: 3 },
+    ]);
+  });
+
+  it('two duration lines or two distance lines (intervals) stay separate', () => {
+    expect(parse('Bike\n5 mins\n5 mins')[0].sets).toEqual([{ durationMin: 5 }, { durationMin: 5 }]);
+    expect(parse('Run\n1 mi\n1 mi')[0].sets).toEqual([{ distanceMi: 1 }, { distanceMi: 1 }]);
+  });
+
+  it('an incline line between minutes and miles does not break the merge', () => {
+    expect(parse('Treadmill\n1.0 incline\n48 mins\n4.45 mi')[0].sets).toEqual([
+      { durationMin: 48, distanceMi: 4.45 },
+    ]);
+  });
+
+  it('cardio followed by a new exercise name does not merge across exercises', () => {
+    expect(parse('Treadmill\n48 mins\nBike\n4.45 mi')).toEqual([
+      { name: 'Treadmill', sets: [{ durationMin: 48 }] },
+      { name: 'Bike', sets: [{ distanceMi: 4.45 }] },
+    ]);
+    const after = parse('Treadmill\n48 mins\n4.45 mi\nBench Press\n3 sets x 8 reps x 135 lbs');
+    expect(after.map((e) => e.name)).toEqual(['Treadmill', 'Bench Press']);
+    expect(after[1].sets).toHaveLength(3);
   });
 });

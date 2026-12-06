@@ -32,7 +32,7 @@ export interface ParsedWorkout {
 
 // "3 sets x 8 reps x 135 lbs"  |  "3 sets x 15 reps" (bodyweight)
 const WORKING_RE = /^(\d+)\s*sets?\s*x\s*(\d+)\s*reps?(?:\s*x\s*([\d.]+)\s*lbs?)?\s*$/i;
-// "8 reps x 95 lbs" — a single set line (warmup when it precedes the working line)
+// "8 reps x 95 lbs" — a single set line (warmup until the exercise has a working set)
 const SINGLE_RE = /^(\d+)\s*reps?\s*x\s*([\d.]+)\s*lbs?\s*$/i;
 // "1 reps in reserve" / "2 RIR"
 const RIR_RE = /^(\d+)\s*(?:reps?\s+in\s+reserve|rir)\b/i;
@@ -48,6 +48,12 @@ function applyRir(ex: ParsedExercise, rir: number): void {
   for (const set of ex.sets) {
     if (!set.isWarmup && set.reps !== undefined) set.rir = rir;
   }
+}
+
+/** True when the set carries only the one cardio field `field` (no reps/weight/other cardio). */
+function isCardioOnly(set: ParsedSet, field: 'durationMin' | 'distanceMi'): boolean {
+  const other = field === 'durationMin' ? 'distanceMi' : 'durationMin';
+  return set[field] !== undefined && set[other] === undefined && set.reps === undefined;
 }
 
 export function parseObsidianWorkout(text: string): ParsedWorkout {
@@ -93,24 +99,39 @@ export function parseObsidianWorkout(text: string): ParsedWorkout {
       continue;
     }
 
+    // Cardio: minutes and miles of ONE session are written on two adjacent
+    // lines. A duration-only line directly after a distance-only set (or the
+    // reverse) completes that set; anything else starts a new set.
     if ((m = line.match(MINS_RE))) {
-      if (current) current.sets.push({ durationMin: parseFloat(m[1]) });
+      if (current) {
+        const last = current.sets[current.sets.length - 1];
+        const value = parseFloat(m[1]);
+        if (last && isCardioOnly(last, 'distanceMi')) last.durationMin = value;
+        else current.sets.push({ durationMin: value });
+      }
       continue;
     }
 
     if ((m = line.match(MILES_RE))) {
-      if (current) current.sets.push({ distanceMi: parseFloat(m[1]) });
+      if (current) {
+        const last = current.sets[current.sets.length - 1];
+        const value = parseFloat(m[1]);
+        if (last && isCardioOnly(last, 'durationMin')) last.distanceMi = value;
+        else current.sets.push({ distanceMi: value });
+      }
       continue;
     }
 
-    // A bare "reps x lbs" line is a warmup set when it appears before the
-    // working line (i.e. no sets logged for this exercise yet).
-    if ((m = line.match(SINGLE_RE)) && current && current.sets.length === 0) {
-      current.sets.push({
-        reps: parseInt(m[1], 10),
-        weightLbs: parseFloat(m[2]),
-        isWarmup: true,
-      });
+    // Any line matching the set grammar is a set of the current exercise,
+    // never an exercise name. A "reps x lbs" line is a warmup while the
+    // exercise has no working set yet; after one it is a normal set (top set,
+    // back-off).
+    if ((m = line.match(SINGLE_RE))) {
+      if (!current) current = { name: 'Unknown', sets: [] };
+      const hasWorking = current.sets.some((s) => !s.isWarmup);
+      const set: ParsedSet = { reps: parseInt(m[1], 10), weightLbs: parseFloat(m[2]) };
+      if (!hasWorking) set.isWarmup = true;
+      current.sets.push(set);
       continue;
     }
 

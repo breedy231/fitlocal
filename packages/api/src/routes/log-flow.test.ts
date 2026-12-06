@@ -534,6 +534,27 @@ LogFlow Treadmill Walk
     expect(w.exercises[0].sets[1].weightKg).toBeCloseTo(61.23, 1);
   });
 
+  it('imports two warm-ups, a top set and merged cardio as real sets (not phantom exercises)', async () => {
+    const res = await post(`Pull Day 2024-03-06
+LogFlow Bench Press
+10 reps x 45 lbs
+8 reps x 95 lbs
+3 sets x 8 reps x 135 lbs
+1 reps x 185 lbs
+LogFlow Treadmill Walk
+48 mins
+4.45 mi`);
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ workoutsCreated: 1, setsCreated: 7 });
+    const row = sqlite.prepare("SELECT id FROM workouts WHERE date = '2024-03-06'").get() as { id: number };
+    const w = await getWorkout(row.id);
+    expect(names(w)).toEqual([EXERCISES.bench, EXERCISES.treadmill]);
+    expect(w.exercises[0].sets).toHaveLength(6);
+    expect(w.exercises[1].sets).toHaveLength(1);
+    expect(w.exercises[1].sets[0].durationSeconds).toBe(48 * 60);
+    expect(w.exercises[1].sets[0].distanceMeters).toBeGreaterThan(7000);
+  });
+
   it('a second import of the same date is skipped', async () => {
     const res = await post(BLOCK);
     expect(res.statusCode).toBe(201);

@@ -47,13 +47,14 @@ describe('importObsidianWorkout', () => {
     importObsidianWorkout(t.db, BLOCK);
 
     const allSets = t.db.select().from(schema.sets).all();
-    const durationSet = allSets.find((s) => s.durationSeconds !== null);
-    const distanceSet = allSets.find((s) => s.distanceMeters !== null);
-
-    expect(durationSet?.durationSeconds).toBe(48 * 60); // 2880
-    expect(distanceSet?.distanceMeters).toBeCloseTo(milesToMeters(4.45), 2);
+    const cardio = allSets.filter((s) => s.durationSeconds !== null || s.distanceMeters !== null);
+    // minutes + miles of one session are ONE set
+    expect(cardio).toHaveLength(1);
+    const durationSet = cardio[0];
+    expect(durationSet.durationSeconds).toBe(48 * 60); // 2880
+    expect(durationSet.distanceMeters).toBeCloseTo(milesToMeters(4.45), 2);
     // cardio sets carry no weight/reps
-    expect(durationSet?.weightKg).toBeNull();
+    expect(durationSet.weightKg).toBeNull();
     t.cleanup();
   });
 
@@ -76,7 +77,7 @@ describe('importObsidianWorkout', () => {
   it('maps notes and records the right counts', () => {
     const t = createTestDb();
     const res = importObsidianWorkout(t.db, BLOCK);
-    expect(res).toEqual({ workoutsCreated: 1, workoutsSkipped: 0, setsCreated: 6 });
+    expect(res).toEqual({ workoutsCreated: 1, workoutsSkipped: 0, setsCreated: 5 });
 
     const { workout } = setsForDate(t, '2026-06-20');
     expect(workout.notes).toBe('Push Day 2026-06-20');
