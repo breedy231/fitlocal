@@ -91,12 +91,16 @@ describe('fuzzyMatchExercise', () => {
       expect(fuzzyMatchExercise('Incline Chest Fly', all)?.id).toBe(1);
     });
 
-    // KNOWN HAZARD: pinned, not endorsed. A single shared word can link two
-    // different lifts at 0.5 (see NIGHT_TODOS.md).
-    it('matches at exactly 0.5', () => {
-      // [crossover, low] vs [crossover, pulley]: 1/2
+    it('a single shared word between two multi-word names no longer links', () => {
+      // [crossover, low] vs [crossover, pulley]: 1/2, but only one word shared
       const all = [ex(1, 'Crossover Pulley')];
-      expect(fuzzyMatchExercise('Cable Crossover Low', all)?.id).toBe(1);
+      expect(fuzzyMatchExercise('Cable Crossover Low', all)).toBeNull();
+    });
+
+    it('matches at exactly 0.5 when one name has a single word', () => {
+      // [press] vs [leg, press]: 1/2, and one side has fewer than 2 words
+      const all = [ex(1, 'Leg Press')];
+      expect(fuzzyMatchExercise('Press', all)?.id).toBe(1);
     });
 
     it('does not match below 0.5', () => {
@@ -137,6 +141,51 @@ describe('fuzzyMatchExercise', () => {
       expect(fuzzyMatchExercise('Hammer Rope Curl', [a, b])?.id).toBe(1);
       expect(fuzzyMatchExercise('Hammer Rope Curl', [b, a])?.id).toBe(2);
     });
+  });
+});
+
+describe('fuzzyMatchExercise two-shared-words rule', () => {
+  // [query, candidate, expected id of the single candidate, or null]
+  it.each<[string, string, boolean]>([
+    ['Chest Press', 'Leg Press', false],
+    ['Front Squat', 'Hack Squat', false],
+    ['Hammer Curl', 'Leg Curl', false],
+    ['Cable Crossover Low', 'Crossover Pulley', false],
+    ['Upright Row', 'Seated Row', true],
+    ['Dumbbell Curl', 'Hammer Curl', true],
+    ['Press', 'Leg Press', true],
+    ['Leg Press', 'Press', true],
+    ['Incline Press', 'Incline Bench Press', true],
+    ['Incline Chest Fly', 'Incline Fly', true],
+    ['Upright Row', 'Bent Over Row', false],
+    ['Squats', 'Squat', true],
+    ['Barbell Bench Press', 'Bench Press', true],
+  ])('%s -> %s links: %s', (query, candidate, links) => {
+    const result = fuzzyMatchExercise(query, [ex(1, candidate)]);
+    expect(result?.id ?? null).toBe(links ? 1 : null);
+  });
+
+  it('leaves the exact normalized match untouched', () => {
+    const leg = ex(1, 'Leg Press', 0);
+    expect(fuzzyMatchExercise('Leg Press', [leg, ex(2, 'Chest Press', 50)])).toBe(leg);
+  });
+
+  it('still breaks ties among passing candidates by history, in either list order', () => {
+    // both [hammer, rope, curl] vs 2 shared of 3
+    const few = ex(1, 'Hammer Strap Curl', 1);
+    const many = ex(2, 'Rope Hammer Pull', 5);
+    expect(fuzzyMatchExercise('Hammer Rope Curl', [few, many])?.id).toBe(2);
+    expect(fuzzyMatchExercise('Hammer Rope Curl', [many, few])?.id).toBe(2);
+  });
+
+  it('a rejected candidate does not block a valid one', () => {
+    const leg = ex(1, 'Leg Press', 99);
+    const incline = ex(2, 'Incline Chest Press', 0);
+    expect(fuzzyMatchExercise('Chest Press', [leg, incline])).toBe(incline);
+  });
+
+  it('history never rescues a one-word overlap', () => {
+    expect(fuzzyMatchExercise('Chest Press', [ex(1, 'Leg Press', 99)])).toBeNull();
   });
 });
 
