@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } from '../lib/health-xml-parser.js';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
-import { localDate } from '../lib/session-window.js';
+import { localDate, addDays } from '../lib/dates.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // steps is number (not integer): HealthKit sends float aggregates.
@@ -26,10 +26,16 @@ const healthSnapshotBody = {
   },
 } as const;
 
+// `date` / `dayOffset` pick which day the values belong to (default: today).
+// The Shortcut re-sends yesterday (`dayOffset: -1`) so a day that synced before
+// the last meal was logged gets its final totals.
+const SYNC_MAX_DAYS_BACK = 14;
 const healthSyncBody = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    dayOffset: { type: 'integer', minimum: -SYNC_MAX_DAYS_BACK, maximum: 0 },
     hrv: { type: ['number', 'null'] },
     restingHr: { type: ['number', 'null'] },
     sleepHours: { type: ['number', 'null'] },
@@ -101,6 +107,12 @@ const importSamplesBody = {
   },
 } as const;
 
+// True for a real calendar day ("2026-02-31" is not).
+function isRealDate(date: string): boolean {
+  const ms = Date.parse(`${date}T12:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
+}
+
 export async function healthRoutes(app: FastifyInstance) {
   app.get('/health-snapshots', async () => {
     return db.select().from(schema.healthSnapshots).orderBy(schema.healthSnapshots.date);
@@ -126,9 +138,11 @@ export async function healthRoutes(app: FastifyInstance) {
     return reply.status(201).send(result);
   });
 
-  // iOS Shortcut / HealthKit sync endpoint (idempotent — upserts by today's date)
+  // iOS Shortcut / HealthKit sync endpoint (idempotent — upserts one day's row, today by default)
   app.post<{
     Body: {
+      date?: string;
+      dayOffset?: number;
       hrv?: number;
       restingHr?: number;
       sleepHours?: number;
@@ -146,8 +160,15 @@ export async function healthRoutes(app: FastifyInstance) {
   }>('/health/sync', { schema: { body: healthSyncBody } }, async (req, reply) => {
     // The user's calendar day, not the server's: Fly runs in UTC, so server-local
     // getters put an evening sync on tomorrow's row.
-    const date = localDate();
+    const today = localDate();
     const raw = req.body;
+    if (raw.date != null && raw.dayOffset != null) {
+      return reply.status(400).send({ error: 'Send date or dayOffset, not both' });
+    }
+    const date = raw.date ?? addDays(today, raw.dayOffset ?? 0);
+    if (raw.date != null && (!isRealDate(date) || date > today || date < addDays(today, -SYNC_MAX_DAYS_BACK))) {
+      return reply.status(400).send({ error: `date must be a real day from ${addDays(today, -SYNC_MAX_DAYS_BACK)} to ${today}` });
+    }
     // Treat 0 as null for metrics where zero is meaningless
     const hrv = raw.hrv || null;
     const restingHr = raw.restingHr || null;

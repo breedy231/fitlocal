@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { computeAllMuscleRecoveries } from '../lib/recovery.js';
 import { getTrainingMode } from '../lib/training-mode.js';
-import { localDate } from '../lib/session-window.js';
+import { localDate, addDays, mondayOf } from '../lib/session-window.js';
 
 const MUSCLE_GROUPS = [
   'chest', 'shoulders', 'triceps', 'back', 'biceps',
@@ -23,17 +23,10 @@ export async function recoveryRoutes(app: FastifyInstance) {
   // Weekly goals: current week stats vs 4-week average targets
   app.get('/weekly-goals', async () => {
     // Current week (Mon-Sun)
-    const today = new Date();
-    const dayOfWeek = today.getDay(); // 0=Sun
-    const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - mondayOffset);
-    const mondayStr = monday.toISOString().slice(0, 10);
+    const mondayStr = mondayOf(localDate());
 
     // 4 weeks back for baseline
-    const fourWeeksAgo = new Date(monday);
-    fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);
-    const fourWeeksStr = fourWeeksAgo.toISOString().slice(0, 10);
+    const fourWeeksStr = addDays(mondayStr, -28);
 
     // Weekly stats for last 4 weeks + current
     const weekRows = db.all<{ week_start: string; days_trained: number; working_sets: number }>(sql`
@@ -87,7 +80,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id
-      WHERE w.date >= date('now', '-56 days')
+      WHERE w.date >= date(${localDate()}, '-56 days')
         AND s.is_warmup = 0
         AND s.reps > 0
         AND s.weight_kg > 0
@@ -105,15 +98,13 @@ export async function recoveryRoutes(app: FastifyInstance) {
     }
 
     // Compute EWMA over 28-day windows
-    const today = new Date();
+    const today = localDate();
     const alpha = 2 / (7 + 1); // ~7-day smoothing factor
 
-    function computeEWMA(endDate: Date, days: number): number {
+    function computeEWMA(endDate: string, days: number): number {
       let ewma = 0;
       for (let d = days - 1; d >= 0; d--) {
-        const date = new Date(endDate);
-        date.setDate(date.getDate() - d);
-        const dateStr = date.toISOString().slice(0, 10);
+        const dateStr = addDays(endDate, -d);
         const vol = dailyVolume.get(dateStr) ?? 0;
         ewma = alpha * vol + (1 - alpha) * ewma;
       }
@@ -123,8 +114,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
     const currentLoad = computeEWMA(today, 28);
 
     // Baseline: EWMA ending 28 days ago (the prior 28-day window)
-    const baselineEnd = new Date(today);
-    baselineEnd.setDate(baselineEnd.getDate() - 28);
+    const baselineEnd = addDays(today, -28);
     const baselineLoad = computeEWMA(baselineEnd, 28);
 
     // Ratio of current to baseline
@@ -159,7 +149,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id
-      WHERE w.date >= date('now', '-56 days')
+      WHERE w.date >= date(${localDate()}, '-56 days')
       GROUP BY strftime('%Y-W%W', w.date)
       ORDER BY week ASC
     `) as { week: string; weeklyVolume: number }[];

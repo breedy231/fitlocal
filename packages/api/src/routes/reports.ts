@@ -4,6 +4,7 @@ import { CARDIO_PATTERN, MOBILITY_PATTERN, type ExerciseDataPoint } from 'fitloc
 import { db, schema } from '../db.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { epley1RMSql } from '../lib/strength.js';
+import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
 
 // Single source for the SQL e1RM expression (same rules as epley1RM()).
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
@@ -265,7 +266,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE w.date >= date('now', '-84 days')
+      WHERE w.date >= date(${localDate()}, '-84 days')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
       GROUP BY strftime('%Y-W%W', w.date)
@@ -314,7 +315,7 @@ export async function reportRoutes(app: FastifyInstance) {
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
       LEFT JOIN sets s ON s.workout_exercise_id = we.id
-      WHERE w.date >= date('now', '-30 days')
+      WHERE w.date >= date(${localDate()}, '-30 days')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
       GROUP BY we.id
@@ -485,7 +486,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const rows = db.all(sql`
       SELECT DISTINCT e.id, e.name,
         COUNT(DISTINCT w.id) as workoutCount,
-        COUNT(DISTINCT CASE WHEN w.date >= date('now','-56 days') THEN w.id END) as recentCount
+        COUNT(DISTINCT CASE WHEN w.date >= date(${localDate()}, '-56 days') THEN w.id END) as recentCount
       FROM exercises e
       JOIN workout_exercises we ON we.exercise_id = e.id
       JOIN workouts w ON w.id = we.workout_id
@@ -501,8 +502,8 @@ export async function reportRoutes(app: FastifyInstance) {
 
   // Health trends (weight, steps, HRV, resting HR, sleep over time)
   app.get<{ Querystring: { since?: string; until?: string } }>('/reports/health-trends', { schema: { querystring: healthTrendsQuery } }, async (req) => {
-    const until = req.query.until || new Date().toISOString().slice(0, 10);
-    const since = req.query.since || new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const until = req.query.until || localDate();
+    const since = req.query.since || addDays(localDate(), -90);
 
     const rows = db.all(sql`
       SELECT *
@@ -570,9 +571,9 @@ export async function reportRoutes(app: FastifyInstance) {
 
   // Workout calendar heatmap (month view)
   app.get<{ Querystring: { year?: number; month?: number } }>('/reports/calendar', { schema: { querystring: calendarQuery } }, async (req) => {
-    const now = new Date();
-    const year = req.query.year ?? now.getFullYear();
-    const month = req.query.month ?? now.getMonth() + 1;
+    const [nowYear, nowMonth] = localDate().split('-').map(Number);
+    const year = req.query.year ?? nowYear;
+    const month = req.query.month ?? nowMonth;
     const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
     const endDate = `${year}-${String(month).padStart(2, '0')}-31`;
 
@@ -610,9 +611,8 @@ export async function reportRoutes(app: FastifyInstance) {
   // Body part volume heatmap (weekly grid)
   app.get<{ Querystring: { weeks?: number } }>('/reports/volume-heatmap', { schema: { querystring: heatmapQuery } }, async (req) => {
     const weeks = req.query.weeks ?? 4;
-    const since = new Date();
-    since.setDate(since.getDate() - weeks * 7);
-    const sinceStr = since.toISOString().slice(0, 10);
+    const todayStr = localDate();
+    const sinceStr = addDays(todayStr, -weeks * 7);
 
     const rows = db.all(sql`
       SELECT
@@ -646,14 +646,8 @@ export async function reportRoutes(app: FastifyInstance) {
     const allDates = Object.keys(dayMap).sort();
 
     // Generate all dates in range
-    const startDate = new Date(sinceStr + 'T12:00:00');
-    const endDate = new Date();
-    for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
-      const dateStr = d.toISOString().slice(0, 10);
-      const dayOfWeek = d.getDay();
-      const monday = new Date(d);
-      monday.setDate(monday.getDate() - ((dayOfWeek + 6) % 7));
-      const weekStart = monday.toISOString().slice(0, 10);
+    for (let dateStr = sinceStr; dateStr <= todayStr; dateStr = addDays(dateStr, 1)) {
+      const weekStart = mondayOf(dateStr);
 
       let bucket = weekBuckets.find(w => w.weekStart === weekStart);
       if (!bucket) {
@@ -774,19 +768,15 @@ export async function reportRoutes(app: FastifyInstance) {
 
     let streak = 0;
     if (workoutDates.length > 0) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      let checkDate = today;
+      let checkDate = localDate();
       let i = 0;
 
       while (i < workoutDates.length) {
-        const wDate = new Date(workoutDates[i].date + 'T00:00:00');
-        const diff = Math.round((checkDate.getTime() - wDate.getTime()) / (1000 * 60 * 60 * 24));
+        const wDate = workoutDates[i].date.slice(0, 10);
 
-        if (diff <= 2) {
+        if (daysBetween(wDate, checkDate) <= 2) {
           streak++;
-          checkDate = new Date(wDate);
-          checkDate.setDate(checkDate.getDate() - 1);
+          checkDate = addDays(wDate, -1);
           i++;
         } else {
           break;
@@ -800,7 +790,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE w.date >= date('now', 'weekday 0', '-7 days')
+      WHERE w.date >= date(${localDate()}, 'weekday 0', '-7 days')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
@@ -811,7 +801,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE w.date >= date('now', 'start of month')
+      WHERE w.date >= date(${localDate()}, 'start of month')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];

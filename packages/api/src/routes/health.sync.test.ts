@@ -63,3 +63,39 @@ describe('POST /health/sync leanness fields (#132)', () => {
   });
 });
 
+describe('POST /health/sync for another day', () => {
+  // 10:30 pm CST on Dec 7 = 04:30 UTC on Dec 8
+  const evening = new Date('2026-12-08T04:30:00Z');
+
+  it('dayOffset -1 writes yesterday (Central) and replaces a partial total', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-06T18:00:00Z')); // noon CST on Dec 6: partial day
+    await app.inject({ method: 'POST', url: '/health/sync', payload: { calories: 800, proteinG: 40, bodyWeightLbs: 176 } });
+    vi.setSystemTime(evening);
+    const res = await app.inject({ method: 'POST', url: '/health/sync', payload: { dayOffset: -1, calories: 2050, proteinG: 170 } });
+    expect(res.statusCode).toBe(200);
+    const row = res.json();
+    expect(row.date).toBe('2026-12-06');
+    expect(row.calories).toBe(2050);
+    expect(row.protein_g).toBe(170);
+    expect(row.body_weight_kg).toBeCloseTo(79.83, 1); // untouched by the re-send
+  });
+
+  it('accepts an explicit date and rejects bad ones', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(evening);
+    const ok = await app.inject({ method: 'POST', url: '/health/sync', payload: { date: '2026-12-05', steps: 5000 } });
+    expect(ok.json().date).toBe('2026-12-05');
+    for (const payload of [
+      { date: '2026-12-08', steps: 1 }, // tomorrow in Central (already "today" in UTC)
+      { date: '2026-11-01', steps: 1 }, // too far back
+      { date: '2026-02-31', steps: 1 }, // not a real day
+      { date: '12/5/2026', steps: 1 },
+      { date: '2026-12-05', dayOffset: -1, steps: 1 },
+      { dayOffset: 1, steps: 1 },
+    ]) {
+      const res = await app.inject({ method: 'POST', url: '/health/sync', payload });
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+  });
+});

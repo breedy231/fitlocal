@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
+import { localDate, addDays } from './dates.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -58,9 +59,7 @@ function percentile95(values: number[]): number {
  */
 export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
   const now = Date.now();
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - LOOKBACK_DAYS);
-  const cutoffStr = cutoff.toISOString().split('T')[0];
+  const cutoffStr = addDays(localDate(), -LOOKBACK_DAYS);
 
   // Query 1: Recent sets (for current fatigue calculation)
   const recentRows = db.all<SetRow>(sql`

@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
+import { localDate, addDays, daysBetween } from '../lib/dates.js';
 
 interface AchievementDef {
   key: string;
@@ -26,17 +27,13 @@ function currentStreak(): number {
   `) as { date: string }[];
 
   let streak = 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  let checkDate = today;
+  let checkDate = localDate();
 
   for (const row of dates) {
-    const wDate = new Date(row.date + 'T00:00:00');
-    const diff = Math.round((checkDate.getTime() - wDate.getTime()) / (1000 * 60 * 60 * 24));
-    if (diff <= 2) {
+    const wDate = row.date.slice(0, 10);
+    if (daysBetween(wDate, checkDate) <= 2) {
       streak++;
-      checkDate = new Date(wDate);
-      checkDate.setDate(checkDate.getDate() - 1);
+      checkDate = addDays(wDate, -1);
     } else break;
   }
   return streak;

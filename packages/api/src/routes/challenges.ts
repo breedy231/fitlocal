@@ -2,13 +2,14 @@ import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { KG_TO_LBS } from 'fitlocal-shared';
+import { localDate, addDays } from '../lib/dates.js';
 
 const CHALLENGE_TYPES = ['workouts', 'sets', 'volume'] as const;
 type ChallengeType = (typeof CHALLENGE_TYPES)[number];
 const STRETCH_FACTOR = 1.12;
 
 function getCurrentMonth(): string {
-  return new Date().toISOString().slice(0, 7); // '2026-04'
+  return localDate().slice(0, 7); // '2026-04', in the user's timezone
 }
 
 function getMonthName(monthStr: string): string {
@@ -25,9 +26,7 @@ function pickChallengeType(month: string): ChallengeType {
 }
 
 function compute4WeekAvg(type: ChallengeType): number | null {
-  const since = new Date();
-  since.setDate(since.getDate() - 28);
-  const sinceStr = since.toISOString().slice(0, 10);
+  const sinceStr = addDays(localDate(), -28);
 
   if (type === 'workouts') {
     const rows = db.all(sql`
@@ -146,11 +145,10 @@ export async function challengeRoutes(app: FastifyInstance) {
 
     if (!challenge) {
       // Check minimum data requirement (4 weeks)
-      const fourWeeksAgo = new Date();
-      fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);
+      const fourWeeksAgo = addDays(localDate(), -28);
       const rows = db.all(sql`
         SELECT COUNT(DISTINCT id) as count FROM workouts
-        WHERE date >= ${fourWeeksAgo.toISOString().slice(0, 10)}
+        WHERE date >= ${fourWeeksAgo}
       `) as { count: number }[];
 
       if ((rows[0]?.count || 0) < 4) {

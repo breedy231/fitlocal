@@ -5,6 +5,7 @@
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from '../schema/index.js';
+import { localDate, addDays } from './dates.js';
 
 export function createTestDb() {
   const sqlite = new Database(':memory:');
@@ -150,9 +151,7 @@ export function createTestDb() {
     sessions: { daysAgo: number; sets: { reps: number; weightKg: number }[] }[]
   ): void {
     for (const session of sessions) {
-      const d = new Date();
-      d.setDate(d.getDate() - session.daysAgo);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = addDays(localDate(), -session.daysAgo);
       const wId = seedWorkout(dateStr);
       const weId = seedWorkoutExercise(wId, exerciseId);
       for (const s of session.sets) {

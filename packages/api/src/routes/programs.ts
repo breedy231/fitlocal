@@ -4,6 +4,7 @@ import { db, schema } from '../db.js';
 import { parseMASPdf } from '../lib/pdf-parser.js';
 import { computeProgression, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { localDate, mondayOf, daysBetween } from '../lib/session-window.js';
 import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
 
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
@@ -248,7 +249,7 @@ export async function programRoutes(app: FastifyInstance) {
     // Clear any existing active program
     db.delete(schema.activeProgram).run();
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     const active = db.insert(schema.activeProgram).values({
       programId: id,
       startDate: today,
@@ -332,20 +333,14 @@ export async function programRoutes(app: FastifyInstance) {
     let cardio: { week: number; sessions: number[]; completedThisWeek: number } | null = null;
     if (program.cardioPlan) {
       const plan = program.cardioPlan as { week: number; sessions: number[] }[];
-      const startDate = new Date(active.startDate);
-      const now = new Date();
-      const daysSinceStart = Math.floor((now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+      const today = localDate();
+      const daysSinceStart = daysBetween(active.startDate.slice(0, 10), today);
       const currentWeek = Math.min(Math.floor(daysSinceStart / 7) + 1, plan.length);
       const weekPlan = plan.find(p => p.week === currentWeek);
 
       if (weekPlan) {
         // Count cardio workouts this calendar week (Mon-Sun)
-        const today = new Date();
-        const dayOfWeek = today.getDay(); // 0=Sun
-        const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-        const monday = new Date(today);
-        monday.setDate(today.getDate() - mondayOffset);
-        const mondayStr = monday.toISOString().slice(0, 10);
+        const mondayStr = mondayOf(today);
 
         const cardioCount = db.all<{ cnt: number }>(sql`
           SELECT COUNT(DISTINCT w.id) as cnt

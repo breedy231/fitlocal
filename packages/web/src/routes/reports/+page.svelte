@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api } from '$lib/api';
+  import { toLocalDateStr } from '$lib/dates';
   import { cachedGet } from '$lib/api-cache.svelte';
   import BarChart from '$lib/BarChart.svelte';
   import LineChart from '$lib/LineChart.svelte';
@@ -51,7 +52,7 @@
       const days = parseInt(healthRange);
       const cutoff = new Date();
       cutoff.setDate(cutoff.getDate() - days);
-      const cutoffStr = cutoff.toISOString().slice(0, 10);
+      const cutoffStr = toLocalDateStr(cutoff);
       data = data.filter(s => s.date >= cutoffStr);
     }
 
@@ -138,7 +139,7 @@
   const volumeHeatmapCache = cachedGet<VolumeHeatmapReport>('/reports/volume-heatmap?weeks=4');
 
   // Fetch all available weight trend data (uses default 90d, but we request 365d to cover all filters)
-  const weightTrendCache = cachedGet<import('fitlocal-shared').WeightTrend>('/goals/weight-trend?since=' + new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10));
+  const weightTrendCache = cachedGet<import('fitlocal-shared').WeightTrend>('/goals/weight-trend?since=' + toLocalDateStr(new Date(Date.now() - 365 * 86400000)));
   let weightTrendRaw = $derived(weightTrendCache.data);
 
   // Filter weight trend points by the same healthRange used for other health charts
@@ -149,7 +150,7 @@
       const days = parseInt(healthRange);
       const cutoff = new Date();
       cutoff.setDate(cutoff.getDate() - days);
-      const cutoffStr = cutoff.toISOString().slice(0, 10);
+      const cutoffStr = toLocalDateStr(cutoff);
       points = points.filter(p => p.date >= cutoffStr);
     }
     if (points.length === 0) return null;

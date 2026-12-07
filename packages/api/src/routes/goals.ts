@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { KG_TO_LBS, weeklyWeightRateLbs } from 'fitlocal-shared';
-import { localDate } from '../lib/session-window.js';
+import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -116,7 +116,7 @@ export async function goalRoutes(app: FastifyInstance) {
     if (goals.length === 0) return { isInCut: false };
 
     const g = goals[0];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
 
     const isInCut = g.cut_start_date && g.cut_end_date &&
       today >= g.cut_start_date && today <= g.cut_end_date;
@@ -178,10 +178,10 @@ export async function goalRoutes(app: FastifyInstance) {
     const g = goals.length > 0 ? goals[0] : null;
 
     // Default to 90 days of data
-    const since = req.query.since || new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+    const since = req.query.since || addDays(localDate(), -90);
 
     // Fetch extra 7 days before 'since' to seed the moving average
-    const seedDate = new Date(new Date(since).getTime() - 7 * 86400000).toISOString().slice(0, 10);
+    const seedDate = addDays(since.slice(0, 10), -7);
 
     const rows = db.all<{ date: string; body_weight_kg: number }>(sql`
       SELECT date, body_weight_kg
@@ -210,8 +210,7 @@ export async function goalRoutes(app: FastifyInstance) {
       // Collect weights from the 7 days ending on this date
       const windowWeights: number[] = [];
       for (let d = 0; d < 7; d++) {
-        const checkDate = new Date(new Date(r.date + 'T12:00:00').getTime() - d * 86400000)
-          .toISOString().slice(0, 10);
+        const checkDate = addDays(r.date, -d);
         const w = weightByDate.get(checkDate);
         if (w != null) windowWeights.push(w);
       }
@@ -242,19 +241,14 @@ export async function goalRoutes(app: FastifyInstance) {
     if (goals.length === 0) return { isInCut: false };
 
     const g = goals[0];
-    const today = new Date();
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = localDate();
 
     const isInCut = g.cut_start_date && g.cut_end_date &&
       todayStr >= g.cut_start_date && todayStr <= g.cut_end_date;
     if (!isInCut) return { isInCut: false };
 
     // Monday of current week
-    const dayOfWeek = today.getDay();
-    const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - mondayOffset);
-    const mondayStr = monday.toISOString().slice(0, 10);
+    const mondayStr = mondayOf(todayStr);
 
     const maintenance = g.maintenance_calories || 2200;
     const targetCalories = g.target_calories || maintenance;
@@ -284,18 +278,18 @@ export async function goalRoutes(app: FastifyInstance) {
     const weightByDate = new Map<string, number>();
     for (const r of weightRows) weightByDate.set(r.date, r.body_weight_kg);
 
-    function trendAvg(refDate: Date): number | null {
+    function trendAvg(refDate: string): number | null {
       const weights: number[] = [];
       for (let d = 0; d < 7; d++) {
-        const checkDate = new Date(refDate.getTime() - d * 86400000).toISOString().slice(0, 10);
+        const checkDate = addDays(refDate, -d);
         const w = weightByDate.get(checkDate);
         if (w != null) weights.push(w);
       }
       return weights.length >= 2 ? weights.reduce((a, b) => a + b, 0) / weights.length : null;
     }
 
-    const currentTrendKg = trendAvg(today);
-    const weekAgoTrendKg = trendAvg(new Date(today.getTime() - 7 * 86400000));
+    const currentTrendKg = trendAvg(todayStr);
+    const weekAgoTrendKg = trendAvg(addDays(todayStr, -7));
 
     let changeLbs: number | null = null;
     if (currentTrendKg != null && weekAgoTrendKg != null) {
@@ -306,7 +300,7 @@ export async function goalRoutes(app: FastifyInstance) {
     let weeklyTargetLbs: number | null = null;
     if (g.target_weight_kg && g.cut_end_date && currentTrendKg) {
       const weeksRemaining = Math.max(1,
-        (new Date(g.cut_end_date).getTime() - today.getTime()) / (7 * 86400000)
+        daysBetween(todayStr, g.cut_end_date.slice(0, 10)) / 7
       );
       weeklyTargetLbs = Math.round((g.target_weight_kg - currentTrendKg) * KG_TO_LBS / weeksRemaining * 10) / 10;
     }
