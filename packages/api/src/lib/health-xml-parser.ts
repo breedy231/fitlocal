@@ -1,9 +1,7 @@
-import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
-import { pipeline } from 'stream/promises';
-import { createGunzip } from 'zlib';
-import { execSync } from 'child_process';
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, readdirSync } from 'fs';
+import { spawn, execFile } from 'child_process';
+import { promisify } from 'util';
+import { writeFileSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
@@ -235,34 +233,65 @@ export function computeSleepHoursForDate(intervals: SleepInterval[]): number {
   return Math.min(hours, MAX_SLEEP_HOURS);
 }
 
-export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
+const execFileAsync = promisify(execFile);
+
+/**
+ * Parse an Apple Health export zip. Accepts the zip bytes or a path to a zip file
+ * (the local import script passes a path so a 100MB+ zip is never held in memory).
+ * Only export.xml is read, streamed straight out of the archive through
+ * `unzip -p`: nothing is extracted to disk and the event loop is never blocked.
+ */
+export async function parseHealthExportZip(zip: Buffer | string): Promise<{
   snapshots: DaySnapshot[];
   stats: Record<string, number>;
 }> {
-  // Write zip to temp, extract, find export.xml
-  const tmpDir = join(tmpdir(), `fitlocal-health-${Date.now()}`);
-  const zipPath = join(tmpDir, 'export.zip');
-
-  mkdirSync(tmpDir, { recursive: true });
-  writeFileSync(zipPath, zipBuffer);
+  let tmpDir: string | null = null;
+  let zipPath: string;
+  if (typeof zip === 'string') {
+    zipPath = zip;
+  } else {
+    tmpDir = join(tmpdir(), `fitlocal-health-${process.pid}-${Date.now()}`);
+    mkdirSync(tmpDir, { recursive: true });
+    zipPath = join(tmpDir, 'export.zip');
+    writeFileSync(zipPath, zip);
+  }
 
   try {
-    execSync(`unzip -o -q "${zipPath}" -d "${tmpDir}"`, { maxBuffer: 500 * 1024 * 1024 });
-  } catch (e: any) {
-    throw new Error(`Failed to unzip: ${e.message}`, { cause: e });
+    return await parseExportXmlFromZip(zipPath);
+  } finally {
+    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   }
+}
 
-  // Find export.xml — could be at root or in apple_health_export/
-  let xmlPath = join(tmpDir, 'apple_health_export', 'export.xml');
-  if (!existsSync(xmlPath)) {
-    xmlPath = join(tmpDir, 'export.xml');
+// Find the export.xml entry (root or apple_health_export/). Not export_cda.xml.
+async function findExportXmlEntry(zipPath: string): Promise<string> {
+  let listing: string;
+  try {
+    ({ stdout: listing } = await execFileAsync('unzip', ['-Z1', zipPath], { maxBuffer: 64 * 1024 * 1024 }));
+  } catch (e: any) {
+    throw new Error(`Failed to read zip: ${e.message}`, { cause: e });
   }
-  if (!existsSync(xmlPath)) {
-    // Search for it
-    const files = findFile(tmpDir, 'export.xml');
-    if (files.length === 0) throw new Error('No export.xml found in zip');
-    xmlPath = files[0];
-  }
+  const entries = listing.split('\n').map((l) => l.trim()).filter(Boolean);
+  const matches = entries.filter((n) => n === 'export.xml' || n.endsWith('/export.xml'));
+  if (matches.length === 0) throw new Error('No export.xml found in zip');
+  matches.sort((x, y) => x.split('/').length - y.split('/').length);
+  return matches[0];
+}
+
+async function parseExportXmlFromZip(zipPath: string): Promise<{
+  snapshots: DaySnapshot[];
+  stats: Record<string, number>;
+}> {
+  const entry = await findExportXmlEntry(zipPath);
+
+  const child = spawn('unzip', ['-p', zipPath, entry], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (d) => { if (stderr.length < 4096) stderr += d; });
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  exited.catch(() => { /* surfaced below */ });
 
   // Stream-parse the XML line by line (export.xml can be 1GB+)
   // Aggregate directly into byDate to avoid accumulating millions of samples in memory
@@ -275,7 +304,7 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
   const stats: Record<string, number> = {};
 
   const rl = createInterface({
-    input: createReadStream(xmlPath, { encoding: 'utf-8' }),
+    input: child.stdout.setEncoding('utf-8'),
     crlfDelay: Infinity,
   });
 
@@ -303,8 +332,13 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
     }
   }
 
-  // Cleanup
-  try { execSync(`rm -rf "${tmpDir}"`); } catch { /* ignore */ }
+  let code: number | null;
+  try {
+    code = await exited;
+  } catch (e: any) {
+    throw new Error(`Failed to unzip: ${e.message}`, { cause: e });
+  }
+  if (code !== 0) throw new Error(`Failed to unzip export.xml (exit ${code}): ${stderr.trim()}`);
 
   // Group sleep segments into sessions by creationDate, attribute each to its wake-up date,
   // then pick the best single source per date to eliminate multi-source double-counting.
@@ -402,19 +436,4 @@ export function computeMissingMetrics(snapshots: DaySnapshot[], windowDays = 14)
   return EXPECTED_METRICS
     .filter(metric => !latest[metric] || latest[metric] < windowStart)
     .map(metric => ({ metric, latestDate: latest[metric] ?? null, windowStart, windowEnd }));
-}
-
-function findFile(dir: string, name: string): string[] {
-  const results: string[] = [];
-  try {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...findFile(fullPath, name));
-      } else if (entry.name === name) {
-        results.push(fullPath);
-      }
-    }
-  } catch { /* ignore permission errors */ }
-  return results;
 }
