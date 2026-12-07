@@ -4,4 +4,6 @@
 - packages/api/src/routes/routines.ts:~198 POST /routines accepts text like "\n" and saves a zero-exercise routine; its export then fails import (exercises minItems 1).
 - packages/web/src/routes/programs/+page.svelte:99 revokeObjectURL right after a.click() can cancel the download on iOS Safari; defer it.
 - packages/web/src/routes/programs/+page.svelte:188 and routines/+page.svelte file input is `hidden` inside a label, unreachable by keyboard.
-- packages/api/src/routes/exercises.ts: Drizzle `mode: 'json'` reads (/exercises, /exercises/search via db.select().from(schema.exercises)) JSON.parse the muscle/equipment columns themselves; one malformed row can still 500 them (spec 05 left these alone).
+- packages/api/src/routes/exercises.ts:65 (also :82, :110, import.ts:54; schema/index.ts:20-22): Drizzle `mode: 'json'` reads (/exercises, /exercises/search via db.select().from(schema.exercises)) JSON.parse the muscle/equipment columns themselves; one malformed row can still 500 them (spec 05 left these alone).
+- packages/api/src/lib/exercise-name-match.ts:76 'Overhead Press' -> 'Military Press' (true synonyms) no longer links after spec 12; consider a small synonym table.
+- packages/api/src/lib/exercise-name-match.ts:76 'Romanian Deadlift' -> 'Deadlift' still links (one-word exception), lending RDL the conventional deadlift's history.

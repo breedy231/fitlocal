@@ -67,7 +67,7 @@ beforeAll(async () => {
   seed.close();
 
   process.env.DATABASE_PATH = TMP_DB;
-  await import('../db.js');
+  sqlite = (await import('../db.js')).sqlite;
   const { reportRoutes } = await import('./reports.js');
 
   app = Fastify();
@@ -130,5 +130,70 @@ describe('GET /reports/summary', () => {
     // Only the two bench sets count: 5*90 + 5*100 = 950 kg. The rowing sets
     // (23*2153 + 25*2290 ~= 106k kg) must NOT be included.
     expect(body.totalVolumeKg).toBe(950);
+  });
+});
+
+describe('GET /reports/calendar primaryMuscles', () => {
+  // March 2026: no other test in this file uses it.
+  let nextEx = 0;
+  /** Insert a strength exercise with the given raw primary_muscles text (null = SQL NULL). */
+  function exercise(muscles: string | null): number {
+    return Number(sqlite.prepare('INSERT INTO exercises (name, primary_muscles) VALUES (?, ?)').run(`Calendar Lift ${++nextEx}`, muscles).lastInsertRowid);
+  }
+  /** One workout on `date` doing each exercise for `working` working sets and one warm-up set. */
+  function workout(date: string, exerciseIds: number[], working = 2): number {
+    const wid = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(date).lastInsertRowid);
+    for (const eid of exerciseIds) {
+      const weId = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id) VALUES (?, ?)').run(wid, eid).lastInsertRowid);
+      for (let i = 0; i < working; i++) sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 8, 50, 0)').run(weId);
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 8, 20, 1)').run(weId);
+    }
+    return wid;
+  }
+  async function day(date: string): Promise<{ date: string; workoutCount: number; totalSets: number; primaryMuscles: string[] }> {
+    const res = await app.inject({ method: 'GET', url: '/reports/calendar?year=2026&month=3' });
+    expect(res.statusCode).toBe(200);
+    const days = res.json().days.filter((d: { date: string }) => d.date === date);
+    expect(days).toHaveLength(1);
+    return { ...days[0], primaryMuscles: [...days[0].primaryMuscles].sort() };
+  }
+
+  it('keeps both muscles of a multi-muscle exercise', async () => {
+    workout('2026-03-02', [exercise('["chest","triceps"]')]);
+    const d = await day('2026-03-02');
+    expect(d.primaryMuscles).toEqual(['chest', 'triceps']);
+    expect(d).toMatchObject({ workoutCount: 1, totalSets: 2 });
+  });
+
+  it('merges multi- and single-muscle exercises without duplicates', async () => {
+    workout('2026-03-03', [exercise('["chest","triceps"]'), exercise('["back"]')]);
+    const d = await day('2026-03-03');
+    expect(d.primaryMuscles).toEqual(['back', 'chest', 'triceps']);
+    expect(d).toMatchObject({ workoutCount: 1, totalSets: 4 });
+  });
+
+  it('lists a shared muscle once', async () => {
+    workout('2026-03-04', [exercise('["chest","triceps"]'), exercise('["chest","shoulders"]')]);
+    expect((await day('2026-03-04')).primaryMuscles).toEqual(['chest', 'shoulders', 'triceps']);
+  });
+
+  it('still works for single-muscle exercises only', async () => {
+    workout('2026-03-05', [exercise('["back"]'), exercise('["quads"]')]);
+    const d = await day('2026-03-05');
+    expect(d.primaryMuscles).toEqual(['back', 'quads']);
+    expect(d).toMatchObject({ workoutCount: 1, totalSets: 4 });
+  });
+
+  it('ignores empty, NULL and malformed muscle data on the same day', async () => {
+    workout('2026-03-06', [exercise('["back"]'), exercise('[]'), exercise(null), exercise('{bad')]);
+    expect((await day('2026-03-06')).primaryMuscles).toEqual(['back']);
+  });
+
+  it('two workouts on one date make one entry with merged muscles', async () => {
+    workout('2026-03-09', [exercise('["chest","triceps"]')]);
+    workout('2026-03-09', [exercise('["back"]')]);
+    const d = await day('2026-03-09');
+    expect(d.primaryMuscles).toEqual(['back', 'chest', 'triceps']);
+    expect(d).toMatchObject({ workoutCount: 2, totalSets: 4 });
   });
 });
