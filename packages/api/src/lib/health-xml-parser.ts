@@ -1,9 +1,7 @@
-import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
-import { pipeline } from 'stream/promises';
-import { createGunzip } from 'zlib';
-import { execSync } from 'child_process';
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, readdirSync } from 'fs';
+import { spawn, execFile } from 'child_process';
+import { promisify } from 'util';
+import { writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
@@ -25,11 +23,13 @@ const TYPE_MAP: Record<string, string> = {
 
 // Extract YYYY-MM-DD from a HealthKit date string like "2026-03-25 22:00:00 -0500"
 // without converting through UTC (which shifts late-night times to the next day)
-function extractLocalDate(dateStr: string): string {
+function extractLocalDate(dateStr: string): string | null {
   const match = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
   if (match) return match[1];
-  // Fallback: try ISO parse but this may shift timezone
-  return new Date(dateStr).toISOString().slice(0, 10);
+  // Fallback: try ISO parse but this may shift timezone. An unparseable date
+  // returns null (record skipped) instead of throwing mid-stream.
+  const d = new Date(dateStr);
+  return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
 
 export interface DaySnapshot {
@@ -83,6 +83,7 @@ function parseRecordLine(line: string): RawSample | null {
 
   // Use the local date from the string (YYYY-MM-DD) to avoid UTC timezone shift
   const date = extractLocalDate(dateMatch[1]);
+  if (!date) return null;
 
   // Unit conversions
   let finalValue = value;
@@ -215,6 +216,7 @@ export function groupSleepByDate(intervals: SleepInterval[]): Map<string, SleepI
     // (creationDate is when Apple Watch uploaded, always after wake-up on the same local date)
     const latestSegment = segments.reduce((a, b) => b.endMs > a.endMs ? b : a);
     const sessionDate = extractLocalDate(latestSegment.creationDate);
+    if (!sessionDate) continue;
 
     if (!sleepByDate.has(sessionDate)) sleepByDate.set(sessionDate, []);
     sleepByDate.get(sessionDate)!.push(...segments);
@@ -235,34 +237,72 @@ export function computeSleepHoursForDate(intervals: SleepInterval[]): number {
   return Math.min(hours, MAX_SLEEP_HOURS);
 }
 
-export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
+const execFileAsync = promisify(execFile);
+
+/**
+ * Parse an Apple Health export zip. Accepts the zip bytes or a path to a zip file
+ * (the local import script passes a path so a 100MB+ zip is never held in memory).
+ * Only export.xml is read, streamed straight out of the archive through
+ * `unzip -p`: nothing is extracted to disk and the event loop is never blocked.
+ */
+export async function parseHealthExportZip(zip: Buffer | string): Promise<{
   snapshots: DaySnapshot[];
   stats: Record<string, number>;
 }> {
-  // Write zip to temp, extract, find export.xml
-  const tmpDir = join(tmpdir(), `fitlocal-health-${Date.now()}`);
-  const zipPath = join(tmpDir, 'export.zip');
-
-  mkdirSync(tmpDir, { recursive: true });
-  writeFileSync(zipPath, zipBuffer);
+  let tmpDir: string | null = null;
+  let zipPath: string;
+  if (typeof zip === 'string') {
+    zipPath = zip;
+  } else {
+    tmpDir = mkdtempSync(join(tmpdir(), 'fitlocal-health-'));
+    zipPath = join(tmpDir, 'export.zip');
+    writeFileSync(zipPath, zip);
+  }
 
   try {
-    execSync(`unzip -o -q "${zipPath}" -d "${tmpDir}"`, { maxBuffer: 500 * 1024 * 1024 });
-  } catch (e: any) {
-    throw new Error(`Failed to unzip: ${e.message}`, { cause: e });
+    return await parseExportXmlFromZip(zipPath);
+  } finally {
+    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   }
+}
 
-  // Find export.xml — could be at root or in apple_health_export/
-  let xmlPath = join(tmpDir, 'apple_health_export', 'export.xml');
-  if (!existsSync(xmlPath)) {
-    xmlPath = join(tmpDir, 'export.xml');
+// Find the export.xml entry (root or apple_health_export/). Not export_cda.xml.
+async function findExportXmlEntry(zipPath: string): Promise<string> {
+  let listing: string;
+  try {
+    ({ stdout: listing } = await execFileAsync('unzip', ['-Z1', zipPath], { maxBuffer: 64 * 1024 * 1024 }));
+  } catch (e: any) {
+    throw new Error(`Failed to read zip: ${e.message}`, { cause: e });
   }
-  if (!existsSync(xmlPath)) {
-    // Search for it
-    const files = findFile(tmpDir, 'export.xml');
-    if (files.length === 0) throw new Error('No export.xml found in zip');
-    xmlPath = files[0];
-  }
+  const entries = listing.split('\n').map((l) => l.trim()).filter(Boolean);
+  const matches = entries.filter((n) => n === 'export.xml' || n.endsWith('/export.xml'));
+  if (matches.length === 0) throw new Error('No export.xml found in zip');
+  matches.sort((x, y) => x.split('/').length - y.split('/').length);
+  return matches[0];
+}
+
+// Caps for the streamed export.xml (see parseExportXmlFromZip). Characters, not
+// bytes, since the stream is decoded as UTF-8; close enough for a safety cap.
+const MAX_XML_BYTES = Number(process.env.HEALTH_IMPORT_MAX_XML_GB || 4) * 1e9;
+const MAX_LINE_CHARS = 64 * 1024;
+
+async function parseExportXmlFromZip(zipPath: string): Promise<{
+  snapshots: DaySnapshot[];
+  stats: Record<string, number>;
+}> {
+  const entry = await findExportXmlEntry(zipPath);
+
+  // unzip treats entry arguments as wildcard patterns; escape *, ? and [ so a
+  // folder name like "Health [old]/" still matches literally.
+  const pattern = entry.replace(/[[*?]/g, (c) => `[${c}]`);
+  const child = spawn('unzip', ['-p', zipPath, pattern], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (d) => { if (stderr.length < 4096) stderr += d; });
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  exited.catch(() => { /* surfaced below */ });
 
   // Stream-parse the XML line by line (export.xml can be 1GB+)
   // Aggregate directly into byDate to avoid accumulating millions of samples in memory
@@ -275,36 +315,65 @@ export async function parseHealthExportZip(zipBuffer: Buffer): Promise<{
   const stats: Record<string, number> = {};
 
   const rl = createInterface({
-    input: createReadStream(xmlPath, { encoding: 'utf-8' }),
+    input: child.stdout.setEncoding('utf-8'),
     crlfDelay: Infinity,
   });
 
-  for await (const line of rl) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('<Record ')) continue;
+  // A small zip can expand to gigabytes. Real exports are about 1-3 GB with one
+  // record per line, so stop past MAX_XML_BYTES and skip absurdly long lines
+  // (readline still buffers a line until its newline, hence the byte cap).
+  let xmlBytes = 0;
+  let tooBig = false;
+  child.stdout.on('data', (chunk: string) => {
+    xmlBytes += chunk.length;
+    if (xmlBytes > MAX_XML_BYTES && !tooBig) {
+      tooBig = true;
+      child.kill();
+      rl.close();
+    }
+  });
 
-    // Check for sleep records first
-    if (trimmed.includes('SleepAnalysis')) {
-      const interval = parseSleepLine(trimmed);
-      if (interval) {
-        sleepIntervals.push(interval);
-        stats['sleep'] = (stats['sleep'] || 0) + 1;
+  try {
+    for await (const line of rl) {
+      if (line.length > MAX_LINE_CHARS) continue;
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('<Record ')) continue;
+
+      // Check for sleep records first
+      if (trimmed.includes('SleepAnalysis')) {
+        const interval = parseSleepLine(trimmed);
+        if (interval) {
+          sleepIntervals.push(interval);
+          stats['sleep'] = (stats['sleep'] || 0) + 1;
+        }
+        continue;
       }
-      continue;
+
+      const sample = parseRecordLine(trimmed);
+      if (sample) {
+        if (!byDate.has(sample.date)) {
+          byDate.set(sample.date, { hrv: [], restingHr: [], steps: [], bodyWeight: [], calories: [], protein: [], bodyFat: [], leanMass: [], waist: [] });
+        }
+        (byDate.get(sample.date)! as any)[sample.type].push(sample.value);
+        stats[sample.type] = (stats[sample.type] || 0) + 1;
+      }
     }
 
-    const sample = parseRecordLine(trimmed);
-    if (sample) {
-      if (!byDate.has(sample.date)) {
-        byDate.set(sample.date, { hrv: [], restingHr: [], steps: [], bodyWeight: [], calories: [], protein: [], bodyFat: [], leanMass: [], waist: [] });
-      }
-      (byDate.get(sample.date)! as any)[sample.type].push(sample.value);
-      stats[sample.type] = (stats[sample.type] || 0) + 1;
-    }
+  } finally {
+    // Never leave unzip blocked on a full pipe if the loop threw or stopped early.
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
+  if (tooBig) {
+    throw new Error(`export.xml is larger than ${Math.round(MAX_XML_BYTES / 1e9)} GB unpacked; use scripts/import-apple-health.mts instead`);
   }
 
-  // Cleanup
-  try { execSync(`rm -rf "${tmpDir}"`); } catch { /* ignore */ }
+  let code: number | null;
+  try {
+    code = await exited;
+  } catch (e: any) {
+    throw new Error(`Failed to unzip: ${e.message}`, { cause: e });
+  }
+  if (code !== 0) throw new Error(`Failed to unzip export.xml (exit ${code}): ${stderr.trim()}`);
 
   // Group sleep segments into sessions by creationDate, attribute each to its wake-up date,
   // then pick the best single source per date to eliminate multi-source double-counting.
@@ -402,19 +471,4 @@ export function computeMissingMetrics(snapshots: DaySnapshot[], windowDays = 14)
   return EXPECTED_METRICS
     .filter(metric => !latest[metric] || latest[metric] < windowStart)
     .map(metric => ({ metric, latestDate: latest[metric] ?? null, windowStart, windowEnd }));
-}
-
-function findFile(dir: string, name: string): string[] {
-  const results: string[] = [];
-  try {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...findFile(fullPath, name));
-      } else if (entry.name === name) {
-        results.push(fullPath);
-      }
-    }
-  } catch { /* ignore permission errors */ }
-  return results;
 }
