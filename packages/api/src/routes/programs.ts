@@ -5,7 +5,7 @@ import { parseMASPdf } from '../lib/pdf-parser.js';
 import { computeProgression, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
 import { localDate, mondayOf, daysBetween } from '../lib/session-window.js';
-import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
+import { fuzzyMatchExercise, loadMatchCandidates, matchForPdfImport } from '../lib/exercise-name-match.js';
 
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
 // true at every level): this validates external user JSON whose optional
@@ -85,6 +85,9 @@ export async function programRoutes(app: FastifyInstance) {
       source: parsed.source || 'muscleandstrength.com',
     }).returning().get();
 
+    // The loops below only insert program rows, so the candidates never change.
+    const allExercises = loadMatchCandidates(db);
+
     let totalExercises = 0;
 
     for (let dayIdx = 0; dayIdx < parsed.days.length; dayIdx++) {
@@ -100,23 +103,13 @@ export async function programRoutes(app: FastifyInstance) {
       for (let exIdx = 0; exIdx < pDay.exercises.length; exIdx++) {
         const pEx = pDay.exercises[exIdx];
 
-        // Try to match to existing exercise in DB (exact first, then fuzzy)
-        const allExercises = loadMatchCandidates(db);
-        // Prefer exact name match WITH history, then fuzzy match with history
-        const exactMatches = allExercises.filter(e => e.name.toLowerCase() === pEx.name.toLowerCase());
-        exactMatches.sort((a, b) => b.workouts - a.workouts);
-        const match = exactMatches.length > 0 ? [exactMatches[0]] : [];
-        if (match.length === 0 || match[0].workouts === 0) {
-          const fuzzy = fuzzyMatchExercise(pEx.name, allExercises);
-          if (fuzzy && fuzzy.workouts > (match[0]?.workouts ?? 0)) {
-            match[0] = fuzzy;
-          }
-        }
+        // Link to an existing exercise (exact name with history, then fuzzy with history)
+        const match = matchForPdfImport(pEx.name, allExercises);
 
         db.insert(schema.programExercises).values({
           programDayId: day.id,
           exerciseName: pEx.name,
-          exerciseId: match.length > 0 ? match[0].id : null,
+          exerciseId: match ? match.id : null,
           displayOrder: exIdx,
           targetSets: pEx.sets,
           targetReps: pEx.reps,

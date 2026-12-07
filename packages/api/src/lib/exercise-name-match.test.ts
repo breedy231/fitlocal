@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { normalizeExName, fuzzyMatchExercise, loadMatchCandidates } from './exercise-name-match.js';
+import { normalizeExName, fuzzyMatchExercise, loadMatchCandidates, matchForPdfImport } from './exercise-name-match.js';
 import { createTestDb } from './test-helpers.js';
 
 const ex = (id: number, name: string, workouts = 0) => ({ id, name, workouts });
@@ -162,5 +162,67 @@ describe('loadMatchCandidates', () => {
     expect(rows).toHaveLength(3);
     expect(byName).toEqual({ 'Bench Press': 2, Squat: 1, 'Never Done': 0 });
     expect(rows.find(r => r.name === 'Squat')?.id).toBe(squat);
+  });
+});
+
+describe('normalizeExName plurals', () => {
+  // Plurals are matched as suffixes on purpose: whole-word boundaries
+  // (\bextensions\b) would stop "Hyperextensions" matching.
+  it('singularizes inside a longer word', () => {
+    expect(normalizeExName('Hyperextensions')).toBe('hyperextension');
+    expect(normalizeExName('Back Extensions')).toBe('back extension');
+  });
+});
+
+describe('matchForPdfImport', () => {
+  it('matches an exact name regardless of case when it has history', () => {
+    const squat = ex(1, 'Squat', 4);
+    expect(matchForPdfImport('sQuAt', [ex(2, 'Leg Press', 9), squat])).toBe(squat);
+  });
+
+  it('an exact name with history beats a normalized-equal exercise with more history', () => {
+    const exact = ex(1, 'Barbell Bench Press', 3);
+    const other = ex(2, 'Bench Press', 50);
+    expect(matchForPdfImport('barbell bench press', [other, exact])).toBe(exact);
+  });
+
+  it('prefers the exact name with the most history when several differ only by case', () => {
+    const few = ex(1, 'Squat', 1);
+    const many = ex(2, 'squat', 7);
+    expect(matchForPdfImport('SQUAT', [few, many])).toBe(many);
+  });
+
+  it('an exact name with no history loses to a fuzzy match that has history', () => {
+    const exact = ex(1, 'Barbell Bench Press', 0);
+    const fuzzy = ex(2, 'Bench Press', 5);
+    expect(matchForPdfImport('Barbell Bench Press', [exact, fuzzy])).toBe(fuzzy);
+  });
+
+  it('an exact name with no history is kept when the fuzzy match also has none', () => {
+    const exact = ex(1, 'Barbell Bench Press', 0);
+    const fuzzy = ex(2, 'Bench Press', 0);
+    expect(matchForPdfImport('Barbell Bench Press', [fuzzy, exact])).toBe(exact);
+  });
+
+  it('with no exact name, a fuzzy match with history is used', () => {
+    const fuzzy = ex(2, 'Bench Press', 5);
+    expect(matchForPdfImport('Barbell Bench Press', [ex(1, 'Squat', 3), fuzzy])).toBe(fuzzy);
+  });
+
+  it('with no exact name, a fuzzy match with no history is NOT linked (stricter than the JSON import)', () => {
+    expect(matchForPdfImport('Barbell Bench Press', [ex(2, 'Bench Press', 0)])).toBeNull();
+  });
+
+  it('returns null for no match, an empty list, or an empty name', () => {
+    expect(matchForPdfImport('Zottman Curl', [ex(1, 'Squat', 3)])).toBeNull();
+    expect(matchForPdfImport('Squat', [])).toBeNull();
+    expect(matchForPdfImport('', [ex(1, 'Squat', 3)])).toBeNull();
+  });
+
+  it('does not reorder the candidate array', () => {
+    const list = [ex(1, 'Squat', 1), ex(2, 'squat', 9), ex(3, 'Bench Press', 2)];
+    const before = list.map((c) => c.id);
+    matchForPdfImport('squat', list);
+    expect(list.map((c) => c.id)).toEqual(before);
   });
 });

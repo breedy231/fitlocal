@@ -76,3 +76,27 @@ export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[])
 
   return bestMatch;
 }
+
+/**
+ * The rule for linking an imported PDF program's exercise name to a local
+ * exercise. Stricter than the JSON import, on purpose: a never-logged exercise
+ * is only linked when its name is exact.
+ *
+ * 1. An exact (case-insensitive) name with history wins; among several the one
+ *    with the most history.
+ * 2. Otherwise a fuzzy match wins only if it has more history than the exact
+ *    match (or the exact match is absent: then it needs any history at all).
+ * 3. Otherwise the exact match, or null.
+ *
+ * Does not reorder `candidates`.
+ */
+export function matchForPdfImport(name: string, candidates: MatchCandidate[]): MatchCandidate | null {
+  const lower = name.toLowerCase();
+  const exact = candidates
+    .filter(c => c.name.toLowerCase() === lower)
+    .sort((a, b) => b.workouts - a.workouts)[0] ?? null;
+  if (exact && exact.workouts > 0) return exact;
+  const fuzzy = fuzzyMatchExercise(name, candidates);
+  if (fuzzy && fuzzy.workouts > (exact?.workouts ?? 0)) return fuzzy;
+  return exact;
+}
