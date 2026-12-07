@@ -1,6 +1,7 @@
 <script lang="ts">
   import NutritionCard from '$lib/NutritionCard.svelte';
   import WorkoutCard from '$lib/workout/WorkoutCard.svelte';
+  import { downloadBlob } from '$lib/download';
   import type { NutritionData, WorkoutDetail } from 'fitlocal-shared';
   import { deriveWorkoutType, WORKOUT_THEMES } from 'fitlocal-shared';
 
@@ -151,12 +152,7 @@
         } catch { /* user cancelled or share not supported */ }
       }
       // Fallback: download
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `workout-${workoutDate}.png`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `workout-${workoutDate}.png`);
     }, 'image/png');
   }
 </script>
