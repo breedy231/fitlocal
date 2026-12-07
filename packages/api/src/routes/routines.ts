@@ -140,11 +140,14 @@ export async function routineRoutes(app: FastifyInstance) {
   app.post<{ Body: { name: string; text: string } }>('/routines', { schema: { body: createRoutineBody } }, async (req, reply) => {
     const { name, text } = req.body;
 
-    // Fetch all exercises with workout counts
-    const allExercises = loadMatchCandidates(db);
-
     // Parse lines: "exercise name" or "3x10 exercise name" or "exercise name 3x10"
     const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length === 0) {
+      return reply.status(400).send({ error: 'A routine needs at least one exercise. Put one exercise name per line.' });
+    }
+
+    // Fetch all exercises with workout counts
+    const allExercises = loadMatchCandidates(db);
     const setsRepsPattern = /^(\d+)\s*[x×]\s*(\d+)\s+(.+)$|^(.+?)\s+(\d+)\s*[x×]\s*(\d+)$/i;
 
     const exercises: RoutineExercise[] = lines.map(line => {
