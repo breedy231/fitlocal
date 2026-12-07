@@ -41,6 +41,10 @@ To write another day, add **one** of:
 
 Values you send replace that day's stored values; fields you leave out are kept.
 
+The response includes `ignoredFields`: any keys the server did not recognize
+(for example `weight` instead of `bodyWeightLbs`). It should be `[]`. Weight goes
+in as `bodyWeightLbs` or `bodyWeightKg`, a plain number.
+
 **Recommended Shortcut pattern (two POSTs per run):**
 
 1. Yesterday's final totals: `{ "dayOffset": -1, "calories": …, "proteinG": …, "steps": … }`

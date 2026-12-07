@@ -99,3 +99,16 @@ describe('POST /health/sync for another day', () => {
     }
   });
 });
+
+describe('POST /health/sync unknown fields', () => {
+  it('lists fields it ignored so a misnamed Shortcut key is visible', async () => {
+    const res = await app.inject({ method: 'POST', url: '/health/sync', payload: { steps: 100, weight: 176, Weight_lbs: 176 } });
+    expect([200, 201]).toContain(res.statusCode);
+    expect(res.json().ignoredFields).toEqual(['weight', 'Weight_lbs']);
+  });
+
+  it('returns an empty list when every field is known', async () => {
+    const res = await app.inject({ method: 'POST', url: '/health/sync', payload: { bodyWeightLbs: 176 } });
+    expect(res.json().ignoredFields).toEqual([]);
+  });
+});

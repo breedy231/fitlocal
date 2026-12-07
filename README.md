@@ -393,10 +393,12 @@ endpoint:
 1. **Find Health Samples** — HRV (last 24h, latest, limit 1) → set `hrv`
 2. **Find Health Samples** — Resting Heart Rate (last 24h) → set `restingHr`
 3. **Find Health Samples** — Sleep Analysis (last 24h) → set `sleepHours` (duration in hours)
-4. **Get Contents of URL:**
+4. **Find Health Samples** — Weight (latest, limit 1) → set `bodyWeightLbs` (a plain number)
+5. **Get Contents of URL:**
    - URL: `https://<your-host>/api/health/sync`
    - Method: POST, Headers: `Authorization: Bearer <FITLOCAL_API_KEY>`, Content-Type: application/json
-   - Body: `{ "hrv": hrv, "restingHr": restingHr, "sleepHours": sleepHours }`
+   - Body: `{ "hrv": hrv, "restingHr": restingHr, "sleepHours": sleepHours, "bodyWeightLbs": bodyWeightLbs }`
+   - The reply lists `ignoredFields`; it should be empty. See `HEALTHKIT.md` for all fields.
 
 Automate it on a daily schedule via Shortcuts → Automation → Time of Day.
 
