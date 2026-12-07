@@ -319,6 +319,21 @@ describe('swap candidates (GET /generate-workout/replace)', () => {
     }
   });
 
+  it('GET /workouts/:id reads malformed or non-array muscle/equipment text as lists, and good data unchanged', async () => {
+    sqlite.prepare('UPDATE exercises SET primary_muscles = ?, secondary_muscles = ?, equipment = ? WHERE id = ?')
+      .run('{bad', '"chest"', '[1,"barbell"]', ex.chestFly);
+    sqlite.prepare('UPDATE exercises SET primary_muscles = ?, secondary_muscles = ?, equipment = ? WHERE id = ?')
+      .run('["chest"]', '["triceps","shoulders"]', '["barbell","bench"]', ex.bench);
+    try {
+      const w = await startWorkout([{ key: 'chestFly', sets: 1 }, { key: 'bench', sets: 1 }]);
+      const [fly, bench] = (await getWorkout(w.id)).exercises.map((e) => e.exercise as { primaryMuscles: string[]; secondaryMuscles: string[]; equipment: string[] });
+      expect(fly).toMatchObject({ primaryMuscles: [], secondaryMuscles: [], equipment: ['barbell'] });
+      expect(bench).toMatchObject({ primaryMuscles: ['chest'], secondaryMuscles: ['triceps', 'shoulders'], equipment: ['barbell', 'bench'] });
+    } finally {
+      sqlite.prepare("UPDATE exercises SET primary_muscles = '[]', secondary_muscles = '[]', equipment = '[]' WHERE id IN (?, ?)").run(ex.chestFly, ex.bench);
+    }
+  });
+
   it('unknown exercise id is a 404, missing id a 400', async () => {
     expect((await app.inject({ method: 'GET', url: '/generate-workout/replace?exerciseId=99999999' })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/generate-workout/replace' })).statusCode).toBe(400);

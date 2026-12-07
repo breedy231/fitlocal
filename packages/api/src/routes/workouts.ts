@@ -3,6 +3,7 @@ import { eq, desc, like, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { startedAtForNewWorkout, touchWorkoutEnd } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
+import { parseStringList } from '../lib/json-list.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -254,9 +255,9 @@ export async function workoutRoutes(app: FastifyInstance) {
             name: r.ex_name,
             restSeconds: r.ex_rest_seconds,
             imageUrl: r.ex_image_url,
-            primaryMuscles: typeof r.ex_primary_muscles === 'string' ? JSON.parse(r.ex_primary_muscles || '[]') : (r.ex_primary_muscles ?? []),
-            secondaryMuscles: typeof r.ex_secondary_muscles === 'string' ? JSON.parse(r.ex_secondary_muscles || '[]') : (r.ex_secondary_muscles ?? []),
-            equipment: typeof r.ex_equipment === 'string' ? JSON.parse(r.ex_equipment || '[]') : (r.ex_equipment ?? []),
+            primaryMuscles: parseStringList(r.ex_primary_muscles),
+            secondaryMuscles: parseStringList(r.ex_secondary_muscles),
+            equipment: parseStringList(r.ex_equipment),
           },
           sets: [],
           restSeconds: r.ex_rest_seconds ?? 60,
