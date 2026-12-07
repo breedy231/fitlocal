@@ -89,8 +89,15 @@ async function main() {
   for (const s of snapshots) {
     if (s.date > today) { skipped.future++; continue; }
     if ((opts.from && s.date < opts.from) || (opts.to && s.date > opts.to)) { skipped.outOfRange++; continue; }
-    if ((s.calories ?? 0) < MIN_CALORIES) { skipped.lowCalories++; continue; }
-    days.push(opts.includeSteps ? s : { ...s, steps: null });
+    let d: DaySnapshot = opts.includeSteps ? s : { ...s, steps: null };
+    if ((s.calories ?? 0) < MIN_CALORIES) {
+      // Partial food log: drop nutrition, but keep weight, sleep, HRV etc.
+      skipped.lowCalories++;
+      d = { ...d, calories: null, proteinG: null };
+      const { date: _date, ...rest } = d;
+      if (Object.values(rest).every((v) => v == null)) continue;
+    }
+    days.push(d);
   }
 
   console.log(`\ndate        kcal  protein  weightKg  sleepH  hrv  rHR  steps`);
@@ -100,7 +107,7 @@ async function main() {
     );
   }
   console.log(
-    `\n${days.length} days to send. Skipped: ${skipped.future} future-dated, ${skipped.lowCalories} under ${MIN_CALORIES} kcal, ${skipped.outOfRange} outside --from/--to.`,
+    `\n${days.length} days to send. Skipped: ${skipped.future} future-dated, ${skipped.lowCalories} under ${MIN_CALORIES} kcal (nutrition dropped, other fields kept), ${skipped.outOfRange} outside --from/--to.`,
   );
   if (days.length === 0) return;
 

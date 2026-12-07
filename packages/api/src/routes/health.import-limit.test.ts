@@ -116,6 +116,21 @@ describe('parseHealthExportZip extracts only export.xml', () => {
     expect(snapshots.map((s) => s.calories)).toEqual([2500]);
   });
 
+  it('matches an export.xml inside a folder with wildcard characters in its name', async () => {
+    const { parseHealthExportZip } = await import('../lib/health-xml-parser.js');
+    const zip = zipOf({ 'Health [old]*?/export.xml': xml([REC('2026-11-12', 2400)]) });
+    const { snapshots } = await parseHealthExportZip(zip);
+    expect(snapshots.map((s) => s.calories)).toEqual([2400]);
+  });
+
+  it('skips a record with an unparseable date instead of failing the import', async () => {
+    const { parseHealthExportZip } = await import('../lib/health-xml-parser.js');
+    const bad = REC('2026-11-13', 999).replaceAll('2026-11-13 12:00:00 -0600', 'not-a-date');
+    const zip = zipOf({ 'apple_health_export/export.xml': xml([bad, REC('2026-11-14', 2300)]) });
+    const { snapshots } = await parseHealthExportZip(zip);
+    expect(snapshots.map((s) => [s.date, s.calories])).toEqual([['2026-11-14', 2300]]);
+  });
+
   it('throws a clear error when the zip has no export.xml', async () => {
     const { parseHealthExportZip } = await import('../lib/health-xml-parser.js');
     await expect(parseHealthExportZip(zipOf({ 'notes.txt': 'hi' }))).rejects.toThrow('No export.xml found in zip');
