@@ -8,3 +8,5 @@
 - packages/api/src/lib/exercise-name-match.ts:76 'Overhead Press' -> 'Military Press' (true synonyms) no longer links after spec 12; consider a small synonym table.
 - packages/api/src/lib/exercise-name-match.ts:76 'Romanian Deadlift' -> 'Deadlift' still links (one-word exception), lending RDL the conventional deadlift's history.
 - packages/api/src/lib/recovery.ts:12 MUSCLE_KEYWORDS matches stretch/foam-roll names (e.g. 'Foam Roll Glutes' -> glutes); decide whether those should be excluded from the name rule (spec 14 left it).
+- packages/api/src/lib/recovery.ts:13 'Reverse Pec Deck Fly', 'Dumbbell Reverse Fly', 'Rear Delt Machine Fly' and 'Reverse Cable Crossover' still file as chest (the new fly lookbehind only excludes reverse/back/delt immediately before 'fly').
+- packages/api/src/lib/recovery.ts:17 the `\s` lookbehinds on curl miss hyphenated names ('Lying Leg-Curl', 'Single-Leg Curl' -> biceps); 'Bench-Dip' -> chest (the hyphen footgun in CLAUDE.md).
