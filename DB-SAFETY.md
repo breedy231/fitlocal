@@ -63,8 +63,9 @@ and can make the WAL-recovery problem worse. Stop it first.
 
 ## What's protecting the DB now
 
-**Production is the source of truth, and its backup is Litestream → R2** (see
-[Production](#production)). The local `fitlocal.db` is a dev copy that is not
+**Production is the source of truth. Its continuous backup is Litestream → R2**
+(see [Production](#production)), **plus a weekly copy on the Mac that does not
+depend on R2** (see [Weekly off-R2 copy](#weekly-off-r2-copy)). The local `fitlocal.db` is a dev copy that is not
 kept in sync with production, so it has no scheduled backup. The hourly launchd
 job that used to snapshot it was removed in June 2026 (#34) and is not coming
 back.
@@ -119,9 +120,10 @@ recoveries.
 
 ## Production
 
-The Fly machine's disk is ephemeral: every start is a blank slate. The only
+The Fly machine's disk is ephemeral: every start is a blank slate. The main
 durable copy of production data is the Litestream replica in R2 (bucket
-`fitlocal-db`, prefix `fitlocal/`). What protects it:
+`fitlocal-db`, prefix `fitlocal/`); a weekly off-R2 copy is described below.
+What protects it:
 
 | Layer | What it does |
 |---|---|
@@ -218,3 +220,19 @@ is gone, and so is a replica wiped with the production credentials. Instead:
 - Don't put a bucket lock on the `fitlocal/` prefix itself. Litestream deletes
   its own files there (L0 files after ~5 min, snapshots past retention), and a
   lock would refuse those deletes.
+
+### Weekly off-R2 copy
+
+R2 was silently broken from Sep 21 to Oct 30, 2026, so a second copy is pulled
+straight from the Fly machine once a week. `scripts/backup-prod-db.sh` runs the
+SQLite online backup on the machine over `flyctl ssh`, downloads it with
+`flyctl ssh sftp get`, checks `PRAGMA integrity_check` and that the newest
+`health_snapshots` row is at most 10 days old, and keeps the newest 12 copies in
+`~/fitlocal-backups/prod/`. Any failure DMs Brendan through home-ai's
+`job-alert.sh`. It needs the app-scoped deploy token in `~/.config/fly.env`.
+
+Schedule: launchd agent `com.brendan.fitlocal-prod-backup`, Sundays 04:10, from
+`scripts/install-prod-backup.sh` (`--uninstall` removes it). Logs:
+`~/Library/Logs/fitlocal-prod-backup.{out,err}.log`. Run the script by hand any
+time for an on-demand copy. Restoring one of these copies means uploading it to
+the machine; treat that like the R2 recovery steps below (stop writes first).
