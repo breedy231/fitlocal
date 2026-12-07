@@ -369,6 +369,31 @@ describe('swap candidates (GET /generate-workout/replace)', () => {
     }
   });
 
+  // The log page carries restSeconds from the picked alternative / search result
+  // into the local entry; these pin that all three sources agree.
+  it.each([
+    ['a saved rest time', 150, 150, 150],
+    ['no saved rest time', null, 60, null],
+  ])('restSeconds agrees across the alternative, search and reload: %s', async (_label, stored, altRest, searchRest) => {
+    sqlite.prepare('UPDATE exercises SET rest_seconds = ? WHERE id = ?').run(stored, ex.inclineBench);
+    try {
+      const res = await app.inject({ method: 'GET', url: `/generate-workout/replace?exerciseId=${ex.bench}` });
+      const alts: { id: number; restSeconds?: number }[] = res.json().alternatives;
+      expect(alts.find((a) => a.id === ex.inclineBench)?.restSeconds).toBe(altRest);
+
+      const found = await app.inject({ method: 'GET', url: `/exercises/search?q=${encodeURIComponent('LogFlow Incline')}` });
+      expect(found.statusCode).toBe(200);
+      expect(found.json().find((r: { id: number }) => r.id === ex.inclineBench)?.restSeconds).toBe(searchRest);
+
+      const w = await startWorkout([{ key: 'bench', sets: 1 }]);
+      expect((await swap(w, w.exercises[0], 'inclineBench', 0)).statusCode).toBe(201);
+      const reloaded = (await getWorkout(w.id)).exercises[0] as unknown as { restSeconds: number };
+      expect(reloaded.restSeconds).toBe(altRest);
+    } finally {
+      sqlite.prepare('UPDATE exercises SET rest_seconds = 60 WHERE id = ?').run(ex.inclineBench); // the column default
+    }
+  });
+
   it('GET /workouts/:id reads malformed or non-array muscle/equipment text as lists, and good data unchanged', async () => {
     sqlite.prepare('UPDATE exercises SET primary_muscles = ?, secondary_muscles = ?, equipment = ? WHERE id = ?')
       .run('{bad', '"chest"', '[1,"barbell"]', ex.chestFly);

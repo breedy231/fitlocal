@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LogExercise, SetData } from './log-types';
 import { isNewPR, nextSupersetPartner, planRest, SUPERSET_REST_SECONDS } from './rest-plan';
+import { newLocalExercise } from './exercise-ops';
 import { lbsToKg } from './weight-units';
 
 const set = (id: number, over: Partial<SetData> = {}): SetData => ({
@@ -95,5 +96,25 @@ describe('nextSupersetPartner', () => {
   it('none for an exercise outside a superset, or alone in its group', () => {
     expect(nextSupersetPartner(c, [a, b, c])).toBeNull();
     expect(nextSupersetPartner(d, [a, b, d])).toBeNull();
+  });
+});
+
+describe('planRest on a swapped-in or added exercise', () => {
+  const entry = (rest: number | null, supersetGroup: number | null = null) =>
+    newLocalExercise({ id: 1, sets: [set(1, done), set(2)] }, 10, 'Chest Fly', supersetGroup, [], rest);
+
+  it('uses the exercise\'s own rest time', () => {
+    const ex = entry(150);
+    expect(planRest(ex, [ex])?.seconds).toBe(150);
+  });
+
+  it('a rest time of 0 means no timer', () => {
+    const ex = entry(0);
+    expect(planRest(ex, [ex])).toBeNull();
+  });
+
+  it('a superset keeps the short fixed rest', () => {
+    const ex = entry(150, 1);
+    expect(planRest(ex, [ex])?.seconds).toBe(SUPERSET_REST_SECONDS);
   });
 });

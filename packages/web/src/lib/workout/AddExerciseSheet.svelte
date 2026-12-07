@@ -4,11 +4,11 @@
   import ExerciseSearchSheet from './ExerciseSearchSheet.svelte';
 
   // "Add Exercise" on the log page: the search sheet plus its debounced search.
-  interface SearchResult { id: number; name: string; primaryMuscles?: string[]; equipment?: string[] }
+  interface SearchResult { id: number; name: string; primaryMuscles?: string[]; equipment?: string[]; restSeconds?: number | null }
 
   interface Props {
     open: boolean;
-    onSelect: (exerciseId: number, name: string, primaryMuscles?: string[] | null) => void;
+    onSelect: (exerciseId: number, name: string, primaryMuscles?: string[] | null, restSeconds?: number | null) => void;
     onClose: () => void;
   }
 
@@ -53,6 +53,6 @@
   suggestions={[]}
   suggestionsLabel=""
   {onInput}
-  onSelect={(r) => onSelect(r.id, r.name, r.primaryMuscles)}
+  onSelect={(r) => onSelect(r.id, r.name, r.primaryMuscles, r.restSeconds)}
   onClose={close}
 />

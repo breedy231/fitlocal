@@ -246,7 +246,7 @@
     if (rest) restTimerRef?.startRest(rest.seconds, rest.label);
   }
 
-  async function swapExercise(ex: WorkoutExercise, alt: { id: number; name: string; primaryMuscles?: string[] | null }, reason?: string) {
+  async function swapExercise(ex: WorkoutExercise, alt: { id: number; name: string; primaryMuscles?: string[] | null; restSeconds?: number | null }, reason?: string) {
     const { id: newExerciseId, name: newExerciseName } = alt;
     if (!workout) return;
     try {
@@ -261,7 +261,7 @@
       });
       // Replace in local state
       const idx = workout.exercises.indexOf(ex);
-      workout.exercises[idx] = newLocalExercise(newWe, newExerciseId, newExerciseName, ex.supersetGroup, alt.primaryMuscles);
+      workout.exercises[idx] = newLocalExercise(newWe, newExerciseId, newExerciseName, ex.supersetGroup, alt.primaryMuscles, alt.restSeconds);
       workout.exercises = [...workout.exercises]; // trigger reactivity
       closeInlineSwap();
       showToast('Exercise swapped', 'info');
@@ -271,7 +271,7 @@
     }
   }
 
-  async function addExerciseToWorkout(exerciseId: number, exerciseName: string, primaryMuscles?: string[] | null) {
+  async function addExerciseToWorkout(exerciseId: number, exerciseName: string, primaryMuscles?: string[] | null, restSeconds?: number | null) {
     if (!workout) return;
     try {
       // One atomic request: exercise + 3 default sets.
@@ -279,7 +279,7 @@
         method: 'POST',
         body: JSON.stringify(buildAddRequest(exerciseId, workout.exercises.length)),
       });
-      workout.exercises = [...workout.exercises, newLocalExercise(newWe, exerciseId, exerciseName, null, primaryMuscles)];
+      workout.exercises = [...workout.exercises, newLocalExercise(newWe, exerciseId, exerciseName, null, primaryMuscles, restSeconds)];
       addingExercise = false;
       showToast(`Added ${exerciseName}`, 'info');
     } catch (e) {

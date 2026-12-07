@@ -6,6 +6,9 @@ import type { LogExercise, SetData } from './log-types';
 
 export type SwapCandidates = GeneratedAlternative[] | 'loading' | undefined;
 
+/** Rest between sets when an exercise has no usable rest time of its own. */
+const DEFAULT_REST_SECONDS = 60;
+
 /** How many alternatives the inline swap panel offers. */
 export const SWAP_CANDIDATE_LIMIT = 3;
 
@@ -79,8 +82,12 @@ export function buildAddRequest(exerciseId: number, exerciseCount: number): Exer
 
 /**
  * The local entry for an exercise the server just created (swap or add): its
- * sets start unticked and the card starts open. Rest time is the 60s default
- * and there is no PR weight or last performance until the next reload.
+ * sets start unticked and the card starts open. There is no PR weight or last
+ * performance until the next reload.
+ *
+ * restSeconds is the picked exercise's own rest time (the swap alternative or
+ * search result carry it), as a reload would give. 0 means "timer off" and is
+ * kept; a missing or unusable value is the 60s default.
  *
  * primaryMuscles comes from whatever the user picked (the swap alternative or
  * the search result), so the post-workout summary groups and themes the
@@ -93,13 +100,14 @@ export function newLocalExercise(
   name: string,
   supersetGroup: number | null | undefined,
   primaryMuscles?: string[] | null,
+  restSeconds?: number | null,
 ): LogExercise {
   return {
     id: created.id,
     exerciseId,
     exercise: { id: exerciseId, name, primaryMuscles: Array.isArray(primaryMuscles) ? primaryMuscles : [] },
     sets: created.sets.map((s) => ({ ...s, completed: false })),
-    restSeconds: 60,
+    restSeconds: typeof restSeconds === 'number' && Number.isFinite(restSeconds) && restSeconds >= 0 ? restSeconds : DEFAULT_REST_SECONDS,
     expanded: true,
     supersetGroup,
   };
