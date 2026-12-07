@@ -2,6 +2,7 @@
   import { api } from '$lib/api';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
+  import { downloadBlob } from '$lib/download';
   import type { ProgramListItem, ActiveProgram } from 'fitlocal-shared';
 
   const programsCache = cachedGet<ProgramListItem[]>('/programs');
@@ -92,12 +93,7 @@
     try {
       const data = await api(`/programs/${id}/export`);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${name.replace(/[^a-zA-Z0-9]/g, '_')}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${name.replace(/[^a-zA-Z0-9]/g, '_')}.json`);
       showToast('Program exported', 'success');
     } catch {
       showToast('Failed to export program', 'error');
@@ -170,7 +166,7 @@
       <h2 class="font-medium mb-2">Import Program</h2>
       <p class="text-sm text-neutral-400 mb-3">Upload a workout PDF or JSON file</p>
       <div class="flex gap-2">
-        <label class="flex-1 cursor-pointer">
+        <label class="flex-1 cursor-pointer relative focus-within:ring-2 focus-within:ring-green-500 rounded-lg">
           <div class="py-3 px-4 rounded-lg bg-neutral-800 text-center text-neutral-300 min-h-[48px] flex items-center justify-center text-sm">
             {#if importing}
               <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin mr-2"></div>
@@ -179,13 +175,13 @@
               Import PDF
             {/if}
           </div>
-          <input type="file" accept=".pdf" onchange={handlePdfImport} class="hidden" disabled={importing} />
+          <input type="file" accept=".pdf" onchange={handlePdfImport} class="sr-only" disabled={importing} />
         </label>
-        <label class="flex-1 cursor-pointer">
+        <label class="flex-1 cursor-pointer relative focus-within:ring-2 focus-within:ring-green-500 rounded-lg">
           <div class="py-3 px-4 rounded-lg bg-neutral-800 text-center text-neutral-300 min-h-[48px] flex items-center justify-center text-sm">
             Import JSON
           </div>
-          <input type="file" accept=".json" onchange={handleJsonImport} class="hidden" disabled={importing} />
+          <input type="file" accept=".json" onchange={handleJsonImport} class="sr-only" disabled={importing} />
         </label>
       </div>
       {#if importResult && !importing}

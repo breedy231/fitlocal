@@ -42,8 +42,14 @@ export function normalizeExName(name: string): string {
     .trim();
 }
 
-// Find best matching exercise from DB by fuzzy name comparison
-// Prefers exercises with workout history over exact-name matches with none
+// Find best matching exercise from DB by fuzzy name comparison.
+// 1. A candidate whose normalized name equals the query's wins (most history first).
+// 2. Otherwise word overlap: both names are split into words longer than 2 chars,
+//    score = shared / max(word counts), and a candidate needs score >= 0.5 AND
+//    either 2+ shared words or a name with fewer than 2 words. So "Chest Press"
+//    never links to "Leg Press" (one shared word), but "Press" -> "Leg Press" does.
+//    Higher score wins; equal scores go to the one with more workout history.
+// Never guesses: no acceptable candidate is null, however much history a rejected one has.
 export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[]): MatchCandidate | null {
   const norm = normalizeExName(name);
   if (!norm) return null;
@@ -67,7 +73,8 @@ export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[])
     const exWords = exNorm.split(' ').filter(w => w.length > 2);
     const overlap = normWords.filter(w => exWords.includes(w)).length;
     const score = overlap / Math.max(normWords.length, exWords.length);
-    if (score >= 0.5 && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
+    const enoughShared = overlap >= 2 || Math.min(normWords.length, exWords.length) < 2;
+    if (score >= 0.5 && enoughShared && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
       bestScore = score;
       bestMatch = ex;
       bestWorkouts = ex.workouts;
@@ -75,4 +82,28 @@ export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[])
   }
 
   return bestMatch;
+}
+
+/**
+ * The rule for linking an imported PDF program's exercise name to a local
+ * exercise. Stricter than the JSON import, on purpose: a never-logged exercise
+ * is only linked when its name is exact.
+ *
+ * 1. An exact (case-insensitive) name with history wins; among several the one
+ *    with the most history.
+ * 2. Otherwise a fuzzy match wins only if it has more history than the exact
+ *    match (or the exact match is absent: then it needs any history at all).
+ * 3. Otherwise the exact match, or null.
+ *
+ * Does not reorder `candidates`.
+ */
+export function matchForPdfImport(name: string, candidates: MatchCandidate[]): MatchCandidate | null {
+  const lower = name.toLowerCase();
+  const exact = candidates
+    .filter(c => c.name.toLowerCase() === lower)
+    .sort((a, b) => b.workouts - a.workouts)[0] ?? null;
+  if (exact && exact.workouts > 0) return exact;
+  const fuzzy = fuzzyMatchExercise(name, candidates);
+  if (fuzzy && fuzzy.workouts > (exact?.workouts ?? 0)) return fuzzy;
+  return exact;
 }

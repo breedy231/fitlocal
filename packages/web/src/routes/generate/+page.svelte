@@ -12,7 +12,6 @@
     GeneratedWorkout,
     GenerateReplaceResponse,
     ActiveProgram,
-    ActiveProgramExercise as ProgramExercise,
     Routine as RoutineSummary,
     RoutineDetail,
     EquipmentProfile,

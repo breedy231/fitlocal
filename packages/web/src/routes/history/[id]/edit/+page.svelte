@@ -209,7 +209,7 @@
 
     <!-- Exercises -->
     <div class="space-y-4 mb-6">
-      {#each workout.exercises as we, exIdx}
+      {#each workout.exercises as we}
         <div class="rounded-xl overflow-hidden" style="background-color: #1a1a1a;">
           <div class="p-4 flex justify-between items-center">
             <span class="font-medium text-sm">{we.exercise?.name ?? 'Exercise'}</span>
@@ -234,7 +234,7 @@
                 <span></span>
               </div>
 
-              {#each we.sets as set, idx}
+              {#each we.sets as set}
                 <div class="grid grid-cols-[1fr_1fr_1fr_36px] gap-2 items-center">
                   <input
                     type="number"

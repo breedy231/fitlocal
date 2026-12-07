@@ -1,10 +1,11 @@
 import { FastifyInstance } from 'fastify';
-import { eq, desc, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { CARDIO_PATTERN, MOBILITY_PATTERN, type ExerciseDataPoint } from 'fitlocal-shared';
 import { db, schema } from '../db.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { epley1RMSql } from '../lib/strength.js';
 import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
+import { parseStringList } from '../lib/json-list.js';
 
 // Single source for the SQL e1RM expression (same rules as epley1RM()).
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
@@ -30,6 +31,15 @@ function classifiedExerciseIds(): { mobility: number[]; cardio: number[] } {
 }
 function mobilityExerciseIds(): number[] {
   return classifiedExerciseIds().mobility;
+}
+
+// json_group_array(DISTINCT primary_muscles) gives a JSON array whose items are
+// each exercise's stored text (itself a JSON array) or null. Parse both levels
+// tolerantly: a bad row contributes nothing instead of failing the report.
+function calendarMuscles(muscleGroups: string | null): string[] {
+  let items: unknown;
+  try { items = JSON.parse(muscleGroups || '[]'); } catch { return []; }
+  return Array.isArray(items) ? items.flatMap(parseStringList) : [];
 }
 
 // Reusable SQL fragment excluding stretching/mobility exercises (call site joins
@@ -581,7 +591,7 @@ export async function reportRoutes(app: FastifyInstance) {
       SELECT
         w.date,
         COUNT(DISTINCT w.id) as workoutCount,
-        GROUP_CONCAT(DISTINCT e.primary_muscles) as muscleGroups,
+        json_group_array(DISTINCT e.primary_muscles) as muscleGroups,
         COUNT(CASE WHEN s.is_warmup = 0 THEN 1 END) as totalSets
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
@@ -591,7 +601,7 @@ export async function reportRoutes(app: FastifyInstance) {
         AND ${STRENGTH_ONLY()}
       GROUP BY w.date
       ORDER BY w.date ASC
-    `) as { date: string; workoutCount: number; muscleGroups: string; totalSets: number }[];
+    `) as { date: string; workoutCount: number; muscleGroups: string | null; totalSets: number }[];
 
     return {
       year,
@@ -600,10 +610,7 @@ export async function reportRoutes(app: FastifyInstance) {
         date: r.date,
         workoutCount: r.workoutCount,
         totalSets: r.totalSets,
-        primaryMuscles: [...new Set(
-          (r.muscleGroups || '').split(',')
-            .flatMap(g => { try { return JSON.parse(g); } catch { return []; } })
-        )],
+        primaryMuscles: [...new Set(calendarMuscles(r.muscleGroups))],
       })),
     };
   });

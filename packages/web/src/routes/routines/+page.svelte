@@ -2,6 +2,7 @@
   import { api, getApiBase, getAuthHeaders, isNetworkError } from '$lib/api';
   import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
+  import { downloadBlob } from '$lib/download';
   import type { Routine, RoutineCreateResponse } from 'fitlocal-shared';
 
   let routines: Routine[] = $state([]);
@@ -64,13 +65,7 @@
     try {
       const data = await api(`/routines/${id}/export`);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${name.replace(/[^a-zA-Z0-9]/g, '_')}.json`;
-      a.click();
-      // Revoking right away can cancel the download on iOS Safari.
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(blob, `${name.replace(/[^a-zA-Z0-9]/g, '_')}.json`);
       showToast('Routine exported', 'success');
     } catch {
       showToast('Failed to export routine', 'error');
@@ -165,7 +160,7 @@
   <div class="rounded-xl p-4 mb-6" style="background-color: #1a1a1a;">
     <h2 class="font-medium mb-2">Import Routine</h2>
     <p class="text-sm text-neutral-400 mb-3">Upload a routine JSON file exported from here</p>
-    <label class="block cursor-pointer">
+    <label class="block cursor-pointer relative focus-within:ring-2 focus-within:ring-green-500 rounded-lg">
       <div class="py-3 px-4 rounded-lg bg-neutral-800 text-center text-neutral-300 min-h-[48px] flex items-center justify-center text-sm">
         {#if importing}
           <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin mr-2"></div>
@@ -174,7 +169,7 @@
           Import JSON
         {/if}
       </div>
-      <input type="file" accept=".json" onchange={handleJsonImport} class="hidden" disabled={importing} />
+      <input type="file" accept=".json" onchange={handleJsonImport} class="sr-only" disabled={importing} />
     </label>
     {#if importResult && !importing}
       <p class="text-sm mt-2 {importResult.startsWith('Imported') ? 'text-green-400' : 'text-red-400'}">

@@ -4,6 +4,7 @@
     name: string;
     primaryMuscles?: string[];
     equipment?: string[];
+    restSeconds?: number | null;
   }
 
   interface Props {

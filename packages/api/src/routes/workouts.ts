@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { eq, desc, like, sql } from 'drizzle-orm';
+import { eq, desc, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { startedAtForNewWorkout, touchWorkoutEnd } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
+import { parseStringList } from '../lib/json-list.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -254,9 +255,9 @@ export async function workoutRoutes(app: FastifyInstance) {
             name: r.ex_name,
             restSeconds: r.ex_rest_seconds,
             imageUrl: r.ex_image_url,
-            primaryMuscles: typeof r.ex_primary_muscles === 'string' ? JSON.parse(r.ex_primary_muscles || '[]') : (r.ex_primary_muscles ?? []),
-            secondaryMuscles: typeof r.ex_secondary_muscles === 'string' ? JSON.parse(r.ex_secondary_muscles || '[]') : (r.ex_secondary_muscles ?? []),
-            equipment: typeof r.ex_equipment === 'string' ? JSON.parse(r.ex_equipment || '[]') : (r.ex_equipment ?? []),
+            primaryMuscles: parseStringList(r.ex_primary_muscles),
+            secondaryMuscles: parseStringList(r.ex_secondary_muscles),
+            equipment: parseStringList(r.ex_equipment),
           },
           sets: [],
           restSeconds: r.ex_rest_seconds ?? 60,
@@ -496,17 +497,22 @@ export async function workoutRoutes(app: FastifyInstance) {
       const { exerciseId, displayOrder = 0, supersetGroup, swapReason, sets, replaceWorkoutExerciseId } = req.body;
 
       const outcome = db.transaction((tx) => {
+        // A swap replaces a slot: the new row takes the replaced row's position and
+        // the body's displayOrder is ignored (the log page sends its on-screen
+        // index, which sinks finished exercises and so differs from the server's).
+        let slot = displayOrder;
         if (replaceWorkoutExerciseId !== undefined) {
           const old = tx
-            .select({ workoutId: schema.workoutExercises.workoutId })
+            .select({ workoutId: schema.workoutExercises.workoutId, displayOrder: schema.workoutExercises.displayOrder })
             .from(schema.workoutExercises)
             .where(eq(schema.workoutExercises.id, replaceWorkoutExerciseId))
             .get();
           if (!old || old.workoutId !== workoutId) return null;
+          slot = old.displayOrder;
         }
         const we = tx
           .insert(schema.workoutExercises)
-          .values({ workoutId, exerciseId, displayOrder, supersetGroup: supersetGroup ?? null, swapReason: swapReason ?? null })
+          .values({ workoutId, exerciseId, displayOrder: slot, supersetGroup: supersetGroup ?? null, swapReason: swapReason ?? null })
           .returning()
           .get();
         if (sets === undefined) {

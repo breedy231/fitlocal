@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { parse } from 'csv-parse/sync';
-import { eq, and } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { importObsidianWorkout } from '../lib/obsidian-import-db.js';
 

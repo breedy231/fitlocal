@@ -750,7 +750,7 @@
     <div class="rounded-xl p-4" style="background-color: #1a1a1a;">
       <h2 class="font-medium mb-3">Fitbod Import</h2>
       <p class="text-sm text-neutral-400 mb-3">Upload a Fitbod CSV export to import workout history. Re-importing is safe — duplicates are created as new entries.</p>
-      <label class="block w-full cursor-pointer">
+      <label class="block w-full cursor-pointer relative focus-within:ring-2 focus-within:ring-green-500 rounded-lg">
         <div class="py-3 px-4 rounded-lg bg-neutral-800 text-center text-neutral-300 min-h-[48px] flex items-center justify-center">
           {#if importing}
             <div class="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin mr-2"></div>
@@ -759,7 +759,7 @@
             Select Fitbod CSV File
           {/if}
         </div>
-        <input type="file" accept=".csv" onchange={handleFileImport} class="hidden" disabled={importing} />
+        <input type="file" accept=".csv" onchange={handleFileImport} class="sr-only" disabled={importing} />
       </label>
       {#if importStatus}
         <p class="text-sm mt-2 {importStatus.startsWith('Error') ? 'text-red-400' : 'text-green-400'}">
@@ -775,7 +775,7 @@
         Import your full health history from the Apple Health app. Go to <strong>Health &gt; Profile (top right) &gt; Export All Health Data</strong>, then AirDrop the zip to your Mac and upload it here.
       </p>
 
-      <label class="block w-full cursor-pointer mb-3">
+      <label class="block w-full cursor-pointer mb-3 relative focus-within:ring-2 focus-within:ring-green-500 rounded-lg">
         <div class="py-3 px-4 rounded-lg bg-neutral-800 text-center text-neutral-300 min-h-[48px] flex items-center justify-center">
           {#if healthImporting}
             <div class="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin mr-2"></div>
@@ -784,7 +784,7 @@
             Select Apple Health Export (.zip)
           {/if}
         </div>
-        <input type="file" accept=".zip" onchange={handleHealthExport} class="hidden" disabled={healthImporting} />
+        <input type="file" accept=".zip" onchange={handleHealthExport} class="sr-only" disabled={healthImporting} />
       </label>
       {#if healthImportResult}
         <p class="text-xs mt-2 {healthImportResult.startsWith('Imported') ? 'text-green-400' : 'text-red-400'} leading-relaxed">

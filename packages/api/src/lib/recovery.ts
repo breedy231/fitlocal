@@ -10,13 +10,13 @@ const LOOKBACK_DAYS = 14;
 
 // Keyword-based muscle mapping for exercises
 const MUSCLE_KEYWORDS: Record<string, RegExp> = {
-  chest: /bench|fly|pushup|push.?up|crossover|pec|chest.?press|(?:machine|cable|dumbbell|barbell)\s+press(?!\s+(?:leg|shoulder|calf|hip))/i,
-  shoulders: /shoulder.?press|lateral.?raise|front.?raise|face.?pull|rear.?delt|upright.?row|ohp|military/i,
+  chest: /bench(?!\s+dip)|(?<!\b(?:reverse|back|delt|deltoid)\s)fly|pushup|push.?up|cable.?crossover|pec|chest.?press|(?<!arnold\s)(?:machine|cable|dumbbell|barbell)\s+press(?!\s+(?:leg|shoulder|calf|hip))/i,
+  shoulders: /shoulder.?press|lateral.?raise|front.?raise|face.?pull|rear.?delt|reverse.?fly|back.?fly|arnold|upright.?row|ohp|military/i,
   triceps: /tricep|skullcrusher|skull.?crusher|(?:dumbbell|cable).?kickback|dip(?!\s*belt)|overhead.?extension/i,
-  back: /row(?!.*upright)|pulldown|pull.?up|lat\b|good.?morning|chin.?up/i,
-  biceps: /(?<!leg\s)curl|hammer(?!\s*strength)|preacher|ez.?bar/i,
+  back: /\brow(?!.*upright)|pulldown|pull.?up|\blat\b|good.?morning|chin.?up/i,
+  biceps: /(?<!leg\s)(?<!hamstrings?\s)curl|hammer(?!\s*strength)|preacher/i,
   quads: /squat|leg.?press|leg.?extension|lunge|front.?squat|step.?up/i,
-  hamstrings: /deadlift|hamstring.?curl|leg.?curl|rdl|romanian|stiff.?leg/i,
+  hamstrings: /deadlift|hamstrings?.?curl|leg.?curl|rdl|romanian|stiff.?leg/i,
   glutes: /hip.?thrust|glute|hip.?extension|cable.?pull.?through|(?:single.?leg|standing).?kickback/i,
   calves: /calf|standing.?calf/i,
   core: /crunch|plank|dead.?bug|windshield.?wiper|russian.?twist|toe.?toucher|vertical.?knee.?raise|abs/i,

@@ -11,7 +11,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
-import type DatabaseType from 'better-sqlite3';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 const TMP_DB = path.join(os.tmpdir(), `fitlocal-workouts-${randomUUID()}.db`);

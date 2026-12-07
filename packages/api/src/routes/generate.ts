@@ -9,19 +9,9 @@ import { CARDIO_PATTERN } from 'fitlocal-shared';
 import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate } from '../lib/session-window.js';
+import { parseStringList } from '../lib/json-list.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
-/** exercises.primary_muscles is a JSON array in a text column; anything else reads as "unknown" ([]). */
-function parseMuscles(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((m): m is string => typeof m === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {
   if (profileId) {
     const profile = db.select().from(schema.equipmentProfiles).where(eq(schema.equipmentProfiles.id, parseInt(profileId))).get();
@@ -172,11 +162,7 @@ export async function generateRoutes(app: FastifyInstance) {
     const available = equipmentList && equipmentList.length > 0 ? normalizeAvailableEquipment(equipmentList) : null;
     const matchesEquip = (equipment: string | null) => {
       if (!available) return true;
-      let tags: string[] = [];
-      if (equipment) {
-        try { const v = JSON.parse(equipment); if (Array.isArray(v)) tags = v; } catch { /* treat as none */ }
-      }
-      return matchesEquipment(tags, available);
+      return matchesEquipment(parseStringList(equipment), available);
     };
 
     let candidates;
@@ -258,7 +244,7 @@ export async function generateRoutes(app: FastifyInstance) {
         ...(prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
         repRange: { min: prog.repRange.min, max: prog.repRange.max },
         // The log page keeps this on the swapped-in exercise (the summary groups by it).
-        primaryMuscles: parseMuscles(e.primary_muscles),
+        primaryMuscles: parseStringList(e.primary_muscles),
         _daysSince: daysSince,
       };
     });

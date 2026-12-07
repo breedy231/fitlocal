@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise, getGlobalRecoveryModifier } from './recovery.js';
-import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult, type RepRange } from './progression.js';
+import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult } from './progression.js';
 import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
 import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, type TrainingMode } from 'fitlocal-shared';

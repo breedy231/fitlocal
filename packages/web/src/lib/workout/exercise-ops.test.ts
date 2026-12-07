@@ -102,14 +102,30 @@ describe('newLocalExercise', () => {
     expect(ex.sets.map((s) => s.completed)).toEqual([false, false]);
   });
 
-  // Current behaviour, pinned as is (see the PR notes): until the page is
-  // reloaded a swapped-in or added exercise rests the default 60s whatever its
-  // own rest time is, and has no PR weight, so it cannot trigger a PR.
-  it('uses the 60s default rest and has no PR weight or last performance', () => {
+  // There is no PR weight or last performance until the next reload, so a
+  // swapped-in or added exercise cannot trigger a PR.
+  it('has no PR weight or last performance', () => {
     const ex = newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null);
-    expect(ex.restSeconds).toBe(60);
     expect(ex.prWeightKg).toBeUndefined();
     expect(ex.lastPerformance).toBeUndefined();
+  });
+
+  // The picked exercise's own rest time, same as a reload would give. 0 is
+  // "timer off" and must survive; anything unusable falls back to 60.
+  it('carries the picked exercise\'s rest time, keeping 0', () => {
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, [], 150).restSeconds).toBe(150);
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, [], 0).restSeconds).toBe(0);
+  });
+
+  it('falls back to 60s when the rest time is missing or unusable', () => {
+    const rest = (r?: number | null) => newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null, [], r).restSeconds;
+    expect(newLocalExercise({ id: 9, sets: [] }, 99, 'Chest Fly', null).restSeconds).toBe(60);
+    expect(rest()).toBe(60);
+    expect(rest(null)).toBe(60);
+    expect(rest(NaN)).toBe(60);
+    expect(rest(Infinity)).toBe(60);
+    expect(rest(-5)).toBe(60);
+    expect(rest('90' as unknown as number)).toBe(60);
   });
 
   // Without muscle data the post-workout summary could not classify the

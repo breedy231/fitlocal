@@ -7,19 +7,15 @@
   import BenchmarkBar from '$lib/BenchmarkBar.svelte';
   import VolumeHeatmap from '$lib/VolumeHeatmap.svelte';
   import WeightTrendChart from '$lib/WeightTrendChart.svelte';
-  import Expandable from '$lib/Expandable.svelte';
   import { weeklyWeightRateLbs } from 'fitlocal-shared';
   import type {
     SummaryReport as Summary,
     FrequencyReport,
-    VolumeWorkout,
     VolumeReport,
     MuscleDistributionReport,
-    PersonalRecord as PR,
     PersonalRecordsReport,
     BenchmarkExercise,
     BenchmarksReport,
-    VolumeHeatmapWeek as VolumeWeek,
     VolumeHeatmapReport,
     ExerciseWithHistory as ExerciseOption,
     ExercisesWithHistoryReport,
@@ -28,8 +24,6 @@
     HealthTrendsReport,
   } from 'fitlocal-shared';
 
-  type MuscleData = MuscleDistributionReport['muscles'][number];
-  type FrequencyWeek = FrequencyReport['weeks'][number];
 
   let selectedExerciseId: number | null = $state(null);
   let exerciseProgression: ExerciseDataPoint[] = $state([]);
