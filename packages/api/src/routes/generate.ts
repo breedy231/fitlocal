@@ -5,7 +5,7 @@ import { generateWorkout, generateFromProgram, DAY_TYPE_MUSCLES, type ProgramExe
 import { computeProgressionBatch } from '../lib/progression.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
-import { CARDIO_PATTERN } from 'fitlocal-shared';
+import { CARDIO_PATTERN, MOBILITY_PATTERN } from 'fitlocal-shared';
 import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate } from '../lib/session-window.js';
@@ -151,6 +151,8 @@ export async function generateRoutes(app: FastifyInstance) {
     );
 
     const excludeSet = new Set([exerciseId, ...excludeIds]);
+    // Stretch / foam-roll moves are warm-up and cool-down work, never a swap target.
+    for (const e of allExercises) if (MOBILITY_PATTERN.test(e.name)) excludeSet.add(e.id);
     // Swaps never suggest an exercise the active injury restriction rules out.
     const injuryFilter = buildExerciseFilter(getActiveRestriction(db));
     if (injuryFilter) {

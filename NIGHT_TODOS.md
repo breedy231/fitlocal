@@ -5,8 +5,8 @@
 - packages/web/src/routes/programs/+page.svelte:99 revokeObjectURL right after a.click() can cancel the download on iOS Safari; defer it.
 - packages/web/src/routes/programs/+page.svelte:188 and routines/+page.svelte file input is `hidden` inside a label, unreachable by keyboard.
 - packages/api/src/routes/exercises.ts:65 (also :82, :110, import.ts:54; schema/index.ts:20-22): Drizzle `mode: 'json'` reads (/exercises, /exercises/search via db.select().from(schema.exercises)) JSON.parse the muscle/equipment columns themselves; one malformed row can still 500 them (spec 05 left these alone).
-- packages/api/src/lib/recovery.ts:12 MUSCLE_KEYWORDS matches stretch/foam-roll names (e.g. 'Foam Roll Glutes' -> glutes); decide whether those should be excluded from the name rule (spec 14 left it).
 - packages/api/src/lib/recovery.ts:13 'Reverse Pec Deck Fly', 'Dumbbell Reverse Fly', 'Rear Delt Machine Fly' and 'Reverse Cable Crossover' still file as chest (the new fly lookbehind only excludes reverse/back/delt immediately before 'fly').
 - packages/api/src/lib/recovery.ts:17 the `\s` lookbehinds on curl miss hyphenated names ('Lying Leg-Curl', 'Single-Leg Curl' -> biceps); 'Bench-Dip' -> chest (the hyphen footgun in CLAUDE.md).
 - packages/api/src/lib/generator.ts:236: a never-done exercise defaults daysSince to 7 (a scoring choice) while routes/generate.ts swap alternatives use 999; consider aligning.
 - packages/api/src/lib/exercise-name-match.ts:32 the equipment-prefix strip runs once, so 'Seated Cable Row' normalizes to 'cable row' and no longer links to 'Cable Row' ('row') after spec 17's one-word rule; make the strip repeat (existing test 'strips only one leading word' pins the current behavior).
+- packages/api/src/routes/exercises.ts:69 /exercises/search caps at 20 rows in SQL; the Add Exercise sheet now drops mobility moves client-side (spec 18), so a broad query can show fewer than 20 rows. Add an optional exclude/limit param if it bites.

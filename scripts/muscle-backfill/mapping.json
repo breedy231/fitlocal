@@ -12,7 +12,7 @@
     "calves",
     "core"
   ],
-  "count": 264,
+  "count": 262,
   "exercises": {
     "Ab Crunch Machine": {
       "primary": "core",
@@ -947,13 +947,6 @@
       "secondary": [],
       "source": "rule"
     },
-    "Loop Band Shoulder Squeeze": {
-      "primary": "back",
-      "secondary": [
-        "shoulders"
-      ],
-      "source": "hand"
-    },
     "Loop Band Single Arm Tricep Extension": {
       "primary": "triceps",
       "secondary": [],
@@ -1259,13 +1252,6 @@
       "primary": "back",
       "secondary": [],
       "source": "rule"
-    },
-    "Shoulder Squeeze": {
-      "primary": "back",
-      "secondary": [
-        "shoulders"
-      ],
-      "source": "hand"
     },
     "Side Laterals to Front Raise": {
       "primary": "shoulders",
