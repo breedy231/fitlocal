@@ -22,6 +22,12 @@ FROM node:22-slim
 
 WORKDIR /app
 
+# unzip: the Apple Health import (lib/health-xml-parser.ts) streams export.xml
+# out of the uploaded zip with `unzip -p`. node:22-slim doesn't ship it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends unzip \
+  && rm -rf /var/lib/apt/lists/*
+
 # Install Litestream (x86_64 — Railway runs linux/amd64)
 ARG LITESTREAM_VERSION=0.5.12
 ADD https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-x86_64.tar.gz /tmp/litestream.tar.gz
