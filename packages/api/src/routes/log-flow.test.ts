@@ -237,11 +237,9 @@ describe('swap an exercise mid-workout', () => {
 });
 
 describe('swap position after finished exercises have sunk', () => {
-  // BUG (low severity, not fixed here): the log page moves finished exercises
-  // to the bottom of the list on screen, then sends a swap's displayOrder as
-  // the exercise's ON-SCREEN index. The server's order never sank, so after a
-  // reload the swapped-in exercise can jump ahead of one it was below.
-  it.fails('BUG: a swap keeps its on-screen position after a reload', async () => {
+  // The server keeps the replaced row's display_order for a swap and ignores the
+  // body's displayOrder (the log page sends its on-screen index, which sinks).
+  it('a swap keeps its position after a reload, even when finished exercises have sunk on screen', async () => {
     const w = await startWorkout([{ key: 'squat', sets: 1 }, { key: 'crunch', sets: 1 }, { key: 'bench', sets: 1 }, { key: 'chestFly', sets: 1 }]);
     // Squat and Crunch are finished, so the screen shows: Bench, Chest Fly, Squat, Crunch.
     await saveSet(w.exercises[0].sets[0], { completed: true });
@@ -252,6 +250,58 @@ describe('swap position after finished exercises have sunk', () => {
     const reloaded = names(await getWorkout(w.id));
     // On screen (before and after the reload's own sink) Bench stays above the swapped-in exercise.
     expect(reloaded.indexOf(EXERCISES.bench)).toBeLessThan(reloaded.indexOf(EXERCISES.inclineBench));
+  });
+
+  /** Squat 0, Crunch 1, Bench 2, Chest Fly 3, with Squat and Crunch finished. */
+  async function sunkWorkout() {
+    const w = await startWorkout([{ key: 'squat', sets: 1 }, { key: 'crunch', sets: 1 }, { key: 'bench', sets: 1 }, { key: 'chestFly', sets: 1 }]);
+    await saveSet(w.exercises[0].sets[0], { completed: true });
+    await saveSet(w.exercises[1].sets[0], { completed: true });
+    return w;
+  }
+
+  it('reloads in the server order, with the new row at the replaced row\'s displayOrder', async () => {
+    const w = await sunkWorkout();
+    expect((await swap(w, w.exercises[3], 'inclineBench', 1)).statusCode).toBe(201);
+    const reloaded = await getWorkout(w.id);
+    expect(names(reloaded)).toEqual([EXERCISES.squat, EXERCISES.crunch, EXERCISES.bench, EXERCISES.inclineBench]);
+    expect(reloaded.exercises[3].displayOrder).toBe(3);
+  });
+
+  it('ignores a wrong or missing displayOrder on a swap', async () => {
+    const w = await sunkWorkout();
+    const body = (old: ExerciseOut, toKey: string) => ({
+      exerciseId: ex[toKey], supersetGroup: old.supersetGroup, swapReason: 'equipment',
+      sets: old.sets.map((s) => ({ reps: s.reps, weightKg: 0 })), replaceWorkoutExerciseId: old.id,
+    });
+    const wrong = await app.inject({ method: 'POST', url: `/workouts/${w.id}/exercises`, payload: { ...body(w.exercises[3], 'inclineBench'), displayOrder: 99 } });
+    expect(wrong.statusCode).toBe(201);
+    const missing = await app.inject({ method: 'POST', url: `/workouts/${w.id}/exercises`, payload: body(w.exercises[2], 'crunch') });
+    expect(missing.statusCode).toBe(201);
+    const reloaded = await getWorkout(w.id);
+    expect(names(reloaded)).toEqual([EXERCISES.squat, EXERCISES.crunch, EXERCISES.crunch, EXERCISES.inclineBench]);
+    expect(reloaded.exercises.map((e) => e.displayOrder)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('the legacy shape (no sets) also takes the replaced row\'s slot', async () => {
+    const w = await sunkWorkout();
+    const res = await app.inject({
+      method: 'POST', url: `/workouts/${w.id}/exercises`,
+      payload: { exerciseId: ex.inclineBench, displayOrder: 1, replaceWorkoutExerciseId: w.exercises[3].id },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().displayOrder).toBe(3);
+    expect(names(await getWorkout(w.id))).toEqual([EXERCISES.squat, EXERCISES.crunch, EXERCISES.bench, EXERCISES.inclineBench]);
+  });
+
+  it('swapping the same slot twice keeps the slot both times', async () => {
+    const w = await sunkWorkout();
+    expect((await swap(w, w.exercises[3], 'inclineBench', 1)).statusCode).toBe(201);
+    const once = await getWorkout(w.id);
+    expect((await swap(once, once.exercises[3], 'treadmill', 0)).statusCode).toBe(201);
+    const twice = await getWorkout(w.id);
+    expect(names(twice)).toEqual([EXERCISES.squat, EXERCISES.crunch, EXERCISES.bench, EXERCISES.treadmill]);
+    expect(twice.exercises[3].displayOrder).toBe(3);
   });
 });
 

@@ -45,6 +45,8 @@ export interface ExerciseSetsBody {
  * the new exercise + sets and deletes the old one in a single transaction. The
  * new sets match the old set count, using last-performance reps and weights
  * where there is history and the old reps at weight 0 where there isn't.
+ * The server puts the new exercise in the replaced exercise's position and
+ * ignores `displayOrder` on a swap (it is still sent for older servers).
  */
 export function buildSwapRequest(
   old: Pick<LogExercise, 'id' | 'sets' | 'supersetGroup'>,

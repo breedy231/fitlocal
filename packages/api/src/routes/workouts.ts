@@ -497,17 +497,22 @@ export async function workoutRoutes(app: FastifyInstance) {
       const { exerciseId, displayOrder = 0, supersetGroup, swapReason, sets, replaceWorkoutExerciseId } = req.body;
 
       const outcome = db.transaction((tx) => {
+        // A swap replaces a slot: the new row takes the replaced row's position and
+        // the body's displayOrder is ignored (the log page sends its on-screen
+        // index, which sinks finished exercises and so differs from the server's).
+        let slot = displayOrder;
         if (replaceWorkoutExerciseId !== undefined) {
           const old = tx
-            .select({ workoutId: schema.workoutExercises.workoutId })
+            .select({ workoutId: schema.workoutExercises.workoutId, displayOrder: schema.workoutExercises.displayOrder })
             .from(schema.workoutExercises)
             .where(eq(schema.workoutExercises.id, replaceWorkoutExerciseId))
             .get();
           if (!old || old.workoutId !== workoutId) return null;
+          slot = old.displayOrder;
         }
         const we = tx
           .insert(schema.workoutExercises)
-          .values({ workoutId, exerciseId, displayOrder, supersetGroup: supersetGroup ?? null, swapReason: swapReason ?? null })
+          .values({ workoutId, exerciseId, displayOrder: slot, supersetGroup: supersetGroup ?? null, swapReason: swapReason ?? null })
           .returning()
           .get();
         if (sets === undefined) {
