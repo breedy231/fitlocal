@@ -1,16 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 
-// FitLocal is single-user (Brendan, America/Chicago). Workout `date` is stored
-// as the user's local calendar date, so "is this workout happening today?" must
-// be answered in that timezone, not the server's UTC.
-const USER_TZ = 'America/Chicago';
-
-// Local calendar date ("YYYY-MM-DD") for `at` in the user's timezone.
-export function localDate(at: Date = new Date(), tz: string = USER_TZ): string {
-  // en-CA formats as YYYY-MM-DD, which is exactly what we store.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(at);
-}
+// Date helpers live in ./dates.ts (DB-free); re-exported for existing imports.
+import { localDate } from './dates.js';
+export { localDate, addDays, mondayOf, daysBetween } from './dates.js';
 
 // started_at marks the real start of a *live* session so HR samples can be
 // bucketed into its [started_at, ended_at] window (#59). Only stamp it when the

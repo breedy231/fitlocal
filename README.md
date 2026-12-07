@@ -378,7 +378,7 @@ Upload a HealthKit export zip via the Settings page. Parses heart rate, HRV, sle
 | GET | /programs/:id | Program detail with days + exercises |
 | GET | /programs/active | Active program with current day + progression data |
 | POST | /programs/active/advance | Advance to next program day |
-| POST | /health/sync | Daily health data push |
+| POST | /health/sync | Daily health data push (`dayOffset: -1` re-sends yesterday) |
 | POST | /health/sync-batch | Backfill health data |
 | POST | /import/fitbod | Import Fitbod CSV |
 | GET | /stretches?muscles= | Stretches for muscle groups |

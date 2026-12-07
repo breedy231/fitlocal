@@ -112,3 +112,17 @@ describe('goal mode (#132)', () => {
     expect(t.mode).toBe('normal');
   });
 });
+
+describe('GET /goals/daily-nutrition', () => {
+  it("reports the Central day in the evening, not the server's UTC day", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T00:56:00Z')); // 6:56 pm CST on Dec 6
+    try {
+      await put({ targetCalories: 2100 });
+      const res = await app.inject({ method: 'GET', url: '/goals/daily-nutrition' });
+      expect(res.json().date).toBe('2026-12-06');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

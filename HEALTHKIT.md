@@ -29,7 +29,28 @@ Daily push of today's health metrics.
 }
 ```
 
-All fields optional — send whatever HealthKit provides. Server uses today's date.
+All fields optional — send whatever HealthKit provides. The row is dated by the
+user's calendar day (America/Chicago), today by default.
+
+To write another day, add **one** of:
+
+| Field | Meaning |
+|-------|---------|
+| `dayOffset` | Integer from `-14` to `0`. `-1` = yesterday. Easiest from a Shortcut (no date formatting). |
+| `date` | `YYYY-MM-DD`, from 14 days back up to today. |
+
+Values you send replace that day's stored values; fields you leave out are kept.
+
+**Recommended Shortcut pattern (two POSTs per run):**
+
+1. Yesterday's final totals: `{ "dayOffset": -1, "calories": …, "proteinG": …, "steps": … }`
+   built from Health samples filtered to *yesterday*. This corrects a day that
+   synced before the last meal was logged.
+2. Today's metrics so far: `{ "bodyWeightLbs": …, "sleepHours": …, "hrv": …, "restingHr": … }`.
+
+Run it at a time the phone is unlocked (for example a morning automation).
+Health data can't be read while the iPhone is locked, so a late-night run on a
+locked phone sends empty values.
 
 ### `POST /health/sync-batch`
 Backfill historical data (initial setup or catch-up after offline period).
