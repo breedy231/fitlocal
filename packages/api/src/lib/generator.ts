@@ -5,7 +5,7 @@ import { getMusclesForExercise, getGlobalRecoveryModifier } from './recovery.js'
 import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult } from './progression.js';
 import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
-import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, type TrainingMode } from 'fitlocal-shared';
+import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type TrainingMode } from 'fitlocal-shared';
 import type { ExerciseFilter } from './injury.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
@@ -384,7 +384,9 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
 
   // An active injury restriction removes exercises before anything else sees them.
   const filter = options?.exerciseFilter;
+  // Stretch / foam-roll moves belong to the warm-up and cool-down, never the working sets.
   const allExercises = db.all<ExerciseRow>(sql`SELECT id, name, rest_seconds, equipment FROM exercises`)
+    .filter(e => !MOBILITY_PATTERN.test(e.name))
     .filter(e => !filter || filter(e));
 
   // Normalize the location's available equipment once (expands legacy aliases).

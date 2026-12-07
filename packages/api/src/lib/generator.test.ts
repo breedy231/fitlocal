@@ -201,6 +201,36 @@ describe('generateWorkout', () => {
   });
 });
 
+describe('generateWorkout never picks stretch / foam-roll moves (spec 18)', () => {
+  let ctx: ReturnType<typeof createTestDb>;
+
+  beforeEach(() => {
+    ctx = createTestDb();
+    seedExerciseLibrary(ctx);
+  });
+  afterEach(() => ctx.cleanup());
+
+  it('a foam-roll move with the most history, and the stalest, is never returned', () => {
+    // "Foam Roll Glutes" maps to glutes, so it competes with Barbell Hip Thrust.
+    // It was logged 40 times (last a month ago, so it scores highest); the hip
+    // thrust was logged yesterday. Without the filter the foam roll wins the slot.
+    const foam = ctx.seedExercise('Foam Roll Glutes');
+    const stretch = ctx.seedExercise('Calf Stretch');
+    const thrust = ctx.seedExercise('Barbell Hip Thrust');
+    for (let i = 0; i < 40; i++) {
+      ctx.seedSessions(foam, [{ daysAgo: 30 + i, sets: [{ reps: 10, weightKg: 0 }] }]);
+      ctx.seedSessions(stretch, [{ daysAgo: 30 + i, sets: [{ reps: 10, weightKg: 0 }] }]);
+    }
+    ctx.seedSessions(thrust, [{ daysAgo: 1, sets: [{ reps: 10, weightKg: 60 }] }]);
+
+    const workout = generateWorkout('legs', null, ctx.db, { supersets: false });
+    const names = workout.exercises.map(e => e.name);
+    expect(names).not.toContain('Foam Roll Glutes');
+    expect(names).not.toContain('Calf Stretch');
+    expect(names).toContain('Barbell Hip Thrust');
+  });
+});
+
 describe('generateFromProgram', () => {
   let ctx: ReturnType<typeof createTestDb>;
 

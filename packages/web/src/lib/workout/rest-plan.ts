@@ -1,6 +1,7 @@
 // What happens right after a set is ticked done: is it a PR, and which rest
 // timer (if any) starts. Pure, so the rules are unit-tested without the page.
 import { allSetsDone } from './exercise-ops';
+import { isMobilityExercise } from './mobility-groups';
 import type { LogExercise, SetData } from './log-types';
 import { kgToLbs } from './weight-units';
 
@@ -41,7 +42,8 @@ export function planRest(ex: LogExercise, exercises: LogExercise[]): RestPlan | 
     return { seconds, label: nextSet && nextSetIdx ? `${exName} — Set ${nextSetIdx}: ${setLabel(nextSet)}` : exName };
   }
 
-  const nextEx = exercises.find((e) => e !== ex && !allSetsDone(e));
+  // A rest timer never points at a stretch or foam-roll move.
+  const nextEx = exercises.find((e) => e !== ex && !allSetsDone(e) && !isMobilityExercise(e));
   if (!nextEx) return null;
   const firstSet = nextEx.sets.find((s) => !s.completed) ?? nextEx.sets[0];
   const nextName = nextEx.exercise?.name ?? 'Next exercise';

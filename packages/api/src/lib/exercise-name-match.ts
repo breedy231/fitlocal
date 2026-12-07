@@ -46,8 +46,11 @@ export function normalizeExName(name: string): string {
 // 1. A candidate whose normalized name equals the query's wins (most history first).
 // 2. Otherwise word overlap: both names are split into words longer than 2 chars,
 //    score = shared / max(word counts), and a candidate needs score >= 0.5 AND
-//    either 2+ shared words or a name with fewer than 2 words. So "Chest Press"
-//    never links to "Leg Press" (one shared word), but "Press" -> "Leg Press" does.
+//    2+ shared words. So "Chest Press" never links to "Leg Press", and a one-word
+//    name ("Deadlift", "Squat") never fuzzy-links to a longer one ("Romanian
+//    Deadlift", "Back Squat"): different lifts keep separate history. Those link
+//    only by the exact normalized match above. No synonym table either:
+//    "Overhead Press" and "Military Press" stay apart.
 //    Higher score wins; equal scores go to the one with more workout history.
 // Never guesses: no acceptable candidate is null, however much history a rejected one has.
 export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[]): MatchCandidate | null {
@@ -73,7 +76,7 @@ export function fuzzyMatchExercise(name: string, allExercises: MatchCandidate[])
     const exWords = exNorm.split(' ').filter(w => w.length > 2);
     const overlap = normWords.filter(w => exWords.includes(w)).length;
     const score = overlap / Math.max(normWords.length, exWords.length);
-    const enoughShared = overlap >= 2 || Math.min(normWords.length, exWords.length) < 2;
+    const enoughShared = overlap >= 2;
     if (score >= 0.5 && enoughShared && (score > bestScore || (score === bestScore && ex.workouts > bestWorkouts))) {
       bestScore = score;
       bestMatch = ex;

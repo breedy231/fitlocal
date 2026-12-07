@@ -195,6 +195,13 @@ describe('allSetsDone / sinkCompleted', () => {
     expect(sinkCompleted([done(1), open(2), done(3), open(4)]).map((e) => e.id)).toEqual([2, 4, 1, 3]);
   });
 
+  it('mobility moves keep their slots and never move the lifts around them', () => {
+    const roll = (id: number, completed: boolean) => exercise(id, [set(id, { completed })], { exercise: { id, name: 'Foam Roll Lats' } });
+    // Lifts sink as before; the finished roll at index 0 and the open roll at index 3 stay put.
+    const list = [roll(1, true), done(2), open(3), roll(4, false), open(5)];
+    expect(sinkCompleted(list).map((e) => e.id)).toEqual([1, 3, 5, 4, 2]);
+  });
+
   it('a freshly swapped-in or added exercise (unticked sets) stays above finished ones', () => {
     const swapped = newLocalExercise({ id: 9, sets: [set(50)] }, 99, 'Swapped', null);
     expect(sinkCompleted([done(1), swapped, done(3)]).map((e) => e.id)).toEqual([9, 1, 3]);

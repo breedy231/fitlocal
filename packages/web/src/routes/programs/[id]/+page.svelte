@@ -72,7 +72,7 @@
     </div>
   {:else if program}
     <!-- Header -->
-    <div class="flex items-center gap-3 mb-2">
+    <div class="flex items-center gap-3 mb-2 pr-12 md:pr-0">
       <a href="/programs" class="w-8 h-8 rounded-lg flex items-center justify-center bg-neutral-800 text-neutral-400 hover:text-white">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>

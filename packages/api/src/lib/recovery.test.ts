@@ -214,6 +214,9 @@ describe('getMusclesForExercise: name → muscles table', () => {
     ['Rowing', ['back']],
     ['Rowing Machine', ['back']],
     ['Foam Roll Lats', []],
+    // Stretch and foam-roll moves stay out of generated workouts but still count
+    // toward muscle recovery (decided 2026-12-07): do not exclude them from this rule.
+    ['Foam Roll Glutes', ['glutes']],
     ['Dumbbell Lateral Raise', ['shoulders']],
     ['Barbell Curl', ['biceps']],
     ['EZ-Bar Curl', ['biceps']],

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ReentryCard from '$lib/ReentryCard.svelte';
   import { api } from '$lib/api';
+  import { formatDaysAgo } from '$lib/days-ago';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { goto } from '$app/navigation';
   import ExerciseDetail from '$lib/ExerciseDetail.svelte';
@@ -569,7 +570,7 @@
     <div class="text-xs mt-1" style="color: #f59e0b;">{layoffHint(ex.layoffDays)}</div>
   {/if}
   <div class="text-xs text-neutral-600 mt-1">
-    Last done: {ex.lastPerformedDaysAgo < 1 ? 'today' : `${Math.round(ex.lastPerformedDaysAgo)}d ago`}
+    Last done: {formatDaysAgo(ex.lastPerformedDaysAgo)}
     {#if ex.repRange && !ex.isCardio}
       <span class="ml-2 text-neutral-500">target: {ex.repRange.min}–{ex.repRange.max} reps</span>
     {/if}
@@ -1027,7 +1028,7 @@
                     {/if}
                   {/if}
                   <span class="text-neutral-600 ml-2">
-                    {alt.lastPerformedDaysAgo < 1 ? 'today' : `${Math.round(alt.lastPerformedDaysAgo)}d ago`}
+                    {formatDaysAgo(alt.lastPerformedDaysAgo)}
                   </span>
                 </div>
               </button>

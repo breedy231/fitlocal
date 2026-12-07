@@ -97,10 +97,10 @@ describe('fuzzyMatchExercise', () => {
       expect(fuzzyMatchExercise('Cable Crossover Low', all)).toBeNull();
     });
 
-    it('matches at exactly 0.5 when one name has a single word', () => {
-      // [press] vs [leg, press]: 1/2, and one side has fewer than 2 words
+    it('a one-word name never fuzzy-links to a longer one (even at exactly 0.5)', () => {
+      // [press] vs [leg, press]: 1/2, but a one-word name only links by exact match
       const all = [ex(1, 'Leg Press')];
-      expect(fuzzyMatchExercise('Press', all)?.id).toBe(1);
+      expect(fuzzyMatchExercise('Press', all)).toBeNull();
     });
 
     it('does not match below 0.5', () => {
@@ -144,17 +144,17 @@ describe('fuzzyMatchExercise', () => {
   });
 });
 
-describe('fuzzyMatchExercise two-shared-words rule', () => {
+describe('fuzzyMatchExercise two-shared-words rule (and one-word names only link exactly)', () => {
   // [query, candidate, expected id of the single candidate, or null]
   it.each<[string, string, boolean]>([
     ['Chest Press', 'Leg Press', false],
     ['Front Squat', 'Hack Squat', false],
     ['Hammer Curl', 'Leg Curl', false],
     ['Cable Crossover Low', 'Crossover Pulley', false],
-    ['Upright Row', 'Seated Row', true],
-    ['Dumbbell Curl', 'Hammer Curl', true],
-    ['Press', 'Leg Press', true],
-    ['Leg Press', 'Press', true],
+    ['Upright Row', 'Seated Row', false], // 'Seated Row' normalizes to the one-word 'row'
+    ['Dumbbell Curl', 'Hammer Curl', false], // 'Dumbbell Curl' normalizes to the one-word 'curl'
+    ['Press', 'Leg Press', false],
+    ['Leg Press', 'Press', false],
     ['Incline Press', 'Incline Bench Press', true],
     ['Incline Chest Fly', 'Incline Fly', true],
     ['Upright Row', 'Bent Over Row', false],
@@ -186,6 +186,30 @@ describe('fuzzyMatchExercise two-shared-words rule', () => {
 
   it('history never rescues a one-word overlap', () => {
     expect(fuzzyMatchExercise('Chest Press', [ex(1, 'Leg Press', 99)])).toBeNull();
+  });
+});
+
+// Brendan's rule (2026-12-07): different lifts keep separate history even when
+// their names overlap. No synonym table: Overhead Press and Military Press stay apart.
+describe('fuzzyMatchExercise variants keep separate history', () => {
+  it.each<[string, string[], string | null]>([
+    ['Romanian Deadlift', ['Deadlift'], null],
+    ['Deadlift', ['Romanian Deadlift'], null],
+    ['Overhead Press', ['Military Press'], null],
+    ['Military Press', ['Overhead Press'], null],
+    ['Deadlift', ['Deadlift'], 'Deadlift'],
+    ['Bench Press', ['Barbell Bench Press'], 'Barbell Bench Press'],
+    ['Squat', ['Back Squat'], null],
+    ['Dumbbell Curl', ['Curl'], 'Curl'], // equipment prefix strips: exact after normalizing
+    ['Back Squat', ['Squat'], null],
+    ['Romanian Deadlift', ['Deadlift', 'Romanian Deadlift'], 'Romanian Deadlift'],
+  ])('%s with candidates %j links to %s', (query, candidates, expected) => {
+    const all = candidates.map((name, i) => ex(i + 1, name, 10));
+    expect(fuzzyMatchExercise(query, all)?.name ?? null).toBe(expected);
+  });
+
+  it('the PDF import rule inherits it: a variant is not linked to the plain lift', () => {
+    expect(matchForPdfImport('Romanian Deadlift', [ex(1, 'Deadlift', 20)])).toBeNull();
   });
 });
 
