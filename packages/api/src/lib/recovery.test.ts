@@ -164,3 +164,70 @@ describe('getGlobalRecoveryModifier', () => {
     expect(modifier).toBeGreaterThanOrEqual(0.7);
   });
 });
+
+describe('getMusclesForExercise: name → muscles table', () => {
+  // Table A: names the old patterns filed under the wrong muscle (spec 14).
+  it.each<[string, string[]]>([
+    ['Lying Hamstrings Curl', ['hamstrings']],
+    ['Seated Hamstring Curl', ['hamstrings']],
+    ['TRX Hip Throw', []],
+    ['Medicine Ball Throw', []],
+    ['Dumbbell Flat Bench Press', ['chest']],
+    ['Flat Dumbbell Fly', ['chest']],
+    ['Dumbbell Back Fly', ['shoulders']],
+    ['Dumbbell Bent Over Reverse Fly', ['shoulders']],
+    ['Mini Loop Band Reverse Fly', ['shoulders']],
+    ['Handle Band Rear Deltoid Fly', ['shoulders']],
+    ['Rear Delt Fly', ['shoulders']],
+    ['Scissor Crossover Kick', []],
+    ['Reverse Leg Crossover', []],
+    ['Crossover Standing Forward Bend', []],
+    ['Arnold Dumbbell Press', ['shoulders']],
+    ['Standing Arnold Press', ['shoulders']],
+    ['Bench Dip', ['triceps']],
+    ['EZ-Bar Overhead Tricep Extension', ['triceps']],
+    ['EZ-Bar Skullcrusher', ['triceps']],
+  ])('fixed: %s -> %j', (name, expected) => {
+    expect(getMusclesForExercise(name)).toEqual(expected);
+  });
+
+  // Table B: must not change.
+  it.each<[string, string[]]>([
+    ['Barbell Bench Press', ['chest']],
+    ['Dumbbell Incline Bench Press', ['chest']],
+    ['Dumbbell Fly', ['chest']],
+    ['Machine Fly', ['chest']],
+    ['TRX Chest Fly', ['chest']],
+    ['Cable Crossover', ['chest']],
+    ['Cable Crossover Fly', ['chest']],
+    ['Single Arm Cable Press', ['chest']],
+    ['Hammerstrength Chest Press', ['chest']],
+    ['Dumbbell Shoulder Press', ['shoulders']],
+    ['Dumbbell Rear Delt Raise', ['shoulders']],
+    ['Cable Face Pull', ['shoulders']],
+    ['Dumbbell Upright Row', ['shoulders', 'back']],
+    ['Lat Pulldown', ['back']],
+    ['Single Arm Lat Pulldown', ['back']],
+    ['Bent Over Barbell Row', ['back']],
+    ['Gorilla Rows', ['back']],
+    ['TRX Row', ['back']],
+    ['Rowing', ['back']],
+    ['Rowing Machine', ['back']],
+    ['Foam Roll Lats', []],
+    ['Dumbbell Lateral Raise', ['shoulders']],
+    ['Barbell Curl', ['biceps']],
+    ['EZ-Bar Curl', ['biceps']],
+    ['Close-Grip EZ-Bar Curl', ['biceps']],
+    ['Incline EZ-Bar Curl', ['biceps']],
+    ['Hammer Curls', ['biceps']],
+    ['Preacher Curl', ['biceps']],
+    ['Seated Leg Curl', ['hamstrings']],
+    ['Leg Curl', ['hamstrings']],
+    ['Romanian Deadlift', ['hamstrings']],
+    ['Machine Tricep Dip', ['triceps']],
+    ['Assisted Dip', ['triceps']],
+    ['Tricep Push Up', ['chest', 'triceps']],
+  ])('unchanged: %s -> %j', (name, expected) => {
+    expect(getMusclesForExercise(name)).toEqual(expected);
+  });
+});
