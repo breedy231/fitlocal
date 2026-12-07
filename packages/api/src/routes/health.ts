@@ -397,7 +397,23 @@ export async function healthRoutes(app: FastifyInstance) {
 
   // Import Apple Health export zip (Settings > Health > Export All Health Data)
   const MISSING_METRIC_WINDOW_DAYS = 14;
-  app.post('/health/import-apple', { bodyLimit: 500 * 1024 * 1024 }, async (req, reply) => {
+  // The route-level bodyLimit is what actually stops the upload: Fastify rejects on
+  // Content-Length up front and, for chunked bodies, aborts reading as soon as the
+  // running total passes the limit, so an oversized zip is never buffered. The 256MB
+  // prod machine can't take big exports; those go through scripts/import-apple-health.mts.
+  const maxImportMb = Number(process.env.HEALTH_IMPORT_MAX_MB) > 0 ? Number(process.env.HEALTH_IMPORT_MAX_MB) : 25;
+  const maxImportBytes = Math.floor(maxImportMb * 1024 * 1024);
+  app.post('/health/import-apple', {
+    bodyLimit: maxImportBytes,
+    errorHandler: (err, req, reply) => {
+      if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+        return reply.status(413).send({
+          error: `Export is too large to upload (limit ${maxImportMb} MB). Import it from a computer instead: run \`npx tsx scripts/import-apple-health.mts <export.zip> --apply\` (see HEALTHKIT.md).`,
+        });
+      }
+      return reply.send(err);
+    },
+  }, async (req, reply) => {
     const zipBuffer = Buffer.isBuffer(req.body)
       ? req.body
       : Buffer.from(req.body as string, 'binary');

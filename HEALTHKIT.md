@@ -71,6 +71,21 @@ Backfill historical data (initial setup or catch-up after offline period).
 
 Upserts by date — existing fields not included in the payload are preserved (COALESCE).
 
+### Large exports: `scripts/import-apple-health.mts`
+`POST /health/import-apple` (Settings upload) rejects zips over 25 MB with HTTP 413
+(override with env `HEALTH_IMPORT_MAX_MB`); the prod machine has 256 MB RAM. For big exports,
+parse on your computer and send days to `/health/sync-batch`:
+
+```bash
+npm run build -w packages/shared            # once
+npx tsx scripts/import-apple-health.mts ~/Downloads/export.zip            # dry run, per-day summary
+npx tsx scripts/import-apple-health.mts ~/Downloads/export.zip --from 2026-06-01 --to 2026-12-05 --apply
+```
+
+Reads `FITLOCAL_API_KEY` from the repo `.env`. API base: `--api`, else `FITLOCAL_API_URL`, else prod.
+Skips future-dated days. On days under 300 kcal (a partial food log) it drops calories and protein but still sends weight, sleep and the rest. Steps are omitted (the parser double-counts
+phone + watch) unless you pass `--include-steps`. Re-running is safe: rows upsert by date.
+
 ### `GET /workouts/export?since=2025-01-01`
 Fetch completed workouts for writing to Apple Health as workout samples.
 
