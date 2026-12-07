@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planFinish, unfinishedSummary, type FinishExercise } from './unfinished-sets';
+import { planFinish, pluralize, unfinishedSummary, type FinishExercise } from './unfinished-sets';
 
 const ex = (id: number, isCardio: boolean, done: boolean[]): FinishExercise => ({
   id,
@@ -60,6 +60,17 @@ describe('planFinish', () => {
     expect(p.removeExerciseIds).toEqual([]);
   });
 
+  it('cardio exercise with zero sets: no ids, all counts 0', () => {
+    expect(planFinish([ex(1, true, [])])).toEqual({
+      unfinishedSetCount: 0,
+      unfinishedExerciseCount: 0,
+      completedSetCount: 0,
+      removeSetIds: [],
+      removeExerciseIds: [],
+      autoCompleteSetIds: [],
+    });
+  });
+
   it('nothing done at all: completedSetCount is 0', () => {
     expect(planFinish([ex(1, false, [false])]).completedSetCount).toBe(0);
   });
@@ -69,5 +80,17 @@ describe('unfinishedSummary', () => {
   it('pluralizes', () => {
     expect(unfinishedSummary({ unfinishedSetCount: 3, unfinishedExerciseCount: 2 })).toBe("3 sets across 2 exercises aren't marked done.");
     expect(unfinishedSummary({ unfinishedSetCount: 1, unfinishedExerciseCount: 1 })).toBe("1 set across 1 exercise isn't marked done.");
+  });
+
+  it('2 sets in 1 exercise', () => {
+    expect(unfinishedSummary({ unfinishedSetCount: 2, unfinishedExerciseCount: 1 })).toBe("2 sets across 1 exercise aren't marked done.");
+  });
+});
+
+describe('pluralize', () => {
+  it('uses the given plural, singular for exactly 1, and the default "s"', () => {
+    expect(pluralize(2, 'box', 'boxes')).toBe('2 boxes');
+    expect(pluralize(1, 'box', 'boxes')).toBe('1 box');
+    expect(pluralize(0, 'set')).toBe('0 sets');
   });
 });

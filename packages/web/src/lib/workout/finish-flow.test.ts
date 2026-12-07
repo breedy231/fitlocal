@@ -99,6 +99,38 @@ describe('removeUnfinished', () => {
     expect(calls).toEqual(['DELETE /sets/2']);
     expect(w.exercises[0].sets).toHaveLength(3);
   });
+
+  it('an empty plan returns true and sends nothing', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1, true), set(2)])]);
+    const { d, calls } = deps();
+    expect(await removeUnfinished(w, planFinish([]), d)).toBe(true);
+    expect(calls).toEqual([]);
+    expect(w.exercises[0].sets).toHaveLength(2);
+  });
+
+  it('skips a set id that is no longer in the local workout', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1, true)])]);
+    const { d, calls } = deps();
+    expect(await removeUnfinished(w, { ...planFinish([]), removeSetIds: [99] }, d)).toBe(true);
+    expect(calls).toEqual([]);
+    expect(w.exercises[0].sets.map((s) => s.id)).toEqual([1]);
+  });
+
+  it('still sends the DELETE for an exercise that is missing locally', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1, true)])]);
+    const { d, calls, forgotten } = deps();
+    expect(await removeUnfinished(w, { ...planFinish([]), removeExerciseIds: [99] }, d)).toBe(true);
+    expect(calls).toEqual(['DELETE /workout-exercises/99']);
+    expect(w.exercises.map((e) => e.id)).toEqual([1]);
+    expect(forgotten).toEqual([]);
+  });
+
+  it('sends exercise deletes before set deletes even when the partly done exercise comes first', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1, true), set(2)]), exercise(2, 'Row', [set(3), set(4)])]);
+    const { d, calls } = deps();
+    expect(await removeUnfinished(w, plan(w), d)).toBe(true);
+    expect(calls).toEqual(['DELETE /workout-exercises/2', 'DELETE /sets/2']);
+  });
 });
 
 describe('completeAndFinish', () => {
@@ -133,5 +165,61 @@ describe('completeAndFinish', () => {
     const { d, calls } = deps((p) => p === '/sets/2');
     await expect(completeAndFinish(w, d, now)).rejects.toThrow('boom');
     expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true']);
+  });
+
+  it('a failed final PUT rejects after every set saved, and nothing is rolled back', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1), set(2)])]);
+    const { d, calls } = deps((p) => p === '/workouts/7');
+    await expect(completeAndFinish(w, d, now)).rejects.toThrow('boom');
+    expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true', 'PUT /workouts/7']);
+    expect(w.exercises[0].sets.every((s) => s.completed)).toBe(true);
+  });
+
+  it('sends empty-string notes as "Completed"', async () => {
+    const w = workoutOf([], '');
+    const { d } = deps();
+    await completeAndFinish(w, d, now);
+    expect(d.request).toHaveBeenCalledWith('/workouts/7', { method: 'PUT', body: JSON.stringify({ notes: 'Completed', endedAt: now() }) });
+  });
+
+  it('defaults endedAt to the current time as an ISO string', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-03-04T05:06:07.000Z'));
+      const w = workoutOf([]);
+      const { d } = deps();
+      await completeAndFinish(w, d);
+      expect(d.request).toHaveBeenCalledWith('/workouts/7', { method: 'PUT', body: JSON.stringify({ notes: 'Completed', endedAt: '2026-03-04T05:06:07.000Z' }) });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a workout with no exercises sends exactly one request, the PUT', async () => {
+    const w = workoutOf([]);
+    const { d, calls } = deps();
+    await completeAndFinish(w, d, now);
+    expect(calls).toEqual(['PUT /workouts/7']);
+    expect(d.saveSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('Remove path: removeUnfinished then completeAndFinish', () => {
+  it('deletes the unfinished, saves what is left (ticking cardio), then stamps the workout', async () => {
+    const w = workoutOf([
+      exercise(1, 'Bench Press', [set(1, true), set(2)]),
+      exercise(2, 'Row', [set(3), set(4)]),
+      exercise(3, 'Treadmill', [set(5)]),
+    ]);
+    const { d, calls } = deps();
+    expect(await removeUnfinished(w, plan(w), d)).toBe(true);
+    await completeAndFinish(w, d, () => '2026-01-02T18:00:00.000Z');
+    expect(calls).toEqual([
+      'DELETE /workout-exercises/2',
+      'DELETE /sets/2',
+      'SAVE 1 completed=true',
+      'SAVE 5 completed=true',
+      'PUT /workouts/7',
+    ]);
   });
 });
