@@ -36,4 +36,7 @@ EOF
 
 plutil -lint "$PLIST" >/dev/null
 launchctl bootstrap "$DOMAIN" "$PLIST"
-launchctl list | grep -q "$LABEL" && echo "installed $LABEL (Sundays 04:10) -> $SCRIPT"
+# Not `launchctl list | grep -q`: with pipefail, grep -q exiting early makes
+# launchctl die of SIGPIPE and the script report failure (exit 141) on success.
+launchctl print "$DOMAIN/$LABEL" >/dev/null
+echo "installed $LABEL (Sundays 04:10) -> $SCRIPT"
