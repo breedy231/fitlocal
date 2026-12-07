@@ -1,0 +1,1546 @@
+{
+  "generatedBy": "scripts/muscle-backfill/build-mapping.ts (do not edit by hand; edit overrides.json and re-run)",
+  "vocabulary": [
+    "chest",
+    "shoulders",
+    "triceps",
+    "back",
+    "biceps",
+    "quads",
+    "hamstrings",
+    "glutes",
+    "calves",
+    "core"
+  ],
+  "count": 264,
+  "exercises": {
+    "Ab Crunch Machine": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Ab Rollout": {
+      "primary": "core",
+      "secondary": [
+        "shoulders",
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Air Squats": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Alternating Dumbbell Bench Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Alternating Heel Touch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Alternating Superman": {
+      "primary": "back",
+      "secondary": [
+        "glutes"
+      ],
+      "source": "hand"
+    },
+    "Arnold Dumbbell Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Assisted Chin Up": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Assisted Dip": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Assisted Pull Up": {
+      "primary": "back",
+      "secondary": [
+        "biceps",
+        "shoulders",
+        "core"
+      ],
+      "source": "seed"
+    },
+    "Back Squat": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "source": "seed"
+    },
+    "Balance Trainer Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Balance Trainer Push Up": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Balance Trainer Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Banded Glute Bridge with Alternating Leg Raise": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Barbell Bench Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Barbell Bicep Drag Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Barbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Barbell Decline Bench Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Barbell Front Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Barbell Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "seed"
+    },
+    "Barbell Incline Bench Press": {
+      "primary": "chest",
+      "secondary": [
+        "shoulders",
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Barbell Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Bear Crawl": {
+      "primary": "core",
+      "secondary": [
+        "shoulders",
+        "quads"
+      ],
+      "source": "hand"
+    },
+    "Bench Dip": {
+      "primary": "triceps",
+      "secondary": [
+        "chest",
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Bent Over Barbell Row": {
+      "primary": "back",
+      "secondary": [
+        "biceps",
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Biceps Curl To Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "biceps"
+      ],
+      "source": "rule"
+    },
+    "Bicycle Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Bird Dog Rows": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Bodyweight Bulgarian Split Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Crossover Fly": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Cable Face Pull": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Cable Hip Abduction": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Cable Hip Extension": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Lateral Raise": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Cable One Arm Tricep Side Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable One Arm Underhand Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Pull Through": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings",
+        "calves",
+        "quads"
+      ],
+      "source": "seed"
+    },
+    "Cable Rope Overhead Triceps Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Rope Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Shoulder External Rotation": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Cable Shoulder Internal Rotation": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Cable Tricep Pushdown": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Cable Underhand Tricep Pushdown": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cable Wood Chop": {
+      "primary": "core",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Calf Raise": {
+      "primary": "calves",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Close-Grip Bench Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Close-Grip EZ-Bar Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Cobra Triceps Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Concentration Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Cross Body Hammer Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Crunches": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dead Bug": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Deadlift": {
+      "primary": "hamstrings",
+      "secondary": [
+        "glutes",
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Decline Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Decline Push Up": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Decline Reverse Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Decline Russian Twists": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Decline Sit Up": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Dual Kettlebell Front Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Back Fly": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Bench Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Bent Over Reverse Fly": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Bent Over Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Bulgarian Split Squat": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "hamstrings",
+        "calves"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Drag Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Floor Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Fly": {
+      "primary": "chest",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Front Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Dumbbell Glute Bridge": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Incline Bench Press": {
+      "primary": "chest",
+      "secondary": [
+        "shoulders",
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Incline Fly": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Kickbacks": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Lateral Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Dumbbell Lunge": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "calves"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell No Money Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Preacher Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Pullover": {
+      "primary": "chest",
+      "secondary": [
+        "back",
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Rear Delt Raise": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Romanian Deadlift": {
+      "primary": "hamstrings",
+      "secondary": [
+        "glutes"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Row": {
+      "primary": "back",
+      "secondary": [
+        "biceps"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Shrug": {
+      "primary": "back",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Dumbbell Skullcrusher": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Squat To Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "quads"
+      ],
+      "source": "rule"
+    },
+    "Dumbbell Squeeze Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Standing Front Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Dumbbell Standing Hammer Curl To Front Press": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Step Up": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "hamstrings",
+        "calves"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Sumo Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [
+        "shoulders",
+        "chest"
+      ],
+      "source": "seed"
+    },
+    "Dumbbell Underhand Front Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Upright Row": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "rule"
+    },
+    "Dumbbell Walking Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Dumbbell Wide Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Elbows Out Bent Over Dumbbell Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Elevated Hip Bridge": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "hand"
+    },
+    "Exercise Ball Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "EZ-Bar Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "EZ-Bar Overhead Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Floor Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Flutter Kicks": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Forward Lunge with Twist": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Front Plate Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Front Squat": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "core"
+      ],
+      "source": "seed"
+    },
+    "Glute Kickback Machine": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Goblet Squat": {
+      "primary": "quads",
+      "secondary": [
+        "glutes"
+      ],
+      "source": "seed"
+    },
+    "Good Morning": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Gorilla Rows": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Hammer Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Hammerstrength Chest Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Hammerstrength Incline Chest Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Hand Release Push Up": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Bent Over Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Forward Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Handle Band Lateral Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Rear Deltoid Fly": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Handle Band Reverse Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Handle Band Upright Row": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "rule"
+    },
+    "Hip Hinge": {
+      "primary": "hamstrings",
+      "secondary": [
+        "glutes",
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Incline Back Extension": {
+      "primary": "back",
+      "secondary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "source": "hand"
+    },
+    "Incline Dumbbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Incline EZ-Bar Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Incline Hammer Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Incline Push Up": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Incline Tricep Push Up": {
+      "primary": "chest",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "rule"
+    },
+    "Jackknife Sit-Up": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Jump Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Kettlebell Alternating Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Kettlebell Overhead Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Kettlebell Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Kettlebell Single Arm Overhead Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Kettlebell Sumo Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Kettlebell Swing": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings",
+        "back",
+        "core"
+      ],
+      "source": "hand"
+    },
+    "Kettlebell Swing American": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings",
+        "back",
+        "shoulders",
+        "core"
+      ],
+      "source": "hand"
+    },
+    "Kettlebell Upright Row": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "rule"
+    },
+    "Kneeling Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Landmine Romanian Deadlift": {
+      "primary": "hamstrings",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lat Pulldown": {
+      "primary": "back",
+      "secondary": [
+        "biceps"
+      ],
+      "source": "seed"
+    },
+    "Lateral Cable Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Leg Extension": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Leg Press": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "hamstrings",
+        "calves"
+      ],
+      "source": "seed"
+    },
+    "Leg Pull-In": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Leg Raise": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Loop Band Bent Over Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Loop Band Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Loop Band Hammer Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Loop Band Seated Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Loop Band Shoulder Squeeze": {
+      "primary": "back",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Loop Band Single Arm Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lunge Jump": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lunge Twist": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lunge with Ankle Grab": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Lying Hamstrings Curl": {
+      "primary": "hamstrings",
+      "secondary": [
+        "calves"
+      ],
+      "source": "hand"
+    },
+    "Machine Bench Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Machine Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Machine Fly": {
+      "primary": "chest",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Machine Hip Abductor": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Machine Lateral Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Machine Leg Press": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Machine Row": {
+      "primary": "back",
+      "secondary": [
+        "biceps",
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Machine Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Machine Tricep Dip": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Machine Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Mini Loop Band Alternating Lateral Shoulder Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Mini Loop Band Around the World Plank": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Glute Bridge": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Kneeling Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Kneeling Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Lateral Shoulder Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Mini Loop Band Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Lunge Kickback": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Plank with Straight Leg Kickback": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Reverse Fly": {
+      "primary": "shoulders",
+      "secondary": [
+        "back"
+      ],
+      "source": "hand"
+    },
+    "Mini Loop Band Single Leg Romanian Deadlift with Row": {
+      "primary": "back",
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "rule"
+    },
+    "Mini Loop Band Squat": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Standing Hip Extension": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mini Loop Band Tricep Press": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Mountain Climber": {
+      "primary": "core",
+      "secondary": [
+        "shoulders",
+        "quads"
+      ],
+      "source": "hand"
+    },
+    "Oblique Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Overhead Cable Bicep Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Plank": {
+      "primary": "core",
+      "secondary": [
+        "biceps",
+        "quads",
+        "triceps"
+      ],
+      "source": "seed"
+    },
+    "Preacher Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Prone W's": {
+      "primary": "back",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Pulse Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Push Up": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders",
+        "core"
+      ],
+      "source": "seed"
+    },
+    "Push Up on Knees": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Reverse Barbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Reverse Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Reverse Dumbbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Reverse Plank": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Romanian Deadlift": {
+      "primary": "hamstrings",
+      "secondary": [
+        "glutes",
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Russian Twist": {
+      "primary": "core",
+      "secondary": [
+        "back"
+      ],
+      "source": "seed"
+    },
+    "Scissor Crossover Kick": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Scissor Kick": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Seated Back Extension": {
+      "primary": "back",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Seated Calf Raise Machine": {
+      "primary": "calves",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Seated Dumbbell Calf Raise": {
+      "primary": "calves",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Seated Dumbbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Seated Dumbbell Rear Delt Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Seated Leg Curl": {
+      "primary": "hamstrings",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Shotgun Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Shoulder Squeeze": {
+      "primary": "back",
+      "secondary": [
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Side Laterals to Front Raise": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Side Leg Raises": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Side Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Arm Bottoms-up Kettlebell Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Single Arm Cable Press": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Arm Dumbbell Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Arm Floor Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "hand"
+    },
+    "Single Arm High Cable Tricep Extension": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Arm Kettlebell Swing": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings",
+        "back",
+        "core"
+      ],
+      "source": "hand"
+    },
+    "Single Arm Lat Pulldown": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Arm Overhead Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Single Leg Glute Bridge": {
+      "primary": "glutes",
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "seed"
+    },
+    "Single Leg Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single Leg Kickback": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Single-Leg Glute Bridge with External Rotation": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Sit Up": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Skullcrusher": {
+      "primary": "triceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Smith Machine Bench Press": {
+      "primary": "chest",
+      "secondary": [
+        "triceps",
+        "shoulders"
+      ],
+      "source": "seed"
+    },
+    "Smith Machine Bent Over Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Smith Machine Squat": {
+      "primary": "quads",
+      "secondary": [
+        "glutes"
+      ],
+      "source": "seed"
+    },
+    "Smith Machine Stiff-Legged Deadlift": {
+      "primary": "hamstrings",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Spider Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Squat with Rotation": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Stability Ball Hip Thrust": {
+      "primary": "glutes",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Standing Arnold Press": {
+      "primary": "shoulders",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "hand"
+    },
+    "Standing Dumbbell Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Standing Single Arm Dumbbell Shoulder Press": {
+      "primary": "shoulders",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Static Lunge": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Step Up": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Stiff-Legged Barbell Good Morning": {
+      "primary": "back",
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "rule"
+    },
+    "Stomach Vacuum": {
+      "primary": "core",
+      "secondary": [],
+      "source": "hand"
+    },
+    "Superman": {
+      "primary": "back",
+      "secondary": [
+        "glutes"
+      ],
+      "source": "hand"
+    },
+    "Superman with Scaption": {
+      "primary": "back",
+      "secondary": [
+        "shoulders",
+        "glutes"
+      ],
+      "source": "hand"
+    },
+    "T-Bar Row": {
+      "primary": "back",
+      "secondary": [
+        "biceps"
+      ],
+      "source": "seed"
+    },
+    "Toe Touchers": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Tricep Push Up": {
+      "primary": "chest",
+      "secondary": [
+        "triceps"
+      ],
+      "source": "rule"
+    },
+    "TRX Chest Fly": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "TRX Pulse Lunges": {
+      "primary": "quads",
+      "secondary": [],
+      "source": "rule"
+    },
+    "TRX Row": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Tuck Crunch": {
+      "primary": "core",
+      "secondary": [],
+      "source": "rule"
+    },
+    "V-Bar Pulldown": {
+      "primary": "back",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Vertical Knee Raise": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Waiter Curls": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Walking Lunge": {
+      "primary": "quads",
+      "secondary": [
+        "glutes",
+        "hamstrings",
+        "calves"
+      ],
+      "source": "seed"
+    },
+    "Walkout to Push Up": {
+      "primary": "chest",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Wide Grip Barbell Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    },
+    "Windshield Wiper": {
+      "primary": "core",
+      "secondary": [],
+      "source": "seed"
+    },
+    "Zottman Curl": {
+      "primary": "biceps",
+      "secondary": [],
+      "source": "rule"
+    }
+  }
+}
