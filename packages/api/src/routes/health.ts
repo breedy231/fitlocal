@@ -113,6 +113,9 @@ function isRealDate(date: string): boolean {
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
 }
 
+// Unknown body keys seen on a /health/sync request, before validation removes them.
+const ignoredByRequest = new WeakMap<object, string[]>();
+
 export async function healthRoutes(app: FastifyInstance) {
   app.get('/health-snapshots', async () => {
     return db.select().from(schema.healthSnapshots).orderBy(schema.healthSnapshots.date);
@@ -157,7 +160,22 @@ export async function healthRoutes(app: FastifyInstance) {
       waistCm?: number;
       waistIn?: number;
     };
-  }>('/health/sync', { schema: { body: healthSyncBody } }, async (req, reply) => {
+  }>('/health/sync', {
+    schema: { body: healthSyncBody },
+    // Validation strips unknown keys without a word, so a misnamed Shortcut
+    // field (say `weight` for `bodyWeightLbs`) just vanished. Note them first.
+    preValidation: (req, _reply, done) => {
+      const body = req.body as unknown;
+      ignoredByRequest.set(req, body && typeof body === 'object' && !Array.isArray(body)
+        ? Object.keys(body).filter(k => !(k in healthSyncBody.properties))
+        : []);
+      done();
+    },
+  }, async (req, reply) => {
+    const ignoredFields = ignoredByRequest.get(req) ?? [];
+    if (ignoredFields.length > 0) {
+      req.log.warn({ ignoredFields }, `health/sync ignored unknown fields: ${ignoredFields.join(', ')}`);
+    }
     // The user's calendar day, not the server's: Fly runs in UTC, so server-local
     // getters put an evening sync on tomorrow's row.
     const today = localDate();
@@ -215,7 +233,7 @@ export async function healthRoutes(app: FastifyInstance) {
         sql`SELECT * FROM health_snapshots WHERE date = ${date} LIMIT 1`
       );
       req.log.info({ date, action: 'updated', result: updated[0] }, `health/sync updated existing row for ${date}`);
-      return reply.status(200).send(updated[0]);
+      return reply.status(200).send({ ...updated[0], ignoredFields });
     }
 
     const result = db
@@ -224,7 +242,7 @@ export async function healthRoutes(app: FastifyInstance) {
       .returning()
       .get();
     req.log.info({ date, action: 'inserted', result }, `health/sync inserted new row for ${date}`);
-    return reply.status(201).send(result);
+    return reply.status(201).send({ ...result, ignoredFields });
   });
 
   // Batch sync — upsert multiple days of HealthKit data at once
