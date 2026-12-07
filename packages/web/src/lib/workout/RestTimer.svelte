@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { browser } from '$app/environment';
+  import { formatRestTime, isRestOver, remainingSeconds, restProgressPercent, shouldWarn } from './rest-timer';
 
   // Rest timer wall-clock state — all owned by this component so the
   // visibility-change handler, main-thread notification fallback, and SW
@@ -67,15 +68,14 @@
 
     restTimerInterval = setInterval(() => {
       // Compute from wall clock so it stays accurate across tab switches
-      const remaining = Math.ceil((restEndTime - Date.now()) / 1000);
-      restTimeLeft = Math.max(0, remaining);
-      if (restTimeLeft <= 10 && restTimeLeft > 0 && !hasVibrated10s) {
+      restTimeLeft = remainingSeconds(restEndTime, Date.now());
+      if (shouldWarn(restTimeLeft, hasVibrated10s)) {
         hasVibrated10s = true;
         if (typeof navigator !== 'undefined' && navigator.vibrate) {
           navigator.vibrate([200, 100, 200]);
         }
       }
-      if (restTimeLeft <= 0) {
+      if (isRestOver(restTimeLeft)) {
         fireRestCompleteNotification();
         // Show "GO!" flash for 2s before hiding the bar
         if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
@@ -105,18 +105,11 @@
   // When user returns to app, check if rest timer expired while away
   function handleVisibilityChange() {
     if (document.visibilityState === 'visible' && restTimerActive && restEndTime > 0) {
-      const remaining = Math.ceil((restEndTime - Date.now()) / 1000);
-      if (remaining <= 0) {
+      if (isRestOver(remainingSeconds(restEndTime, Date.now()))) {
         fireRestCompleteNotification();
         dismissRestTimer();
       }
     }
-  }
-
-  function formatTime(seconds: number): string {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
   }
 
   if (browser) {
@@ -148,13 +141,13 @@
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <span class="text-xs text-neutral-500 uppercase tracking-wider shrink-0">Rest</span>
-            <span class="text-2xl font-mono font-bold text-white">{formatTime(restTimeLeft)}</span>
+            <span class="text-2xl font-mono font-bold text-white">{formatRestTime(restTimeLeft)}</span>
           </div>
           <div class="flex-1 mx-2">
             <div class="h-1 rounded-full bg-neutral-800 overflow-hidden">
               <div
                 class="h-full rounded-full transition-all duration-1000 ease-linear"
-                style="width: {restTotalTime > 0 ? ((restTotalTime - restTimeLeft) / restTotalTime) * 100 : 0}%; background-color: #22c55e;"
+                style="width: {restProgressPercent(restTotalTime, restTimeLeft)}%; background-color: #22c55e;"
               ></div>
             </div>
           </div>
