@@ -403,7 +403,7 @@
   {:else if stretchPhase !== null}
     <StretchPhase phase={stretchPhase} {stretches} onFinish={finishStretchPhase} onSkip={finishStretchPhase} />
   {:else if workout}
-    <div class="flex items-center justify-between mb-6">
+    <div class="flex items-center justify-between mb-6 pr-12 md:pr-0">
       <h1 class="text-2xl font-bold">Workout</h1>
       <span class="text-sm text-neutral-500">{new Date(workout.date + 'T12:00:00').toLocaleDateString()}</span>
     </div>

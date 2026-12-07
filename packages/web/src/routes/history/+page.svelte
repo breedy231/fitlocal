@@ -172,7 +172,7 @@
 </script>
 
 <div class="p-4 max-w-lg md:max-w-3xl mx-auto pb-20">
-  <div class="flex items-center justify-between mb-6">
+  <div class="flex items-center justify-between mb-6 pr-12 md:pr-0">
     <h1 class="text-2xl font-bold">History</h1>
     <div class="flex items-center gap-2">
       <button
