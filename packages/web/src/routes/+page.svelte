@@ -10,7 +10,6 @@
   import ReentryCard from '$lib/ReentryCard.svelte';
   import LeanoutCard from '$lib/LeanoutCard.svelte';
   import Expandable from '$lib/Expandable.svelte';
-  import BarChart from '$lib/BarChart.svelte';
   import type {
     RecoverySummary,
     WorkoutListItem,
@@ -319,7 +318,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
         <div class="rounded-xl p-4 cursor-pointer" style="background-color: #1a1a1a;" onclick={() => loadExpanded = !loadExpanded}>
           <div class="flex gap-1 mb-2">
-            {#each labels as label, idx}
+            {#each labels as _label, idx}
               <div class="flex-1 h-2 rounded-full {idx === activeIdx ? '' : 'opacity-30'}" style="background-color: {colors[idx]};"></div>
             {/each}
           </div>

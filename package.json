@@ -13,7 +13,7 @@
     "seed": "tsx scripts/seed.ts",
     "dev": "npm run backup && (npm run dev:api & npm run dev:web)",
     "build": "npm run build -w packages/shared && npm run build -w packages/api && npm run build -w packages/web",
-    "lint": "eslint packages --no-warn-ignored --max-warnings=200",
+    "lint": "eslint packages --no-warn-ignored --max-warnings=125",
     "format": "prettier --write packages",
     "format:check": "prettier --check packages",
     "deploy": "fly deploy"

@@ -1,9 +1,7 @@
 import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
-import { pipeline } from 'stream/promises';
-import { createGunzip } from 'zlib';
 import { execSync } from 'child_process';
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, readdirSync } from 'fs';
+import { writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';

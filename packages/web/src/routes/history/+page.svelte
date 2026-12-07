@@ -1,7 +1,6 @@
 <script lang="ts">
   import { api } from '$lib/api';
   import { cachedGet } from '$lib/api-cache.svelte';
-  import { goto } from '$app/navigation';
   import CalendarHeatmap from '$lib/CalendarHeatmap.svelte';
   import WorkoutCard from '$lib/workout/WorkoutCard.svelte';
   import SplitsTable from '$lib/workout/SplitsTable.svelte';
