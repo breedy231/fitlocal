@@ -59,6 +59,19 @@ describe('planRest', () => {
     expect(planRest(a, [a, b, c])?.label).toBe('C: 8 reps × 135 lbs');
   });
 
+  it('never names a stretch or foam-roll move as the next exercise', () => {
+    const a = exercise(1, 'Bench Press', [set(1, done)]);
+    const roll = exercise(2, 'Foam Roll Lats', [set(2)]);
+    const row = exercise(3, 'Row', [set(3)]);
+    expect(planRest(a, [a, roll, row])?.label).toBe('Row: 8 reps × 135 lbs');
+  });
+
+  it('no timer when only mobility moves are left unfinished', () => {
+    const a = exercise(1, 'Bench Press', [set(1, done)]);
+    const roll = exercise(2, 'Foam Roll Lats', [set(2)]);
+    expect(planRest(a, [roll, a])).toBeNull();
+  });
+
   it('no timer after the last set of the whole workout', () => {
     const a = exercise(1, 'A', [set(1, done)]);
     const b = exercise(2, 'B', [set(2, done)]);

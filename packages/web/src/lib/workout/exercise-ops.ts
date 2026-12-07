@@ -3,6 +3,7 @@
 // packages/api/src/routes/log-flow.test.ts pins against the API.
 import type { GeneratedAlternative } from 'fitlocal-shared';
 import type { LogExercise, SetData } from './log-types';
+import { isMobilityExercise } from './mobility-groups';
 
 export type SwapCandidates = GeneratedAlternative[] | 'loading' | undefined;
 
@@ -134,14 +135,21 @@ export function insertSet<S extends { isWarmup?: boolean | number | null }>(sets
   return [...sets, newSet];
 }
 
-type WithSets = { sets: { completed?: boolean | null }[] };
+type WithSets = { sets: { completed?: boolean | null }[]; exercise?: { name: string } | null };
 
 /** Every set ticked. An exercise with no sets counts as done here (vacuously). */
 export function allSetsDone(ex: WithSets): boolean {
   return ex.sets.every((s) => s.completed);
 }
 
-/** Finished exercises sink below unfinished ones; order within each group is kept. */
+/**
+ * Finished exercises sink below unfinished ones; order within each group is kept.
+ * Stretch and foam-roll moves are left out: they keep their slots, and only the
+ * lifts around them are reordered (the log page shows them in a separate section).
+ */
 export function sinkCompleted<E extends WithSets>(exercises: E[]): E[] {
-  return [...exercises.filter((e) => !allSetsDone(e)), ...exercises.filter((e) => allSetsDone(e))];
+  const lifts = exercises.filter((e) => !isMobilityExercise(e));
+  const sunk = [...lifts.filter((e) => !allSetsDone(e)), ...lifts.filter((e) => allSetsDone(e))];
+  let next = 0;
+  return exercises.map((e) => (isMobilityExercise(e) ? e : sunk[next++]));
 }

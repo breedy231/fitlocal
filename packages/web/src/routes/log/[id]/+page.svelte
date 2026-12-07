@@ -28,6 +28,8 @@
   import { persistOnHide, debounce, stampWorkoutEnded } from '$lib/workout/page-lifecycle';
   import { deleteSet, removeUnfinished, completeAndFinish, type FinishDeps } from '$lib/workout/finish-flow';
   import ExerciseGroups from '$lib/workout/ExerciseGroups.svelte';
+  import MobilityGroup from '$lib/workout/MobilityGroup.svelte';
+  import { splitMobility, isMobilityExercise } from '$lib/workout/mobility-groups';
   import { isNewPR, planRest, nextSupersetPartner } from '$lib/workout/rest-plan';
   import { isCardioExercise as isCardio, isAllComplete, groupExercises, computeSummary, workoutMuscles, loadStretches } from '$lib/workout/workout-summary';
 
@@ -104,8 +106,9 @@
   // Keep old name for the $effect check
   let showCoolDown = $derived(stretchPhase === 'cooldown');
 
-  // Group exercises for superset display
-  let exerciseGroups = $derived(workout ? groupExercises((workout as Workout).exercises) : []);
+  // Logged stretch / foam-roll moves go in their own collapsed section; the lifts are grouped for superset display.
+  let exerciseSplit = $derived(workout ? splitMobility((workout as Workout).exercises) : { mobility: [], working: [] });
+  let exerciseGroups = $derived(groupExercises(exerciseSplit.working));
 
   async function beginStretchPhase(phase: 'warmup' | 'cooldown') {
     const stretchList = await loadStretches(workoutMuscles(workout?.exercises ?? []), (path) => api<StretchData[]>(path));
@@ -226,7 +229,7 @@
     }
 
     // Superset auto-cycling: scroll to the partner exercise
-    const partner = workout ? nextSupersetPartner(ex, workout.exercises) : null;
+    const partner = workout ? nextSupersetPartner(ex, workout.exercises.filter((e) => !isMobilityExercise(e))) : null;
     if (partner) scrollToExercise(partner.id, 'center', 300);
 
     // Auto-collapse when all sets complete — delay is longer for strength so user can tap RIR
@@ -236,7 +239,7 @@
         // Re-order: move completed exercises below incomplete ones (preserve order within each group)
         workout!.exercises = sinkCompleted(workout!.exercises);
         // Scroll to next incomplete exercise
-        const nextIncomplete = workout!.exercises.find((e) => !allSetsDone(e));
+        const nextIncomplete = workout!.exercises.find((e) => !allSetsDone(e) && !isMobilityExercise(e));
         if (nextIncomplete) scrollToExercise(nextIncomplete.id, 'start', 100);
       }, isCardio(ex) ? 600 : 4000);
     }
@@ -385,6 +388,43 @@
   }
 </script>
 
+{#snippet exerciseItem(ex: WorkoutExercise)}
+  <ExerciseCard
+    {ex}
+    isCardio={isCardio(ex)}
+    isTreadmill={isTreadmillName(ex.exercise?.name ?? '')}
+    restEditing={editingRestExercise === ex}
+    historyState={exerciseHistory.of(ex.exerciseId)}
+    {kgToLbs}
+    {lbsToKg}
+    {adjustReps}
+    {adjustWeightLbs}
+    {updateWeightLbs}
+    onToggleComplete={(set) => toggleComplete(set, ex)}
+    onToggleExpanded={() => ex.expanded = !ex.expanded}
+    onOpenExerciseDetail={(id) => detailExerciseId = id}
+    onEditRest={() => editingRestExercise = editingRestExercise === ex ? null : ex}
+    onUpdateRestSeconds={(sec) => updateRestSeconds(ex, sec)}
+    onOpenPlateCalc={(set) => { plateCalcWeightLbs = kgToLbs(set.weightKg); plateCalcSet = set; }}
+    onToggleHistory={() => exerciseHistory.toggle(ex.exerciseId)}
+    onSwap={() => openInlineSwap(ex)}
+    onRemove={() => removeExercise(ex)}
+    onAddSet={(isWarmup) => addSet(ex, isWarmup)}
+    onDeleteSet={(setId) => deleteSet(ex, setId, finishDeps)}
+    onSetRir={(rpe) => { for (const s of ex.sets) { s.rpe = rpe; markDirty(s); } }}
+    onSetEdited={(set) => markDirty(set)}
+  />
+  {#if swapInlineExercise === ex}
+    <InlineSwapPanel
+      reason={swapReason}
+      candidates={swapCandidates.of(ex.exerciseId)}
+      onReason={(r) => swapReason = r}
+      onPick={(alt, reason) => swapExercise(ex, alt, reason)}
+      onCancel={closeInlineSwap}
+    />
+  {/if}
+{/snippet}
+
 <div class="px-4 py-4 max-w-lg md:max-w-2xl mx-auto w-full overflow-x-hidden">
   {#if loading}
     <div class="flex justify-center py-12">
@@ -408,43 +448,12 @@
       <span class="text-sm text-neutral-500">{new Date(workout.date + 'T12:00:00').toLocaleDateString()}</span>
     </div>
 
+    <MobilityGroup exercises={exerciseSplit.mobility}>
+      {#snippet item(ex: WorkoutExercise)}{@render exerciseItem(ex)}{/snippet}
+    </MobilityGroup>
+
     <ExerciseGroups groups={exerciseGroups}>
-      {#snippet item(ex: WorkoutExercise)}
-        <ExerciseCard
-          {ex}
-          isCardio={isCardio(ex)}
-          isTreadmill={isTreadmillName(ex.exercise?.name ?? '')}
-          restEditing={editingRestExercise === ex}
-          historyState={exerciseHistory.of(ex.exerciseId)}
-          {kgToLbs}
-          {lbsToKg}
-          {adjustReps}
-          {adjustWeightLbs}
-          {updateWeightLbs}
-          onToggleComplete={(set) => toggleComplete(set, ex)}
-          onToggleExpanded={() => ex.expanded = !ex.expanded}
-          onOpenExerciseDetail={(id) => detailExerciseId = id}
-          onEditRest={() => editingRestExercise = editingRestExercise === ex ? null : ex}
-          onUpdateRestSeconds={(sec) => updateRestSeconds(ex, sec)}
-          onOpenPlateCalc={(set) => { plateCalcWeightLbs = kgToLbs(set.weightKg); plateCalcSet = set; }}
-          onToggleHistory={() => exerciseHistory.toggle(ex.exerciseId)}
-          onSwap={() => openInlineSwap(ex)}
-          onRemove={() => removeExercise(ex)}
-          onAddSet={(isWarmup) => addSet(ex, isWarmup)}
-          onDeleteSet={(setId) => deleteSet(ex, setId, finishDeps)}
-          onSetRir={(rpe) => { for (const s of ex.sets) { s.rpe = rpe; markDirty(s); } }}
-          onSetEdited={(set) => markDirty(set)}
-        />
-        {#if swapInlineExercise === ex}
-          <InlineSwapPanel
-            reason={swapReason}
-            candidates={swapCandidates.of(ex.exerciseId)}
-            onReason={(r) => swapReason = r}
-            onPick={(alt, reason) => swapExercise(ex, alt, reason)}
-            onCancel={closeInlineSwap}
-          />
-        {/if}
-      {/snippet}
+      {#snippet item(ex: WorkoutExercise)}{@render exerciseItem(ex)}{/snippet}
     </ExerciseGroups>
 
     <!-- Add Exercise button -->
