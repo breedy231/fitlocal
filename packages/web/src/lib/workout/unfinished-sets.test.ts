@@ -76,6 +76,44 @@ describe('planFinish', () => {
   });
 });
 
+describe('planFinish: stretch (mobility) moves', () => {
+  // Unticked stretch sets are ignored: not counted, not removed, not ticked.
+  const stretch = (id: number, done: boolean[]): FinishExercise => ({ ...ex(id, false, done), isMobility: true });
+
+  it('lifts all done, stretches unticked: nothing unfinished (no sheet)', () => {
+    const p = planFinish([ex(1, false, [true, true]), stretch(2, [false, false]), stretch(3, [false])]);
+    expect(p).toEqual({
+      unfinishedSetCount: 0,
+      unfinishedExerciseCount: 0,
+      completedSetCount: 2,
+      removeSetIds: [],
+      removeExerciseIds: [],
+      autoCompleteSetIds: [],
+    });
+  });
+
+  it('a lift with unticked sets plus unticked stretches: counts and removes the lift only', () => {
+    const p = planFinish([ex(1, false, [true, false, false]), stretch(2, [false, false]), ex(3, false, [false])]);
+    expect(p.unfinishedSetCount).toBe(3);
+    expect(p.unfinishedExerciseCount).toBe(2);
+    expect(p.removeSetIds).toEqual([11, 12]);
+    expect(p.removeExerciseIds).toEqual([3]);
+    expect(p.autoCompleteSetIds).toEqual([]);
+  });
+
+  it('only stretches, none ticked: same as an empty workout', () => {
+    expect(planFinish([stretch(1, [false, false])])).toEqual(planFinish([]));
+  });
+
+  it('a stretch with 1 of 3 sets ticked: the ticked set stays (counted), the others are ignored', () => {
+    const p = planFinish([ex(1, false, [false]), stretch(2, [true, false, false])]);
+    expect(p.unfinishedSetCount).toBe(1);
+    expect(p.completedSetCount).toBe(1);
+    expect(p.removeSetIds).toEqual([]);
+    expect(p.removeExerciseIds).toEqual([1]);
+  });
+});
+
 describe('unfinishedSummary', () => {
   it('pluralizes', () => {
     expect(unfinishedSummary({ unfinishedSetCount: 3, unfinishedExerciseCount: 2 })).toBe("3 sets across 2 exercises aren't marked done.");

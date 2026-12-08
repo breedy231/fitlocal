@@ -3,6 +3,7 @@ import { completeAndFinish, deleteSet, removeUnfinished, type FinishDeps } from 
 import type { LogExercise, LogWorkout, SetData } from './log-types';
 import { planFinish } from './unfinished-sets';
 import { isCardioExercise } from './workout-summary';
+import { isMobilityExercise } from './mobility-groups';
 
 const set = (id: number, completed = false): SetData => ({
   id, workoutExerciseId: 1, reps: 8, weightKg: 40, isWarmup: false, rpe: null, multiplier: 1,
@@ -10,7 +11,7 @@ const set = (id: number, completed = false): SetData => ({
 });
 const exercise = (id: number, name: string, sets: SetData[]): LogExercise => ({ id, exerciseId: id * 10, exercise: { id: id * 10, name }, sets });
 const workoutOf = (exercises: LogExercise[], notes?: string): LogWorkout => ({ id: 7, date: '2026-01-02', notes, exercises });
-const plan = (w: LogWorkout) => planFinish(w.exercises.map((ex) => ({ id: ex.id, isCardio: isCardioExercise(ex), sets: ex.sets })));
+const plan = (w: LogWorkout) => planFinish(w.exercises.map((ex) => ({ id: ex.id, isCardio: isCardioExercise(ex), isMobility: isMobilityExercise(ex), sets: ex.sets })));
 
 function deps(failOn?: (path: string) => boolean) {
   const calls: string[] = [];
@@ -146,6 +147,27 @@ describe('completeAndFinish', () => {
     expect(d.request).toHaveBeenCalledWith('/workouts/7', { method: 'PUT', body: JSON.stringify({ notes: 'Completed', endedAt: now() }) });
   });
 
+  it('leaves unticked stretch sets as they are; ticked ones are still saved', async () => {
+    const w = workoutOf([
+      exercise(1, 'Bench Press', [set(1)]),
+      exercise(2, 'Hamstring Stretch', [set(2, true), set(3), set(4)]),
+      exercise(3, 'Foam Roll Lats', [set(5)]),
+    ]);
+    const { d, calls } = deps();
+    await completeAndFinish(w, d, now);
+    expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true', 'PUT /workouts/7']);
+    expect(w.exercises[1].sets.map((s) => s.completed)).toEqual([true, false, false]);
+    expect(w.exercises[2].sets[0].completed).toBe(false);
+    expect(d.markDirty).toHaveBeenCalledTimes(2);
+  });
+
+  it('a workout of only unticked stretches just stamps the workout', async () => {
+    const w = workoutOf([exercise(1, 'Cat-Cow Stretch', [set(1), set(2)])]);
+    const { d, calls } = deps();
+    await completeAndFinish(w, d, now);
+    expect(calls).toEqual(['PUT /workouts/7']);
+  });
+
   it('includes sets of exercises swapped in or added mid-workout', async () => {
     const w = workoutOf([exercise(9, 'Chest Fly', [set(20), set(21), set(22)])]);
     const { d } = deps();
@@ -205,6 +227,18 @@ describe('completeAndFinish', () => {
 });
 
 describe('Remove path: removeUnfinished then completeAndFinish', () => {
+  it('deletes only the lift\'s unticked sets and leaves unticked stretches in place', async () => {
+    const w = workoutOf([
+      exercise(1, 'Bench Press', [set(1, true), set(2)]),
+      exercise(2, 'Quad Stretch', [set(3), set(4)]),
+    ]);
+    const { d, calls } = deps();
+    expect(await removeUnfinished(w, plan(w), d)).toBe(true);
+    await completeAndFinish(w, d, () => '2026-01-02T18:00:00.000Z');
+    expect(calls).toEqual(['DELETE /sets/2', 'SAVE 1 completed=true', 'PUT /workouts/7']);
+    expect(w.exercises.map((e) => e.sets.map((s) => s.id))).toEqual([[1], [3, 4]]);
+  });
+
   it('deletes the unfinished, saves what is left (ticking cardio), then stamps the workout', async () => {
     const w = workoutOf([
       exercise(1, 'Bench Press', [set(1, true), set(2)]),

@@ -35,6 +35,20 @@ describe('isAllComplete', () => {
     expect(isAllComplete([exercise(1, 'Bench Press', [set(1, done)]), exercise(2, 'Treadmill', [set(2)])])).toBe(true);
   });
 
+  it('unticked stretches do not block it, and an empty stretch does not either', () => {
+    const lift = exercise(1, 'Bench Press', [set(1, done)]);
+    expect(isAllComplete([lift, exercise(2, 'Hamstring Stretch', [set(2), set(3)])])).toBe(true);
+    expect(isAllComplete([lift, exercise(3, 'Foam Roll Lats', [])])).toBe(true);
+  });
+
+  it('stretches alone are never "all done"', () => {
+    expect(isAllComplete([exercise(1, 'Hamstring Stretch', [set(1, done)])])).toBe(false);
+  });
+
+  it('a lift still unticked blocks it even when the stretches are done', () => {
+    expect(isAllComplete([exercise(1, 'Bench Press', [set(1)]), exercise(2, 'Hamstring Stretch', [set(2, done)])])).toBe(false);
+  });
+
   it('a cardio-only or empty workout is never "all done"', () => {
     expect(isAllComplete([exercise(1, 'Treadmill', [set(1, done)])])).toBe(false);
     expect(isAllComplete([])).toBe(false);
