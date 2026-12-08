@@ -1,9 +1,4 @@
 - packages/api/src/lib/exercise-name-match.ts:34-40 plural replaces (/rows/g, /presses/g...) have no word boundary; they also rewrite substrings.
-- packages/api/src/routes/programs.ts:103 loadMatchCandidates query runs once per exercise inside the PDF-import loop; hoist above the loop.
-- packages/api/src/routes/programs.ts:105 hand-rolled exact match (toLowerCase only) bypasses the shared matcher.
-- packages/api/src/routes/routines.ts:~198 POST /routines accepts text like "\n" and saves a zero-exercise routine; its export then fails import (exercises minItems 1).
-- packages/web/src/routes/programs/+page.svelte:99 revokeObjectURL right after a.click() can cancel the download on iOS Safari; defer it.
-- packages/web/src/routes/programs/+page.svelte:188 and routines/+page.svelte file input is `hidden` inside a label, unreachable by keyboard.
 - packages/api/src/routes/exercises.ts:65 (also :82, :110, import.ts:54; schema/index.ts:20-22): Drizzle `mode: 'json'` reads (/exercises, /exercises/search via db.select().from(schema.exercises)) JSON.parse the muscle/equipment columns themselves; one malformed row can still 500 them (spec 05 left these alone).
 - packages/api/src/lib/generator.ts:236: a never-done exercise defaults daysSince to 7 (a scoring choice) while routes/generate.ts swap alternatives use 999; consider aligning.
 - packages/api/src/lib/exercise-name-match.ts:32 the equipment-prefix strip runs once, so 'Seated Cable Row' normalizes to 'cable row' and no longer links to 'Cable Row' ('row') after spec 17's one-word rule; make the strip repeat (existing test 'strips only one leading word' pins the current behavior).
