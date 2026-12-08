@@ -333,7 +333,7 @@
   let finishPlan: FinishPlan | null = $state(null);
 
   function currentFinishPlan(): FinishPlan {
-    return planFinish((workout?.exercises ?? []).map((ex: WorkoutExercise) => ({ id: ex.id, isCardio: isCardio(ex), sets: ex.sets })));
+    return planFinish((workout?.exercises ?? []).map((ex: WorkoutExercise) => ({ id: ex.id, isCardio: isCardio(ex), isMobility: isMobilityExercise(ex), sets: ex.sets })));
   }
 
   function requestFinish() {

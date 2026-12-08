@@ -5,6 +5,7 @@
 // weight/reps and feed reports, PRs and next session's weights, so the page
 // asks first (planFinish) and then either removes them or marks them all done.
 import type { LogExercise, LogWorkout, SetData } from './log-types';
+import { isMobilityExercise } from './mobility-groups';
 import type { FinishPlan } from './unfinished-sets';
 
 export interface FinishDeps {
@@ -60,12 +61,18 @@ export async function removeUnfinished(workout: LogWorkout, plan: FinishPlan, de
  * Mark every remaining set completed and save each one, then stamp the workout
  * finished. Completing every set keeps the workout from reading as "active"
  * forever to the pre-deploy guard (#73); after a "remove" the strength sets are
- * already done, so this only touches cardio sets. Existing notes are kept.
+ * already done, so this only touches cardio sets. Unticked stretch sets are
+ * the exception: they are left unticked (FinishExercise.isMobility), so
+ * scripts/check-active-workout.sh can still see such a workout as active until
+ * its 45-minute window passes (NIGHT_TODOS.md). Existing notes are kept.
  * Rejects on the first failed write.
  */
 export async function completeAndFinish(workout: LogWorkout, deps: Pick<FinishDeps, 'request' | 'saveSet' | 'markDirty'>, now: () => string = () => new Date().toISOString()): Promise<void> {
   for (const ex of workout.exercises) {
+    const mobility = isMobilityExercise(ex);
     for (const set of ex.sets) {
+      // Unticked stretch sets are left as stored (not ticked, not deleted).
+      if (mobility && !set.completed) continue;
       set.completed = true;
       deps.markDirty(set);
       await deps.saveSet(set);

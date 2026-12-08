@@ -9,6 +9,11 @@ export interface FinishSet {
 export interface FinishExercise {
   id: number;
   isCardio: boolean;
+  /**
+   * Stretch / mobility / foam-roll move. Its unticked sets are ignored: not
+   * counted, not removed, not ticked. Ticked ones stay as they are.
+   */
+  isMobility?: boolean;
   sets: FinishSet[];
 }
 
@@ -47,6 +52,10 @@ export function planFinish(exercises: FinishExercise[]): FinishPlan {
         if (!s.completed) plan.autoCompleteSetIds.push(s.id);
         plan.completedSetCount++;
       }
+      continue;
+    }
+    if (ex.isMobility) {
+      plan.completedSetCount += ex.sets.filter((s) => s.completed).length;
       continue;
     }
     const unfinished = ex.sets.filter((s) => !s.completed);

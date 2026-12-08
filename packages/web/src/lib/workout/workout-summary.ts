@@ -2,6 +2,7 @@
 // the post-workout summary and which muscles to stretch.
 import { isCardioName } from './exercise-kind';
 import type { LogExercise } from './log-types';
+import { isMobilityExercise } from './mobility-groups';
 import type { StretchData } from './StretchPhase.svelte';
 import type { ExerciseSummary, WorkoutSummaryData } from './WorkoutSummary.svelte';
 import { kgToLbs } from './weight-units';
@@ -12,11 +13,11 @@ export function isCardioExercise(ex: { exercise?: { name?: string } }): boolean 
 
 /**
  * "All done" (the celebration trigger): every strength exercise has sets and
- * all of them are ticked. Cardio neither blocks nor triggers completion, so a
- * cardio-only workout is never "all done".
+ * all of them are ticked. Cardio and stretch moves neither block nor trigger
+ * completion, so a cardio-only or stretch-only workout is never "all done".
  */
 export function isAllComplete(exercises: LogExercise[]): boolean {
-  const strength = exercises.filter((ex) => !isCardioExercise(ex));
+  const strength = exercises.filter((ex) => !isCardioExercise(ex) && !isMobilityExercise(ex));
   return strength.length > 0 && strength.every((ex) => ex.sets.length > 0 && ex.sets.every((s) => s.completed));
 }
 
