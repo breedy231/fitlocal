@@ -124,7 +124,7 @@ Shape pins, must PASS before and after:
 - Request validation (`createExerciseBody` / `updateExerciseBody`), including
   the fact that `POST` accepts `null` lists.
 - Web code. No web change should be needed; if one seems needed, stop and note it.
-- Deleting the NIGHT_TODOS.md line is handled by spec 21's cleanup, not here.
+- When done, delete the Drizzle `mode: 'json'` line from `NIGHT_TODOS.md` (spec 21 deliberately left it for this spec).
 
 ## Done when
 
