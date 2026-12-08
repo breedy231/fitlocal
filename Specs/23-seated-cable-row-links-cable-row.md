@@ -40,14 +40,33 @@ matchForPdfImport's own rules, any DB data.
 Plus `normalizeExName('Seated Cable Row') === 'row'` and
 `normalizeExName('Smith Machine Seated Calf Raise')` keeps "calf raise".
 
+## Newly linked pairs: decided (Brendan, 2026-12-08)
+
+The 2026-12-07 run found these extra links from the repeated strip. Brendan
+confirmed all of them are the same lift and must link:
+
+| a | b |
+|---|---|
+| Barbell Curl | Seated Dumbbell Curl |
+| Barbell Shoulder Press / Dumbbell Shoulder Press / Machine Shoulder Press | Standing Dumbbell Shoulder Press |
+| Calf Raise / Seated Calf Raise Machine | Seated Dumbbell Calf Raise |
+| Dumbbell Rear Delt Raise | Seated Dumbbell Rear Delt Raise |
+
+Add each pair above to the table test as "yes".
+
+Note: "Seated Cable Row" is not in `scripts/muscle-backfill/names.json`. Do
+not add it there (out of scope); the table test covers it.
+
 ## Blast radius
 
-Normalize every name in `scripts/muscle-backfill/names.json` (the catalogue,
-381 names) before and after. List in the report every name whose normalized
-form changes, and every pair of names that newly normalize to the same string
-(those now link). If any newly-linked pair looks like two different lifts,
-don't guess: put it under NEEDS INPUT, and still commit the change only if
-"Seated Cable Row"/"Cable Row" is the only new pair; otherwise stop and report.
+Normalize every name in `scripts/muscle-backfill/names.json` (the catalogue)
+before and after. List in the report every name whose normalized form changes,
+and every pair of names that newly normalize to the same string. Pairs in the
+table above are expected. If any OTHER newly-linked pair appears, don't guess:
+stop, commit nothing, and list it under NEEDS INPUT.
+
+Prior work: `stash@{0}` in `~/night-shift-work/fitlocal-2026-12-07` has the
+2026-12-07 attempt, if that clone still exists. Reuse is optional.
 
 ## Done when
 
