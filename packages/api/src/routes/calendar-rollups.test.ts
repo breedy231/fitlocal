@@ -4,7 +4,8 @@
 // which is the user's America/Chicago date while the server clock is UTC, so
 // each is pinned here at a Central evening, when the two dates differ.
 //
-// Schema comes from migrate.ts on a throwaway DATABASE_PATH. All data is made up.
+// Schema comes from migrate.ts on a throwaway DATABASE_PATH. All data is made up,
+// on dates in 2098-2100 (2099 has the same weekdays as 2026).
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -49,7 +50,8 @@ afterEach(() => vi.useRealTimers());
 
 afterAll(async () => {
   await app?.close();
-  process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
   for (const ext of ['', '-wal', '-shm']) {
     try { fs.unlinkSync(TMP_DB + ext); } catch { /* ignore */ }
   }
@@ -79,22 +81,22 @@ const get = async (url: string) => {
 };
 
 describe('GET /weekly-goals (Mon-Sun week, Central)', () => {
-  // Week of Mon Dec 7 - Sun Dec 13, 2026. The three weeks before it:
+  // Week of Mon Dec 7 - Sun Dec 13, 2099. The three weeks before it:
   function seedPriorWeeks() {
-    for (const date of ['2026-11-16', '2026-11-18', '2026-11-20']) logWorkout(date, 10); // 3 days, 30 sets
-    for (const date of ['2026-11-23', '2026-11-25', '2026-11-27', '2026-11-29']) logWorkout(date, 10); // 4 days, 40 sets
-    for (const date of ['2026-11-30', '2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06']) logWorkout(date, 10); // 5 days, 50 sets
+    for (const date of ['2099-11-16', '2099-11-18', '2099-11-20']) logWorkout(date, 10); // 3 days, 30 sets
+    for (const date of ['2099-11-23', '2099-11-25', '2099-11-27', '2099-11-29']) logWorkout(date, 10); // 4 days, 40 sets
+    for (const date of ['2099-11-30', '2099-12-02', '2099-12-04', '2099-12-05', '2099-12-06']) logWorkout(date, 10); // 5 days, 50 sets
   }
 
   it('on Sunday evening the week still runs Monday to Sunday, and Sunday counts in it', async () => {
     seedPriorWeeks();
-    logWorkout('2026-12-07', 8); // Monday
-    const sunday = logWorkout('2026-12-13', 6); // Sunday
+    logWorkout('2099-12-07', 8); // Monday
+    const sunday = logWorkout('2099-12-13', 6); // Sunday
     // Warm-ups and empty rows are not working sets.
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 5, 1)').run(sunday);
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (?, 0, 0)').run(sunday);
 
-    freeze('2026-12-14T03:00:00Z'); // 9 pm CST on Sunday Dec 13; UTC says Monday
+    freeze('2099-12-14T03:00:00Z'); // 9 pm CST on Sunday Dec 13; UTC says Monday
     const goals = await get('/weekly-goals');
     expect(goals.consistency).toEqual({ current: 2, target: 4 }); // prior weeks: 3, 4, 5 days
     expect(goals.volume).toEqual({ current: 14, target: 40 }); // prior weeks: 30, 40, 50 sets
@@ -103,9 +105,9 @@ describe('GET /weekly-goals (Mon-Sun week, Central)', () => {
 
   it('on Monday morning a new week starts at zero and last week moves into the baseline', async () => {
     seedPriorWeeks();
-    logWorkout('2026-12-07', 8);
-    logWorkout('2026-12-13', 6);
-    freeze('2026-12-14T14:00:00Z'); // 8 am CST on Monday Dec 14
+    logWorkout('2099-12-07', 8);
+    logWorkout('2099-12-13', 6);
+    freeze('2099-12-14T14:00:00Z'); // 8 am CST on Monday Dec 14
     const goals = await get('/weekly-goals');
     expect(goals.consistency.current).toBe(0);
     expect(goals.volume.current).toBe(0);
@@ -115,16 +117,16 @@ describe('GET /weekly-goals (Mon-Sun week, Central)', () => {
   });
 
   it('two workouts on one day are one training day', async () => {
-    logWorkout('2026-12-08', 3);
-    logWorkout('2026-12-08', 2);
-    freeze('2026-12-09T18:00:00Z');
+    logWorkout('2099-12-08', 3);
+    logWorkout('2099-12-08', 2);
+    freeze('2099-12-09T18:00:00Z');
     const goals = await get('/weekly-goals');
     expect(goals.consistency.current).toBe(1);
     expect(goals.volume.current).toBe(5);
   });
 
   it('with no history it falls back to default targets instead of dividing by zero', async () => {
-    freeze('2026-12-09T18:00:00Z');
+    freeze('2099-12-09T18:00:00Z');
     const goals = await get('/weekly-goals');
     expect(goals).toMatchObject({ volume: { current: 0, target: 60 }, consistency: { current: 0, target: 4 } });
   });
@@ -132,13 +134,13 @@ describe('GET /weekly-goals (Mon-Sun week, Central)', () => {
 
 describe('GET /training-load', () => {
   it('is steady at zero with no workouts', async () => {
-    freeze('2026-12-09T18:00:00Z');
+    freeze('2099-12-09T18:00:00Z');
     expect(await get('/training-load')).toEqual({ label: 'steady', ratio: 1, currentLoad: 0, baselineLoad: 0 });
   });
 
   it("counts a workout dated today (Central) as today's load in the evening", async () => {
-    logWorkout('2026-12-09', 10); // 10 x (10 reps x 10 kg) = 1000 kg
-    freeze('2026-12-10T02:30:00Z'); // 8:30 pm CST on Dec 9
+    logWorkout('2099-12-09', 10); // 10 x (10 reps x 10 kg) = 1000 kg
+    freeze('2099-12-10T02:30:00Z'); // 8:30 pm CST on Dec 9
     const load = await get('/training-load');
     // Today's volume enters the 7-day EWMA at full weight (alpha = 0.25). Read
     // as "yesterday" it would already have decayed to 188.
@@ -148,10 +150,10 @@ describe('GET /training-load', () => {
 
   it('scales volume by the effort rating and compares with the 28 days before', async () => {
     // Baseline window: one 1000 kg session 28 days before "today".
-    logWorkout('2026-11-11', 10);
+    logWorkout('2099-11-11', 10);
     // Current window: the same session today at effort 10 counts double.
-    logWorkout('2026-12-09', 10, 10, 10, 10);
-    freeze('2026-12-09T18:00:00Z');
+    logWorkout('2099-12-09', 10, 10, 10, 10);
+    freeze('2099-12-09T18:00:00Z');
     const load = await get('/training-load');
     expect(load.baselineLoad).toBe(250);
     expect(load.currentLoad).toBe(500);
@@ -160,10 +162,10 @@ describe('GET /training-load', () => {
   });
 
   it('reads as well below after a layoff', async () => {
-    for (const date of ['2026-10-26', '2026-10-28', '2026-10-30', '2026-11-02', '2026-11-04', '2026-11-06', '2026-11-09']) {
+    for (const date of ['2099-10-26', '2099-10-28', '2099-10-30', '2099-11-02', '2099-11-04', '2099-11-06', '2099-11-09']) {
       logWorkout(date, 10);
     }
-    freeze('2026-12-09T18:00:00Z');
+    freeze('2099-12-09T18:00:00Z');
     const load = await get('/training-load');
     expect(load.baselineLoad).toBeGreaterThan(0);
     expect(load.currentLoad).toBe(0);
@@ -178,16 +180,16 @@ describe('GET /deload-check', () => {
   };
 
   it('needs three weeks of data', async () => {
-    seedWeeks([['2026-06-08', 10], ['2026-06-15', 20]]);
-    freeze('2026-06-17T18:00:00Z');
+    seedWeeks([['2099-06-08', 10], ['2099-06-15', 20]]);
+    freeze('2099-06-17T18:00:00Z');
     const res = await get('/deload-check');
     expect(res).toMatchObject({ suggest: false, consecutiveWeeks: 0 });
   });
 
   it('suggests a deload after four straight weeks of rising volume', async () => {
-    // Mondays May 18 - Jun 15, 2026.
-    seedWeeks([['2026-05-18', 10], ['2026-05-25', 20], ['2026-06-01', 30], ['2026-06-08', 40], ['2026-06-15', 50]]);
-    freeze('2026-06-17T18:00:00Z');
+    // Mondays May 18 - Jun 15, 2099.
+    seedWeeks([['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 40], ['2099-06-15', 50]]);
+    freeze('2099-06-17T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.consecutiveWeeks).toBe(4);
     expect(res.suggest).toBe(true);
@@ -197,12 +199,12 @@ describe('GET /deload-check', () => {
   });
 
   it('three rising weeks are not enough normally, but are in a cut or lean-out', async () => {
-    seedWeeks([['2026-05-25', 30], ['2026-06-01', 20], ['2026-06-08', 30], ['2026-06-15', 40], ['2026-06-22', 50]]);
-    freeze('2026-06-24T18:00:00Z');
+    seedWeeks([['2099-05-25', 30], ['2099-06-01', 20], ['2099-06-08', 30], ['2099-06-15', 40], ['2099-06-22', 50]]);
+    freeze('2099-06-24T18:00:00Z');
     const normal = await get('/deload-check');
     expect(normal).toMatchObject({ consecutiveWeeks: 3, suggest: false, message: null });
 
-    sqlite.prepare("INSERT INTO user_goals (cut_start_date, cut_end_date) VALUES ('2026-06-01', '2026-07-31')").run();
+    sqlite.prepare("INSERT INTO user_goals (cut_start_date, cut_end_date) VALUES ('2099-06-01', '2099-07-31')").run();
     const cut = await get('/deload-check');
     expect(cut).toMatchObject({ consecutiveWeeks: 3, suggest: true, isInCut: true });
     expect(cut.message).toMatch(/calorie deficit/);
@@ -212,33 +214,33 @@ describe('GET /deload-check', () => {
   });
 
   it('a week where volume dropped resets the count', async () => {
-    seedWeeks([['2026-05-18', 10], ['2026-05-25', 20], ['2026-06-01', 30], ['2026-06-08', 25], ['2026-06-15', 50]]);
-    freeze('2026-06-17T18:00:00Z');
+    seedWeeks([['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 25], ['2099-06-15', 50]]);
+    freeze('2099-06-17T18:00:00Z');
     expect(await get('/deload-check')).toMatchObject({ consecutiveWeeks: 1, suggest: false });
   });
 
   it('warm-up sets do not count as volume, and a Sunday belongs to the week that started the Monday before', async () => {
-    const we = logWorkout('2026-06-01', 10);
+    const we = logWorkout('2099-06-01', 10);
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 100, 1)').run(we);
-    logWorkout('2026-06-07', 5); // Sunday of the same week
-    seedWeeks([['2026-06-08', 20], ['2026-06-15', 30]]);
-    freeze('2026-06-17T18:00:00Z');
+    logWorkout('2099-06-07', 5); // Sunday of the same week
+    seedWeeks([['2099-06-08', 20], ['2099-06-15', 30]]);
+    freeze('2099-06-17T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1500, 2000, 3000]);
   });
 
   // BUG (routes/recovery.ts, /deload-check): weeks are grouped with
   // strftime('%Y-W%W', date). %W restarts at 00 on Jan 1, so the Mon-Sun week
-  // that contains New Year (here Dec 28, 2026 - Jan 3, 2027) is split into
-  // "2026-W52" and "2027-W00". Each half holds part of the week's volume, which
+  // that contains New Year (here Dec 28, 2099 - Jan 3, 2100) is split into
+  // "2099-W52" and "2100-W00". Each half holds part of the week's volume, which
   // reads as a drop and breaks the rising-weeks count. Trigger: train on both
   // sides of Jan 1 in that week, then open the home page in early January.
   it.fails('BUG: the week that contains New Year is one week, not two half weeks', async () => {
-    seedWeeks([['2026-12-14', 10], ['2026-12-21', 20]]);
-    logWorkout('2026-12-30', 15); // Wednesday
-    logWorkout('2027-01-02', 15); // Saturday, same Mon-Sun week: 3000 kg in total
-    seedWeeks([['2027-01-04', 40], ['2027-01-11', 50]]);
-    freeze('2027-01-13T18:00:00Z');
+    seedWeeks([['2099-12-14', 10], ['2099-12-21', 20]]);
+    logWorkout('2099-12-30', 15); // Wednesday
+    logWorkout('2100-01-02', 15); // Saturday, same Mon-Sun week: 3000 kg in total
+    seedWeeks([['2100-01-04', 40], ['2100-01-11', 50]]);
+    freeze('2100-01-13T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
     expect(res.consecutiveWeeks).toBe(4);
@@ -247,11 +249,11 @@ describe('GET /deload-check', () => {
 });
 
 describe('GET /challenges/current', () => {
-  // 9 pm CST on Dec 31, 2026. In UTC it is already January 2027.
-  const newYearsEve = '2027-01-01T03:00:00Z';
+  // 9 pm CST on Dec 31, 2099. In UTC it is already January 2100.
+  const newYearsEve = '2100-01-01T03:00:00Z';
 
   it('needs four workouts in the last four weeks before it sets a challenge', async () => {
-    for (const date of ['2026-12-10', '2026-12-17', '2026-12-24']) logWorkout(date);
+    for (const date of ['2099-12-10', '2099-12-17', '2099-12-24']) logWorkout(date);
     freeze(newYearsEve);
     const res = await get('/challenges/current');
     expect(res.challenge).toBeNull();
@@ -260,12 +262,12 @@ describe('GET /challenges/current', () => {
 
   it("on the last evening of the month it is still that month's challenge", async () => {
     // 10 workouts in the last 28 days (Dec 4 - 31), 8 of them in December... all 10 here are.
-    for (const day of ['05', '08', '10', '12', '15', '17', '19', '22', '26', '29']) logWorkout(`2026-12-${day}`);
-    logWorkout('2026-11-20'); // older than 28 days: not in the average, not in December
+    for (const day of ['05', '08', '10', '12', '15', '17', '19', '22', '26', '29']) logWorkout(`2099-12-${day}`);
+    logWorkout('2099-11-20'); // older than 28 days: not in the average, not in December
     freeze(newYearsEve);
     const { challenge } = await get('/challenges/current');
     expect(challenge).toMatchObject({
-      month: '2026-12',
+      month: '2099-12',
       type: 'workouts', // December: 12 % 3 = 0
       targetValue: 11, // 10 workouts x 1.12, rounded
       unit: 'workouts',
@@ -276,40 +278,42 @@ describe('GET /challenges/current', () => {
   });
 
   it('asking again reuses the stored challenge; reaching the target completes it once', async () => {
-    for (const day of ['05', '08', '10', '12', '15', '17', '19', '22', '26', '29']) logWorkout(`2026-12-${day}`);
+    for (const day of ['05', '08', '10', '12', '15', '17', '19', '22', '26', '29']) logWorkout(`2099-12-${day}`);
     freeze(newYearsEve);
     const first = (await get('/challenges/current')).challenge;
-    logWorkout('2026-12-31');
+    logWorkout('2099-12-31');
     const second = (await get('/challenges/current')).challenge;
     expect(second.id).toBe(first.id);
     expect(second.targetValue).toBe(11); // the target does not move as workouts are added
     expect(second.currentValue).toBe(11);
     expect(second.completed).toBe(true);
-    expect(second.completedAt).toBe('2027-01-01T03:00:00.000Z');
+    expect(second.completedAt).toBe('2100-01-01T03:00:00.000Z');
 
-    freeze('2027-01-01T04:00:00Z');
+    freeze('2100-01-01T04:00:00Z');
     const third = (await get('/challenges/current')).challenge;
-    expect(third.completedAt).toBe('2027-01-01T03:00:00.000Z'); // not re-stamped
+    expect(third.completedAt).toBe('2100-01-01T03:00:00.000Z'); // not re-stamped
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM challenges').get()).toEqual({ n: 1 });
   });
 
   // BUG (routes/challenges.ts, GET /challenges/history): the handler returns
   // `{ challenges: rows }` where `rows` is a Drizzle query that was never run
-  // (no .all() / await). Fastify then tries to serialise the query builder and
-  // every request ends in a 500 ("Converting circular structure to JSON").
+  // (no .all() / await). Fastify then tries to serialise the query builder,
+  // which throws `TypeError: Converting circular structure to JSON` (seen by
+  // running the route with a logging error handler). Every request ends in a
+  // 500; with applyErrorHandler the client gets {"error":"Internal server error"}.
   it.fails('BUG: GET /challenges/history lists past challenges', async () => {
     sqlite
-      .prepare("INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES ('2026-11', 'sets', 'made up', 100, 'sets', 1)")
+      .prepare("INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES ('2099-11', 'sets', 'made up', 100, 'sets', 1)")
       .run();
     const res = await app.inject({ method: 'GET', url: '/challenges/history' });
     expect(res.statusCode).toBe(200);
-    expect(res.json().challenges.map((c: { month: string; completed: boolean }) => [c.month, c.completed])).toEqual([['2026-11', true]]);
+    expect(res.json().challenges.map((c: { month: string; completed: boolean }) => [c.month, c.completed])).toEqual([['2099-11', true]]);
   });
 
-  it('a volume challenge is set and counted in pounds, from kg in the database', async () => {
+  it('a volume challenge sets its target in pounds, converted from kg in the database', async () => {
     // February: 2 % 3 = 2 -> volume. Four workouts of 10 x (10 reps x 10 kg) = 4000 kg.
-    for (const day of ['02', '09', '16', '23']) logWorkout(`2027-02-${day}`, 10);
-    freeze('2027-02-24T18:00:00Z');
+    for (const day of ['02', '09', '16', '23']) logWorkout(`2100-02-${day}`, 10);
+    freeze('2100-02-24T18:00:00Z');
     const { challenge } = await get('/challenges/current');
     expect(challenge.type).toBe('volume');
     expect(challenge.unit).toBe('lbs');
@@ -325,8 +329,8 @@ describe('GET /challenges/current', () => {
   // challenge completes only at 2.2x the target. Trigger: any month whose
   // number is 2 mod 3 (Feb, May, Aug, Nov) with enough history.
   it.fails('BUG: volume progress is reported in the same unit as the target (lbs)', async () => {
-    for (const day of ['02', '09', '16', '23']) logWorkout(`2027-02-${day}`, 10);
-    freeze('2027-02-24T18:00:00Z');
+    for (const day of ['02', '09', '16', '23']) logWorkout(`2100-02-${day}`, 10);
+    freeze('2100-02-24T18:00:00Z');
     const { challenge } = await get('/challenges/current');
     expect(challenge.unit).toBe('lbs');
     expect(challenge.currentValue).toBeCloseTo(4000 * 2.20462, 0);
@@ -338,19 +342,19 @@ describe('GET /achievements', () => {
     res.achievements.filter(a => a.unlockedAt).map(a => a.key);
 
   it('starts with everything locked and unlocks a milestone once, keeping the first date', async () => {
-    freeze('2026-03-01T18:00:00Z');
+    freeze('2099-03-01T18:00:00Z');
     const empty = await get('/achievements');
     expect(empty.unlocked).toBe(0);
     expect(empty.total).toBe(empty.achievements.length);
 
-    for (let i = 0; i < 10; i++) logWorkout(`2025-0${(i % 9) + 1}-1${i}`); // 10 workouts, months apart
-    freeze('2026-03-02T18:00:00Z');
+    for (let i = 0; i < 10; i++) logWorkout(`2098-0${(i % 9) + 1}-1${i}`); // 10 workouts, months apart
+    freeze('2099-03-02T18:00:00Z');
     const after = await get('/achievements');
     expect(unlocked(after)).toEqual(['workouts_10']);
     const at = after.achievements.find((a: { key: string }) => a.key === 'workouts_10').unlockedAt;
-    expect(at).toBe('2026-03-02T18:00:00.000Z');
+    expect(at).toBe('2099-03-02T18:00:00.000Z');
 
-    freeze('2026-04-01T18:00:00Z');
+    freeze('2099-04-01T18:00:00Z');
     const later = await get('/achievements');
     expect(later.achievements.find((a: { key: string }) => a.key === 'workouts_10').unlockedAt).toBe(at);
     expect(later.unlocked).toBe(1);
@@ -358,9 +362,9 @@ describe('GET /achievements', () => {
 
   it('volume milestones are in pounds and ignore warm-ups', async () => {
     // 45,000 kg of working volume = 99,208 lbs: just short of 100,000 lbs.
-    const we = logWorkout('2026-03-01', 45, 10, 100);
+    const we = logWorkout('2099-03-01', 45, 10, 100);
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 100, 1)').run(we);
-    freeze('2026-03-02T18:00:00Z');
+    freeze('2099-03-02T18:00:00Z');
     expect(unlocked(await get('/achievements'))).not.toContain('volume_100k');
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (?, 10, 100)').run(we); // 46,000 kg = 101,413 lbs
     expect(unlocked(await get('/achievements'))).toContain('volume_100k');
@@ -371,8 +375,8 @@ describe('GET /achievements', () => {
   // workout DAYS that are at most 2 days apart. Four workouts on four days in a
   // row unlock "Week Warrior"; training every third day never unlocks it.
   it.fails('BUG: four workouts in four days are not a 4-week streak', async () => {
-    for (const date of ['2026-03-06', '2026-03-07', '2026-03-08', '2026-03-09']) logWorkout(date);
-    freeze('2026-03-09T18:00:00Z');
+    for (const date of ['2099-03-06', '2099-03-07', '2099-03-08', '2099-03-09']) logWorkout(date);
+    freeze('2099-03-09T18:00:00Z');
     expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
   });
 });
@@ -389,10 +393,10 @@ describe('active program pointer', () => {
 
   it("activating stamps the Central date as the program's start", async () => {
     const id = seedProgram('Rollup PPL', ['Push', 'Pull', 'Legs']);
-    freeze('2026-12-10T02:30:00Z'); // 8:30 pm CST on Dec 9
+    freeze('2099-12-10T02:30:00Z'); // 8:30 pm CST on Dec 9
     const res = await post(`/programs/${id}/activate`);
     expect(res.statusCode).toBe(200);
-    expect(res.json().active).toMatchObject({ programId: id, startDate: '2026-12-09', currentDayIndex: 0 });
+    expect(res.json().active).toMatchObject({ programId: id, startDate: '2099-12-09', currentDayIndex: 0 });
   });
 
   it('advance walks the days in order and wraps to the first', async () => {

@@ -5,7 +5,7 @@
 //
 // Schema comes from migrate.ts on a throwaway DATABASE_PATH (CLAUDE.md), with
 // foreign keys on, as in production. All data is made up.
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -49,7 +49,8 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close();
-  process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
   for (const ext of ['', '-wal', '-shm']) {
     try { fs.unlinkSync(TMP_DB + ext); } catch { /* ignore */ }
   }
@@ -319,37 +320,47 @@ describe('GET /workouts (history list)', () => {
   interface Row { id: number; date: string; exerciseCount: number; setCount: number; exerciseNames?: string[] }
   const list = async (query = '') => (await app.inject({ method: 'GET', url: `/workouts${query}` })).json() as Row[];
 
+  // Each test gets the same three workouts and nothing else, newest last created.
+  let older: { id: number };
+  let newer: { id: number };
+  let empty: { id: number };
+  beforeEach(async () => {
+    sqlite.prepare('DELETE FROM workouts').run();
+    older = await startWorkout('2031-01-01');
+    newer = await startWorkout('2031-01-02');
+    empty = (await app.inject({ method: 'POST', url: '/workouts', payload: { date: '2031-01-03' } })).json();
+  });
+
   it('lists newest first with exercise and set counts', async () => {
-    const older = await startWorkout('2031-01-01');
-    const newer = await startWorkout('2031-01-02');
-    const empty = (await app.inject({ method: 'POST', url: '/workouts', payload: { date: '2031-01-03' } })).json();
-    const rows = await list('?limit=3');
+    const rows = await list();
     expect(rows.map(r => r.id)).toEqual([empty.id, newer.id, older.id]);
     expect(rows.map(r => [r.exerciseCount, r.setCount])).toEqual([[0, 0], [3, 4], [3, 4]]);
     expect(rows[0].exerciseNames).toBeUndefined();
   });
 
   it('pages with limit and offset', async () => {
-    const all = await list('?limit=200');
-    const page = await list('?limit=2&offset=1');
-    expect(page.map(r => r.id)).toEqual(all.slice(1, 3).map(r => r.id));
+    expect((await list('?limit=2')).map(r => r.id)).toEqual([empty.id, newer.id]);
+    expect((await list('?limit=2&offset=1')).map(r => r.id)).toEqual([newer.id, older.id]);
+    expect((await list('?limit=2&offset=2')).map(r => r.id)).toEqual([older.id]);
+    expect(await list('?offset=3')).toEqual([]);
   });
 
   it('detail=true adds the exercise names', async () => {
-    const rows = await list('?detail=true&limit=2&offset=1');
-    expect(rows[0].exerciseNames?.slice().sort()).toEqual(
+    const rows = await list('?detail=true');
+    expect(rows.map(r => r.exerciseNames?.slice().sort())).toEqual([
+      [],
       ['WriteTest Cable Row', 'WriteTest Front Squat', 'WriteTest Overhead Press'],
-    );
+      ['WriteTest Cable Row', 'WriteTest Front Squat', 'WriteTest Overhead Press'],
+    ]);
   });
 
   it('exerciseName filters to workouts that contain a matching exercise', async () => {
     const onlySquat = (await app.inject({ method: 'POST', url: '/workouts', payload: { date: '2031-02-01' } })).json();
     await app.inject({ method: 'POST', url: `/workouts/${onlySquat.id}/exercises`, payload: { exerciseId: ex.squat } });
-    const pressRows = await list('?exerciseName=overhead&limit=200');
-    expect(pressRows.length).toBeGreaterThan(0);
-    expect(pressRows.map(r => r.id)).not.toContain(onlySquat.id);
-    const squatRows = await list('?exerciseName=Front%20Squat&limit=200');
-    expect(squatRows.map(r => r.id)).toContain(onlySquat.id);
+    const pressRows = await list('?exerciseName=overhead');
+    expect(pressRows.map(r => r.id)).toEqual([newer.id, older.id]);
+    const squatRows = await list('?exerciseName=Front%20Squat');
+    expect(squatRows.map(r => r.id)).toEqual([onlySquat.id, newer.id, older.id]);
     expect(await list('?exerciseName=no-such-exercise')).toEqual([]);
   });
 });

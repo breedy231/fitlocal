@@ -129,13 +129,12 @@ describe('POST /import/fitbod', () => {
     expect(count('workouts')).toBe(0);
   });
 
-  // BUG (routes/import.ts, POST /import/fitbod): the workout date is the text
-  // before the first space of the Date column, with any UTC offset ignored. For
-  // an export whose timestamps are in UTC ("2025-03-11 01:30:00 +0000"), every
-  // session after 6 pm (7 pm in summer) Central is filed under the next day.
-  // 01:30 UTC on Mar 11 is 8:30 pm CDT on Mar 10.
-  it.fails('BUG: an evening session exported with a UTC timestamp lands on its Central day', async () => {
-    await upload(csv('2025-03-11 01:30:00 +0000,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1'));
-    expect(allSets().map(s => s.date)).toEqual(['2025-03-10']);
-  });
+  // OPEN QUESTION, not a confirmed bug: the workout date is the text before the
+  // first space of the Date column, so an offset such as "+0000" is ignored. If
+  // real Fitbod exports carry UTC timestamps, evening sessions are filed under
+  // the next day. But history already imported was filed under this rule, and
+  // the import dedupes by date, so changing it would duplicate sessions on a
+  // re-import. Needs a sample export before anything is decided. (For health
+  // samples, health.ingest.test.ts pins "the date written in the sample".)
+  it.todo('decide which day a row with a UTC offset in its Date column belongs to');
 });

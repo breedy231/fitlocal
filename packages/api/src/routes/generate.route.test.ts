@@ -5,7 +5,7 @@
 // volume trim, which must read the row for the user's (Central) day.
 //
 // Schema comes from migrate.ts on a throwaway DATABASE_PATH. The catalog,
-// program, goals and numbers below are made up.
+// program, goals and numbers below are made up (10000 kcal maintenance, dates in 2099).
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -91,7 +91,8 @@ afterEach(() => vi.useRealTimers());
 
 afterAll(async () => {
   await app?.close();
-  process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
   for (const ext of ['', '-wal', '-shm']) {
     try { fs.unlinkSync(TMP_DB + ext); } catch { /* ignore */ }
   }
@@ -232,7 +233,7 @@ describe('active program', () => {
     pe.run(pushDay, 'Treadmill Walk', ex['Treadmill Walk'], 3, 1, '20', null);
     pe.run(pullDay, 'Dumbbell Row', ex['Dumbbell Row'], 0, 5, '8', null);
     sqlite
-      .prepare("INSERT INTO active_program (program_id, start_date, current_day_index) VALUES (?, '2026-01-05', ?)")
+      .prepare("INSERT INTO active_program (program_id, start_date, current_day_index) VALUES (?, '2099-01-05', ?)")
       .run(programId, currentDayIndex);
   }
 
@@ -266,7 +267,7 @@ describe('active program', () => {
 
   it('a program with no days does not break generation', async () => {
     const programId = Number(sqlite.prepare("INSERT INTO programs (name) VALUES ('GenTest Empty')").run().lastInsertRowid);
-    sqlite.prepare("INSERT INTO active_program (program_id, start_date, current_day_index) VALUES (?, '2026-01-05', 0)").run(programId);
+    sqlite.prepare("INSERT INTO active_program (program_id, start_date, current_day_index) VALUES (?, '2099-01-05', 0)").run(programId);
     const w = await generate('dayType=push');
     expect(w.programDriven).toBeUndefined();
     expect(w.exercises.length).toBeGreaterThan(0);
@@ -295,7 +296,7 @@ describe('injury restriction', () => {
 
   it('a cleared restriction no longer applies', async () => {
     restrict({ ids: [ex['Barbell Bench Press']] });
-    sqlite.prepare("UPDATE injury_restrictions SET cleared_at = '2026-01-10T00:00:00Z'").run();
+    sqlite.prepare("UPDATE injury_restrictions SET cleared_at = '2099-01-10T00:00:00Z'").run();
     const w = await generate('dayType=push');
     expect(w.injuryLabel).toBeUndefined();
     expect(names(w)).toContain('Barbell Bench Press');
@@ -309,7 +310,7 @@ describe('injury restriction', () => {
     const pe = sqlite.prepare('INSERT INTO program_exercises (program_day_id, exercise_name, exercise_id, display_order) VALUES (?, ?, ?, ?)');
     pe.run(dayId, 'Barbell Bench Press', ex['Barbell Bench Press'], 0);
     pe.run(dayId, 'Machine Fly', ex['Machine Fly'], 1);
-    sqlite.prepare("INSERT INTO active_program (program_id, start_date) VALUES (?, '2026-01-05')").run(programId);
+    sqlite.prepare("INSERT INTO active_program (program_id, start_date) VALUES (?, '2099-01-05')").run(programId);
     restrict({ ids: [ex['Barbell Bench Press']] });
 
     const w = await generate('dayType=push');
@@ -329,15 +330,15 @@ describe('calorie-deficit volume trim', () => {
     sqlite.prepare('INSERT INTO health_snapshots (date, calories) VALUES (?, ?)').run(date, calories);
 
   // 8:30 pm CST on Dec 9. In UTC it is already Dec 10.
-  const evening = '2026-12-10T02:30:00Z';
+  const evening = '2099-12-10T02:30:00Z';
 
   it("trims sets from today's (Central) intake, at most 20%, and never below 2 sets", async () => {
     freeze(evening);
     const base = await generate('dayType=push&supersets=false');
     expect(base.volumeReductionPct).toBeUndefined();
 
-    setGoals({ maintenance_calories: 2500 });
-    logCalories('2026-12-09', 1500); // 40% under maintenance
+    setGoals({ maintenance_calories: 10000 });
+    logCalories('2099-12-09', 6000); // 40% under maintenance
     const trimmed = await generate('dayType=push&supersets=false');
     expect(trimmed.volumeReductionPct).toBe(20);
     expect(names(trimmed)).toEqual(names(base));
@@ -348,18 +349,18 @@ describe('calorie-deficit volume trim', () => {
 
   it("does not use tomorrow's row, which is the server's UTC date in the evening", async () => {
     freeze(evening);
-    setGoals({ maintenance_calories: 2500 });
-    logCalories('2026-12-10', 1500);
+    setGoals({ maintenance_calories: 10000 });
+    logCalories('2099-12-10', 6000);
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined();
   });
 
   it('scales between a 10% and a 30% deficit and ignores a small one or a day with nothing logged', async () => {
     freeze(evening);
-    setGoals({ maintenance_calories: 2500 });
+    setGoals({ maintenance_calories: 10000 });
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined(); // nothing logged
-    logCalories('2026-12-09', 2300); // 8% under
+    logCalories('2099-12-09', 9200); // 8% under
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined();
-    sqlite.prepare('UPDATE health_snapshots SET calories = 2000').run(); // 20% under
+    sqlite.prepare('UPDATE health_snapshots SET calories = 8000').run(); // 20% under
     expect((await generate('dayType=push')).volumeReductionPct).toBe(10);
     sqlite.prepare('UPDATE health_snapshots SET calories = 0').run(); // a zero is "not logged"
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined();
@@ -367,8 +368,8 @@ describe('calorie-deficit volume trim', () => {
 
   it('lean-out mode reports itself and takes no trim from one day of deficit', async () => {
     freeze(evening);
-    setGoals({ maintenance_calories: 2500, goal_mode: 'leanout' });
-    logCalories('2026-12-09', 1500);
+    setGoals({ maintenance_calories: 10000, goal_mode: 'leanout' });
+    logCalories('2099-12-09', 6000);
     const w = await generate('dayType=push');
     expect(w.trainingMode).toBe('leanout');
     expect(w.volumeReductionPct).toBeUndefined();
@@ -378,13 +379,13 @@ describe('calorie-deficit volume trim', () => {
 
   it('a cut window is decided by the Central date: it is still on at 8:30 pm on its last day', async () => {
     freeze(evening);
-    setGoals({ cut_start_date: '2026-11-01', cut_end_date: '2026-12-09' });
+    setGoals({ cut_start_date: '2099-11-01', cut_end_date: '2099-12-09' });
     const lastDay = await generate('dayType=push');
     expect(lastDay.trainingMode).toBe('cut');
     expect(lastDay.isInCut).toBe(true);
     expect(lastDay.exercises.filter(e => e.isCardio)).toHaveLength(2); // a cut adds a second cardio block
 
-    freeze('2026-12-10T14:00:00Z'); // 8 am CST the next morning
+    freeze('2099-12-10T14:00:00Z'); // 8 am CST the next morning
     expect((await generate('dayType=push')).trainingMode).toBe('normal');
   });
 });
