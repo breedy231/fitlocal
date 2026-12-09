@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { KG_TO_LBS } from 'fitlocal-shared';
+import { KG_TO_LBS, kgToLbs } from 'fitlocal-shared';
 import { localDate, addDays } from '../lib/dates.js';
 
 const CHALLENGE_TYPES = ['workouts', 'sets', 'volume'] as const;
@@ -60,6 +60,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
   return null;
 }
 
+// Progress in the challenge's own unit: workouts, sets, or lbs for volume.
 function computeCurrentValue(type: ChallengeType, month: string): number {
   const startDate = `${month}-01`;
   const [y, m] = month.split('-').map(Number);
@@ -92,7 +93,9 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
       JOIN workouts w ON w.id = we.workout_id
       WHERE s.is_warmup = 0 AND w.date >= ${startDate} AND w.date <= ${endDate}
     `) as { total: number }[];
-    return rows[0]?.total || 0;
+    // The DB holds kg; a volume challenge's target and unit are lbs, so the
+    // progress is converted here to be compared and shown in the same unit.
+    return kgToLbs(rows[0]?.total || 0);
   }
 
   return 0;

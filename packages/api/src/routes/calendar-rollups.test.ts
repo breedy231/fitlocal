@@ -352,18 +352,18 @@ describe('GET /challenges/current', () => {
     expect(challenge.description).toBe(`Lift ${Math.round(targetKg * 2.20462).toLocaleString()} lbs in February`);
   });
 
-  // BUG (routes/challenges.ts): for a volume challenge targetValue is stored in
-  // lbs, but computeCurrentValue() returns the month's volume in kg, so
-  // currentValue (and the auto-complete check `currentValue >= targetValue`)
-  // compares kg with lbs. The card shows about 45% of the real progress and the
-  // challenge completes only at 2.2x the target. Trigger: any month whose
-  // number is 2 mod 3 (Feb, May, Aug, Nov) with enough history.
-  it.fails('BUG: volume progress is reported in the same unit as the target (lbs)', async () => {
+  it('volume progress is reported in the same unit as the target (lbs), and completes at the target', async () => {
     for (const day of ['02', '09', '16', '23']) logWorkout(`2100-02-${day}`, 10);
     freeze('2100-02-24T18:00:00Z');
     const { challenge } = await get('/challenges/current');
     expect(challenge.unit).toBe('lbs');
-    expect(challenge.currentValue).toBeCloseTo(4000 * 2.20462, 0);
+    expect(challenge.currentValue).toBeCloseTo(4000 * 2.20462, 0); // 4000 kg lifted
+    expect(challenge.completed).toBeFalsy(); // 8,818 of 9,877 lbs
+
+    logWorkout('2100-02-24', 5); // 4500 kg = 9,921 lbs: past the target
+    const done = (await get('/challenges/current')).challenge;
+    expect(done.currentValue).toBeGreaterThanOrEqual(done.targetValue);
+    expect(done.completed).toBe(true);
   });
 });
 
