@@ -9,6 +9,7 @@
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
   import { createLatestGuard } from '$lib/latest-request';
+  import { kgToLbs } from '$lib/workout/weight-units';
   import { startExercisesFromGenerated } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
@@ -134,10 +135,6 @@
     fullbody: 'Full Body',
   };
 
-  function kgToLbs(kg: number): string {
-    const lbs = kg * 2.20462;
-    return String(Math.round(lbs / 2.5) * 2.5);
-  }
 
   function formatDuration(sec: number): string {
     const min = Math.round(sec / 60);

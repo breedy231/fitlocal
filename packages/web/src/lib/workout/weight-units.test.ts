@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid } from 'fitlocal-shared';
 import { kgToLbs, lbsToKg, parseLbsInput, stepWeightKg } from './weight-units';
 
 describe('kgToLbs', () => {
@@ -15,14 +16,53 @@ describe('kgToLbs', () => {
     for (const lbs of [12, 8, 3, 1, 0.5, 17.5, 22, 46, 101.5, 232]) expect(kgToLbs(lbsToKg(lbs))).toBe(lbs);
   });
 
-  it('still shows it as typed after the API rounds kg to 2 decimals', () => {
-    const stored = (lbs: number) => Math.round(lbsToKg(lbs) * 100) / 100;
-    for (const lbs of [12, 8, 3, 1, 22, 135, 137.5]) expect(kgToLbs(stored(lbs))).toBe(lbs);
+  // Review regression: the API used to store an "up" suggestion as
+  // round(last + 2.5 kg) to 2 decimals. 2.5 kg is 5.51 lb, so 185 lb became
+  // 86.41 kg = 190.501 lb, which a loose half-pound tolerance showed as 190.5.
+  it('a legacy 2-decimal kg suggestion already in the database still shows on the 2.5 grid', () => {
+    expect(kgToLbs(86.41)).toBe(190); // 185 lb + 2.5 kg
+    expect(kgToLbs(45.59)).toBe(100); // 95 lb + 2.5 kg
+    expect(kgToLbs(63.735)).toBe(140);
+    expect(kgToLbs(62.24)).toBe(137.5);
+    const jumpsKg = [2.5, 2, 1];
+    for (let lbs = 5; lbs <= 500; lbs += 2.5) {
+      for (const jump of jumpsKg) {
+        const legacyUp = Math.round((lbsToKg(lbs) + jump) * 100) / 100;
+        const legacyDeload = Math.round(lbsToKg(lbs) * 0.9 * 100) / 100;
+        for (const kg of [legacyUp, legacyDeload]) expect(kgToLbs(kg) % 2.5, `${lbs} lb, jump ${jump}: ${kg} kg`).toBe(0);
+      }
+    }
   });
 
-  it('a weight that is not a typed lbs value (a kg-step suggestion) still snaps to 2.5', () => {
-    expect(kgToLbs(63.735)).toBe(140); // 135 lb + a 2.5 kg jump = 140.51 lb
-    expect(kgToLbs(62.24)).toBe(137.5); // 137.21 lb
+  it('every up and deload suggestion from 5 to 500 lb displays on the 2.5 grid, and moves the right way', () => {
+    for (let lbs = 5; lbs <= 500; lbs += 2.5) {
+      const last = lbsToKg(lbs);
+      for (const jump of [2.5, 2, 1]) {
+        const up = kgToLbs(progressWeightKg(last, jump));
+        expect(up % 2.5, `up from ${lbs} by ${jump} kg shows ${up}`).toBe(0);
+        expect(up).toBeGreaterThan(lbs);
+        expect(up).toBeLessThanOrEqual(lbs + 7.5);
+      }
+      const down = kgToLbs(deloadWeightKg(last));
+      expect(down % 2.5, `deload from ${lbs} shows ${down}`).toBe(0);
+      expect(down).toBeLessThan(lbs);
+      expect(down).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('suggestions from an off-grid typed weight land on the grid too', () => {
+    for (const lbs of [12, 8, 3, 1, 22, 101.5]) {
+      expect(kgToLbs(progressWeightKg(lbsToKg(lbs), 1)) % 2.5).toBe(0);
+      expect(kgToLbs(progressWeightKg(lbsToKg(lbs), 1))).toBeGreaterThan(lbs);
+      expect(kgToLbs(deloadWeightKg(lbsToKg(lbs))) % 2.5).toBe(0);
+      expect(kgToLbs(deloadWeightKg(lbsToKg(lbs)))).toBeLessThan(lbs);
+    }
+    expect(kgToLbs(snapKgToPlateGrid(63.735))).toBe(140);
+    expect(snapKgToPlateGrid(0)).toBe(0);
+  });
+
+  it('a weight imported with the exact lb/kg factor still reads as typed', () => {
+    for (const lbs of [12, 8, 22, 46, 232]) expect(kgToLbs(lbs * 0.45359237)).toBe(lbs);
   });
 
   it('null, undefined and 0 read as 0', () => {
@@ -45,6 +85,13 @@ describe('parseLbsInput', () => {
 });
 
 describe('stepWeightKg', () => {
+  it('stepping a suggestion that is not on the lbs grid starts from the snapped value it shows', () => {
+    // 86.41 kg shows 190; +5 must give 195, not 195.5.
+    expect(kgToLbs(stepWeightKg(86.41, 5))).toBe(195);
+    expect(kgToLbs(stepWeightKg(86.41, -5))).toBe(185);
+    expect(stepWeightKg(86.41, 5)).toBeCloseTo(lbsToKg(195), 9);
+  });
+
   it('steps an off-grid typed weight from the value shown', () => {
     expect(kgToLbs(stepWeightKg(lbsToKg(12), 5))).toBe(17);
     expect(kgToLbs(stepWeightKg(lbsToKg(12), -5))).toBe(7);

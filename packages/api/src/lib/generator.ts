@@ -340,6 +340,11 @@ function resolveMode(options?: GenerateOptions): TrainingMode {
   return options?.trainingMode ?? (options?.isInCut ? 'cut' : 'normal');
 }
 
+/** The weight to hold at when an 'up' is not taken: the last working weight. */
+function heldWeight(prog: ProgressionResult): number {
+  return prog.heldWeightKg ?? Math.max(0, prog.weightKg - prog.repRange.jump);
+}
+
 /**
  * Apply the recovery and training-mode rules to one exercise's progression.
  * - Bad recovery day: no increase, one set fewer.
@@ -362,20 +367,20 @@ function applyModeToProgression(
   // On bad recovery days, suppress progressions
   if (suppressProgression && directive === 'up') {
     directive = 'hold';
-    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+    suggestedWeightKg = heldWeight(prog);
     suggestedSets = Math.max(2, suggestedSets - 1);
   }
 
   // Cut: maintain current weights, don't progress
   if (mode === 'cut' && directive === 'up') {
     directive = 'hold';
-    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+    suggestedWeightKg = heldWeight(prog);
   }
 
   // Lean-out: weighted lifts may go up once per interval. Bodyweight "up" adds reps, not load, so it stays.
   if (mode === 'leanout' && directive === 'up' && increasedRecently && prog.classification !== 'bodyweight') {
     directive = 'hold';
-    suggestedWeightKg = Math.max(0, suggestedWeightKg - prog.repRange.jump);
+    suggestedWeightKg = heldWeight(prog);
   }
 
   return { suggestedSets, suggestedWeightKg, directive };

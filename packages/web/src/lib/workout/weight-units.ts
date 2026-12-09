@@ -7,23 +7,33 @@
 // swapping factors would shift stored weights by a hair. Kept as is on purpose.
 export const KG_TO_LBS = 2.20462;
 
-// A weight within this many kg of a half-pound value is one the user typed in
-// lbs: the conversion is exact to float precision, and the API's progression
-// code rounds kg to 2 decimals (at most 0.005 kg off).
-const TYPED_LBS_TOLERANCE_KG = 0.00501;
+// A stored weight counts as "entered in lbs" when converting it back gives a
+// half-pound value to within float error, using either factor a typed weight
+// can have been stored with: this page's 2.20462, or the exact 0.45359237 that
+// imports and fitlocal-shared use. Kept this tight on purpose: older
+// suggestions were stored as kg rounded to 2 decimals, and some of those sit
+// a few ten-thousandths of a pound from a half-pound value (86.41 kg is
+// 190.501 lb, 34.7 kg is 76.5003 lb). Those were always shown snapped to 2.5.
+const TYPED_LBS_TOLERANCE = 1e-6;
+const EXACT_LBS_TO_KG = 0.45359237;
+
+function enteredLbs(kg: number): number | null {
+  for (const lbs of [kg * KG_TO_LBS, kg / EXACT_LBS_TO_KG]) {
+    const half = Math.round(lbs * 2) / 2;
+    if (Math.abs(lbs - half) <= TYPED_LBS_TOLERANCE) return half;
+  }
+  return null;
+}
 
 /**
- * kg → lbs for display. A weight the user typed in lbs reads back as typed, to
- * the nearest 0.5 (12 stays 12, not 12.5). Anything else (a suggestion built
- * from a kg step, e.g. 135 lb + 2.5 kg = 140.51 lb) snaps to the nearest 2.5,
- * the smallest plate pair. Null, undefined and 0 all read as 0.
+ * kg → lbs for display. A weight the user entered in lbs reads back as
+ * entered, to the nearest 0.5 (12 stays 12, not 12.5). Anything else (an older
+ * suggestion stored in round kg) snaps to the nearest 2.5, the smallest plate
+ * pair. Null, undefined and 0 all read as 0.
  */
 export function kgToLbs(kg: number | null | undefined): number {
   if (!kg) return 0;
-  const lbs = kg * KG_TO_LBS;
-  const half = Math.round(lbs * 2) / 2;
-  if (Math.abs(kg - half / KG_TO_LBS) <= TYPED_LBS_TOLERANCE_KG) return half;
-  return Math.round(lbs / 2.5) * 2.5;
+  return enteredLbs(kg) ?? Math.round((kg * KG_TO_LBS) / 2.5) * 2.5;
 }
 
 /** lbs → kg, unrounded. */
