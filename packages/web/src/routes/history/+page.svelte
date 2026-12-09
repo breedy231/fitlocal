@@ -8,6 +8,7 @@
   import SourceBadge from '$lib/workout/SourceBadge.svelte';
   import type { WorkoutListItem, WorkoutDetail, CalendarReport } from 'fitlocal-shared';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
+  import { kgToLbs } from '$lib/workout/weight-units';
 
   // Workouts start as list items, optionally enriched with full detail after lazy fetch.
   type Workout = WorkoutListItem & Partial<Pick<WorkoutDetail, 'exercises'>>;
@@ -48,12 +49,6 @@
     errorMessage = msg;
     if (errorTimeout) clearTimeout(errorTimeout);
     errorTimeout = setTimeout(() => { errorMessage = ''; }, 3000);
-  }
-
-  const KG_TO_LBS = 2.20462;
-  function kgToLbs(kg: number | null): number {
-    if (!kg) return 0;
-    return Math.round((kg * KG_TO_LBS) / 2.5) * 2.5;
   }
 
   function isCardio(name: string): boolean {

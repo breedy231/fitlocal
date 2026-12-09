@@ -202,7 +202,7 @@
         value={kgToLbs(set.weightKg)}
         onchange={(e) => updateWeightLbs(set, e.currentTarget.value)}
         class="flex-1 min-w-0 h-11 px-0.5 text-center text-[15px] font-bold tabular-nums rounded-lg bg-neutral-800/50 text-white border-none outline-none"
-        step="2.5"
+        step="0.5"
         inputmode="decimal"
       />
       <button

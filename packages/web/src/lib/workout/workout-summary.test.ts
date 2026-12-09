@@ -101,6 +101,13 @@ describe('computeSummary', () => {
     expect(s.exercises[1]).toEqual({ name: 'Row', sets: 1, avgWeightLbs: 50, bestSetLbs: 50, bestReps: 5, isPR: false, avgRir: null });
   });
 
+  it('volume and best set use an off-grid typed weight as typed, not snapped to 2.5', () => {
+    // 10 × 12 lb is 120 lb of volume; snapped to 12.5 it read as 125.
+    const s = computeSummary([exercise(1, 'Lateral Raise', [set(1, { reps: 10, weightKg: lbsToKg(12) }), set(2, { reps: 10, weightKg: lbsToKg(8) })])], 0, 0);
+    expect(s.totalVolumeLbs).toBe(200);
+    expect(s.exercises[0]).toMatchObject({ bestSetLbs: 12, bestReps: 10, avgWeightLbs: 10 });
+  });
+
   it('cardio sets count as sets but add no volume: minutes are never multiplied by a weight', () => {
     const s = computeSummary([exercise(1, 'Treadmill', [set(1, { reps: 45, weightKg: null, distanceMeters: 4000 })])], 0, 0);
     expect(s).toMatchObject({ totalSets: 1, totalVolumeLbs: 0, prCount: 0 });

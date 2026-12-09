@@ -6,6 +6,7 @@
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
+  import { kgToLbs } from '$lib/workout/weight-units';
 
   interface SetData {
     id: number;
@@ -38,11 +39,6 @@
   }
 
   const KG_TO_LBS = 2.20462;
-
-  function kgToLbs(kg: number | null): number {
-    if (!kg) return 0;
-    return Math.round((kg * KG_TO_LBS) / 2.5) * 2.5;
-  }
 
   function lbsToKg(lbs: number): number {
     return lbs / KG_TO_LBS;
