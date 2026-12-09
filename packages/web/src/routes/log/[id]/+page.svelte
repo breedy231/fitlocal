@@ -139,14 +139,19 @@
     try {
       const fresh = await api<Workout>(`/workouts/${id}`);
       let unsynced: SetData[] = [];
-      if (fresh?.exercises && cached) {
-        const reapplied = reapplyLocalEdits(fresh, cached);
-        unsynced = reapplied.unsynced;
-        setSync.reset(reapplied.stillDirty);
+      if (fresh?.exercises) {
+        // Baselines come from the server copy, before unsynced local edits go back on top.
+        setSync.reset({});
+        setSync.track(fresh.exercises.flatMap((e) => e.sets));
+        if (cached) {
+          const reapplied = reapplyLocalEdits(fresh, cached);
+          unsynced = reapplied.unsynced;
+          setSync.reset(reapplied.stillDirty, setSync.base);
+        }
       }
       workout = fresh;
       if (workout?.exercises) {
-        writeCachedWorkout(id, workout, setSync.dirty);
+        writeCachedWorkout(id, workout, setSync.dirty, setSync.base);
         initWorkout(workout);
         // Re-send what the server never got (re-queued if still offline).
         for (const set of unsynced) saveSet(set).catch(() => {});
@@ -160,7 +165,9 @@
       // Try loading from cache if offline
       if (cached) {
         workout = cached.workout;
-        setSync.reset(cached.dirty);
+        setSync.reset(cached.dirty, { ...cached.base });
+        // A set with no unsynced edit still holds what the server had when it was cached.
+        setSync.track(workout.exercises.flatMap((e) => e.sets).filter((s) => !setSync.isDirty(s)));
         initWorkout(workout);
         resumeIfStarted(id, workout);
         showToast('Loaded from offline cache', 'info');
@@ -174,7 +181,7 @@
 
   // Persist workout state when app goes to background or is about to close
   function saveWorkoutState() {
-    if (workout) writeCachedWorkout($page.params.id!, workout, setSync.dirty);
+    if (workout) writeCachedWorkout($page.params.id!, workout, setSync.dirty, setSync.base);
   }
 
   onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded($page.params.id, workout?.date, api)));
@@ -271,6 +278,7 @@
       // Replace in local state
       const idx = workout.exercises.indexOf(ex);
       workout.exercises[idx] = newLocalExercise(newWe, newExerciseId, newExerciseName, ex.supersetGroup, alt.primaryMuscles, alt.restSeconds);
+      setSync.track(workout.exercises[idx].sets);
       workout.exercises = [...workout.exercises]; // trigger reactivity
       closeInlineSwap();
       showToast('Exercise swapped', 'info');
@@ -288,7 +296,9 @@
         method: 'POST',
         body: JSON.stringify(buildAddRequest(exerciseId, workout.exercises.length)),
       });
-      workout.exercises = [...workout.exercises, newLocalExercise(newWe, exerciseId, exerciseName, null, primaryMuscles, restSeconds)];
+      const added = newLocalExercise(newWe, exerciseId, exerciseName, null, primaryMuscles, restSeconds);
+      setSync.track(added.sets);
+      workout.exercises = [...workout.exercises, added];
       addingExercise = false;
       showToast(`Added ${exerciseName}`, 'info');
     } catch (e) {
@@ -321,6 +331,7 @@
     try {
       const newSet = await api<SetData>('/sets', { method: 'POST', body: JSON.stringify(buildAddSetRequest(exercise, isWarmup)) });
       newSet.completed = false;
+      setSync.track([newSet]);
       exercise.sets = insertSet(exercise.sets, newSet, isWarmup);
     } catch (e) {
       if (!(e instanceof OfflineError)) showToast('Failed to add set', 'error');

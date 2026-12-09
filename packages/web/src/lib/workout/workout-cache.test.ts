@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LogWorkout, SetData } from './log-types';
 import {
-  createSetSync, initWorkout, readCachedWorkout, reapplyLocalEdits, sameSetValues, setSaveBody, writeCachedWorkout,
+  createSetSync, initWorkout, readCachedWorkout, reapplyLocalEdits, sameSetValues, setSaveBody, setValues, writeCachedWorkout,
   type CachedWorkout,
 } from './workout-cache';
 
@@ -23,8 +23,8 @@ function memoryStorage() {
 describe('workout cache storage', () => {
   it('round-trips the workout and its dirty marks', () => {
     const store = memoryStorage();
-    writeCachedWorkout('7', workout([set(1)]), { 1: 123 }, store);
-    expect(readCachedWorkout('7', store)).toEqual({ v: 2, workout: workout([set(1)]), dirty: { 1: 123 } });
+    writeCachedWorkout('7', workout([set(1)]), { 1: 123 }, {}, store);
+    expect(readCachedWorkout('7', store)).toEqual({ v: 2, workout: workout([set(1)]), dirty: { 1: 123 }, base: {} });
     expect(readCachedWorkout('8', store)).toBeNull();
   });
 
@@ -44,8 +44,8 @@ describe('workout cache storage', () => {
 
   it('a full or unavailable storage never throws', () => {
     const full = { setItem: () => { throw new Error('QuotaExceededError'); } };
-    expect(() => writeCachedWorkout('7', workout([]), {}, full)).not.toThrow();
-    expect(() => writeCachedWorkout('7', workout([]), {}, undefined)).not.toThrow();
+    expect(() => writeCachedWorkout('7', workout([]), {}, {}, full)).not.toThrow();
+    expect(() => writeCachedWorkout('7', workout([]), {}, {}, undefined)).not.toThrow();
     expect(readCachedWorkout('7', undefined)).toBeNull();
   });
 });
@@ -208,5 +208,142 @@ describe('createSetSync', () => {
     sync.reset({ 1: 1, 2: 2 });
     sync.forget(1);
     expect(sync.dirty).toEqual({ 2: 2 });
+  });
+});
+
+// Review follow-up to the Watch cardio fix: a save used to send every field
+// of the set. If the Apple Watch had enriched a cardio set on the server after
+// this page loaded (reps = minutes, distance), ticking it or editing its
+// resistance sent the page's stale reps back and reset them.
+describe('per-field saves', () => {
+  function setup(reply: (path: string, body: Record<string, unknown>) => Promise<SetData | undefined> = async () => set(1)) {
+    const bodies: Record<string, unknown>[] = [];
+    const request = vi.fn(async (path: string, init: { method: string; body: string }) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      return reply(path, body);
+    });
+    const sync = createSetSync(request, () => {}, () => 1000);
+    return { sync, bodies };
+  }
+  // As loaded: planned 1 "minute", no distance. The Watch then writes 31 min / 4200 m on the server.
+  const cardio = () => set(1, { reps: 1, weightKg: null, distanceMeters: null });
+
+  it('ticking an untouched set sends only {completed}', async () => {
+    const { sync, bodies } = setup();
+    const s = cardio();
+    sync.track([s]);
+    s.completed = true;
+    sync.mark(s);
+    await sync.save(s);
+    expect(bodies).toEqual([{ completed: true }]);
+  });
+
+  it('editing resistance sends resistance only, never the stale reps or a null distance', async () => {
+    const { sync, bodies } = setup();
+    const s = cardio();
+    sync.track([s]);
+    s.resistance = 6;
+    sync.mark(s);
+    await sync.save(s);
+    expect(bodies).toEqual([{ resistance: 6 }]);
+  });
+
+  it('an explicit edit is still sent: changed reps and a cleared distance go through', async () => {
+    const { sync, bodies } = setup();
+    const s = set(1, { reps: 30, distanceMeters: 3000 });
+    sync.track([s]);
+    s.reps = 32;
+    s.distanceMeters = null;
+    s.completed = true;
+    sync.mark(s);
+    await sync.save(s);
+    expect(bodies).toEqual([{ reps: 32, distanceMeters: null, completed: true }]);
+  });
+
+  it('a confirmed save moves the baseline, so the next save sends only what changed since', async () => {
+    const { sync, bodies } = setup();
+    const s = set(1);
+    sync.track([s]);
+    s.reps = 6;
+    s.completed = true;
+    sync.mark(s);
+    await sync.save(s);
+    s.completed = false;
+    sync.mark(s);
+    await sync.save(s);
+    expect(bodies).toEqual([{ reps: 6, completed: true }, { completed: false }]);
+  });
+
+  it('a save queued offline does not move the baseline: the next save carries the earlier edit too', async () => {
+    const { sync, bodies } = setup(async () => undefined);
+    const s = set(1);
+    sync.track([s]);
+    s.reps = 6;
+    sync.mark(s);
+    await sync.save(s);
+    s.weightKg = 45;
+    sync.mark(s);
+    await sync.save(s);
+    expect(bodies).toEqual([{ reps: 6 }, { reps: 6, weightKg: 45 }]);
+  });
+
+  it('a save with nothing changed still says whether the set is completed', async () => {
+    const { sync, bodies } = setup();
+    const s = set(1, { completed: true });
+    sync.track([s]);
+    await sync.save(s);
+    expect(bodies).toEqual([{ completed: true }]);
+  });
+
+  it('a set with no known baseline falls back to the full body', async () => {
+    const { sync, bodies } = setup();
+    const s = set(1, { reps: 6 });
+    await sync.save(s);
+    expect(bodies).toEqual([setSaveBody(s)]);
+  });
+
+  it('track keeps an existing baseline and forget drops it', async () => {
+    const { sync, bodies } = setup();
+    const s = set(1);
+    sync.track([s]);
+    s.reps = 6;
+    sync.track([s]); // must not swallow the edit
+    await sync.save(s);
+    expect(bodies[0]).toEqual({ reps: 6 });
+    sync.forget(1);
+    expect(sync.base[1]).toBeUndefined();
+  });
+});
+
+describe('reapplyLocalEdits with a baseline', () => {
+  it('carries only the fields edited on this device; the rest come from the server', () => {
+    // Loaded as planned (1 min, no distance). The user set resistance offline.
+    // Meanwhile the Watch wrote 31 min / 4200 m on the server.
+    const base = setValues(set(1, { reps: 1, weightKg: null }));
+    const local = set(1, { reps: 1, weightKg: null, resistance: 6 });
+    const fresh = workout([set(1, { reps: 31, weightKg: null, distanceMeters: 4200, completed: true })]);
+    const cached: CachedWorkout = { v: 2, workout: workout([local]), dirty: { 1: 500 }, base: { 1: base } };
+    const { unsynced, stillDirty } = reapplyLocalEdits(fresh, cached);
+    expect(fresh.exercises[0].sets[0]).toMatchObject({ reps: 31, distanceMeters: 4200, resistance: 6, completed: true });
+    expect(unsynced.map((s) => s.id)).toEqual([1]);
+    expect(stillDirty).toEqual({ 1: 500 });
+  });
+
+  it('a dirty set whose edited fields the server already has is cleared', () => {
+    const base = setValues(set(1));
+    const cached: CachedWorkout = { v: 2, workout: workout([set(1, { reps: 6 })]), dirty: { 1: 500 }, base: { 1: base } };
+    const fresh = workout([set(1, { reps: 6, weightKg: 50 })]);
+    const { unsynced, stillDirty } = reapplyLocalEdits(fresh, cached);
+    expect(fresh.exercises[0].sets[0].weightKg).toBe(50);
+    expect(unsynced).toEqual([]);
+    expect(stillDirty).toEqual({});
+  });
+
+  it('the cache round-trips baselines for dirty sets only', () => {
+    const store = memoryStorage();
+    writeCachedWorkout('7', workout([set(1), set(2)]), { 1: 123 }, { 1: setValues(set(1)), 2: setValues(set(2)) }, store);
+    const cached = readCachedWorkout('7', store)!;
+    expect(cached.base).toEqual({ 1: setValues(set(1)) });
   });
 });
