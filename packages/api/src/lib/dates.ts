@@ -13,7 +13,13 @@ export function localDate(at: Date = new Date(), tz: string = USER_TZ): string {
 
 // Calendar-date arithmetic on "YYYY-MM-DD" strings. Anchored at noon UTC so it
 // never depends on the server's timezone or a DST shift.
+//
+// These helpers are fed dates read from the database and from query strings,
+// and not all of those are real days ("2025-01-32"). They never throw: addDays
+// and mondayOf hand such a value back unchanged (it then matches no real day),
+// and daysBetween returns NaN (every comparison with it is false).
 export function addDays(date: string, days: number): string {
+  if (!isCalendarDate(date)) return date;
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -21,12 +27,14 @@ export function addDays(date: string, days: number): string {
 
 // Monday (YYYY-MM-DD) of the Mon-Sun week that contains `date`.
 export function mondayOf(date: string): string {
+  if (!isCalendarDate(date)) return date;
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay(); // 0=Sun
   return addDays(date, -((dow + 6) % 7));
 }
 
 // Whole days from `from` to `to` (both YYYY-MM-DD).
 export function daysBetween(from: string, to: string): number {
+  if (!isCalendarDate(from) || !isCalendarDate(to)) return NaN;
   return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 }
 

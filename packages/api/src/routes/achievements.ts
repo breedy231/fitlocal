@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { localDate, addDays, mondayOf } from '../lib/dates.js';
+import { localDate, addDays, mondayOf, isCalendarDate } from '../lib/dates.js';
 
 interface AchievementDef {
   key: string;
@@ -34,7 +34,7 @@ function currentWeekStreak(today: string = localDate()): number {
   const weeks = new Set<string>();
   for (const row of dates) {
     const day = row.date.slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) weeks.add(mondayOf(day));
+    if (isCalendarDate(day)) weeks.add(mondayOf(day)); // skip rows whose date is not a real day
   }
 
   const thisWeek = mondayOf(today);
