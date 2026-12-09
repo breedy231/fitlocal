@@ -67,9 +67,11 @@ export function createKeyedTimers<K = number>(): { schedule: (key: K, fn: () => 
  * beforeunload for those). Re-firing just overwrites ended_at with the latest
  * leave time, which is the behavior we want. Failures are ignored.
  *
- * Only today's workout (device-local date) is stamped: looking at an old
- * /log/<id> and switching apps must not move that workout's end time to now.
- * The server applies the same rule (canExtendWindow in session-window.ts).
+ * Only a workout dated today or yesterday (device-local) is stamped: looking
+ * at an old /log/<id> and switching apps must not move that workout's end time
+ * to now. Yesterday is let through for a workout running past midnight; the
+ * server decides whether it is really still going (canMoveEnd in
+ * session-window.ts).
  */
 export function stampWorkoutEnded(
   id: string | undefined,
@@ -79,7 +81,8 @@ export function stampWorkoutEnded(
 ): void {
   if (!id || !workoutDate) return;
   const at = now();
-  if (workoutDate !== toLocalDateStr(at)) return;
+  const yesterday = new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1);
+  if (workoutDate !== toLocalDateStr(at) && workoutDate !== toLocalDateStr(yesterday)) return;
   request(`/workouts/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ endedAt: at.toISOString() }),

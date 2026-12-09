@@ -92,12 +92,24 @@ describe('stampWorkoutEnded', () => {
 
   // Backgrounding the app on an old /log/<id> used to stamp ended_at = now on
   // that workout, stretching its heart-rate window across days.
-  it('does not stamp a workout from another day, or one whose date is not loaded', () => {
+  it('does not stamp a workout from an earlier day, or one whose date is not loaded', () => {
     const request = vi.fn(async () => undefined);
-    stampWorkoutEnded('7', '2026-01-01', request, noon);
+    stampWorkoutEnded('7', '2025-12-31', request, noon);
     stampWorkoutEnded('7', '2025-12-25', request, noon);
+    stampWorkoutEnded('7', '2026-01-03', request, noon);
     stampWorkoutEnded('7', undefined, request, noon);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  // A workout that runs past midnight is dated yesterday; the server decides
+  // whether it is still going (canMoveEnd), so the stamp must still be sent.
+  it("stamps yesterday's workout so one running past midnight keeps its end time current", () => {
+    const request = vi.fn(async () => undefined);
+    stampWorkoutEnded('7', '2026-01-01', request, () => new Date(2026, 0, 2, 0, 20, 0));
+    expect(request).toHaveBeenCalledTimes(1);
+    // Across a month boundary too.
+    stampWorkoutEnded('7', '2025-12-31', request, () => new Date(2026, 0, 1, 0, 20, 0));
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('"today" is the device\'s local date, not the UTC date', () => {
