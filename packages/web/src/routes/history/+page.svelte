@@ -270,7 +270,7 @@
               </div>
               <div class="flex items-center gap-3 text-sm text-neutral-500">
                 <span>{workout.exerciseCount ?? workout.exercises?.length ?? 0} exercises</span>
-                <span>{workout.setCount ?? workout.exercises?.reduce((sum, e) => sum + (e.sets?.length ?? 0), 0) ?? 0} sets</span>
+                <span>{#if workout.completedSetCount != null && workout.setCount != null && workout.completedSetCount < workout.setCount}{workout.completedSetCount}/{/if}{workout.setCount ?? workout.exercises?.reduce((sum, e) => sum + (e.sets?.length ?? 0), 0) ?? 0} sets</span>
                 {#if !editMode}
                   <svg class="w-4 h-4 transition-transform {expandedId === workout.id ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -340,6 +340,9 @@
                               {/if}
                               {#if set.source === 'apple_health'}
                                 <span class="ml-1"><SourceBadge compact /></span>
+                              {/if}
+                              {#if !set.completed}
+                                <span class="ml-1 text-amber-500/80">not done</span>
                               {/if}
                             </div>
                             {#if set.splits && set.splits.length > 0}

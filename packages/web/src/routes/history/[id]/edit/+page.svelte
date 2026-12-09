@@ -16,6 +16,8 @@
     durationSeconds?: number | null;
     distanceMeters?: number | null;
     resistance?: number | null;
+    /** Ticked done. Only done sets count toward progression, PRs and reports. */
+    completed?: boolean | null;
     dirty?: boolean;
   }
 
@@ -74,6 +76,11 @@
     set.dirty = true;
   }
 
+  function toggleDone(set: SetData) {
+    set.completed = !set.completed;
+    set.dirty = true;
+  }
+
   function updateReps(set: SetData, repsStr: string) {
     set.reps = parseInt(repsStr) || 0;
     set.dirty = true;
@@ -87,6 +94,8 @@
         body: JSON.stringify({
           reps: lastSet?.reps ?? 10,
           weightKg: lastSet?.weightKg ?? 0,
+          // A set added to a workout that already happened was performed.
+          completed: true,
         }),
       });
       exercise.sets = [...exercise.sets, newSet];
@@ -157,6 +166,7 @@
                 durationSeconds: set.durationSeconds,
                 distanceMeters: set.distanceMeters,
                 resistance: set.resistance,
+                completed: !!set.completed,
               }),
             });
           }
@@ -275,6 +285,14 @@
                     </svg>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onclick={() => toggleDone(set)}
+                  aria-pressed={!!set.completed}
+                  class="min-h-[44px] w-full text-left text-[11px] px-1 {set.completed ? 'text-green-400' : 'text-amber-400'}"
+                >
+                  {set.completed ? '✓ done (tap to mark not done)' : 'not done (tap to mark done)'}
+                </button>
               {/each}
             {:else}
               <!-- Strength layout: Set#, Reps, Weight, RIR -->
@@ -288,7 +306,16 @@
 
               {#each we.sets as set, idx}
                 <div class="grid grid-cols-[1fr_60px_60px_56px_36px] gap-2 items-center">
-                  <span class="text-sm text-neutral-400 pl-1">{idx + 1}</span>
+                  <button
+                    type="button"
+                    onclick={() => toggleDone(set)}
+                    aria-pressed={!!set.completed}
+                    aria-label={set.completed ? `Set ${idx + 1} done. Tap to mark not done` : `Set ${idx + 1} not done. Tap to mark done`}
+                    class="min-h-[44px] flex items-center gap-1.5 pl-1 text-left text-sm {set.completed ? 'text-neutral-400' : 'text-amber-400'}"
+                  >
+                    <span>{idx + 1}</span>
+                    <span class="text-[11px] leading-tight {set.completed ? 'text-green-400' : ''}">{set.completed ? '✓ done' : 'not done'}</span>
+                  </button>
                   <input
                     type="number"
                     value={set.reps ?? 0}
