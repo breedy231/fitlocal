@@ -8,7 +8,7 @@ import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-
 import { CARDIO_PATTERN, MOBILITY_PATTERN } from 'fitlocal-shared';
 import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
 import { getTrainingMode } from '../lib/training-mode.js';
-import { localDate } from '../lib/session-window.js';
+import { localDate, addDays } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
@@ -52,6 +52,28 @@ function loadActiveProgramExercises(dayType: string): ProgramExerciseInput[] | n
   }));
 }
 
+const DEFICIT_WINDOW_DAYS = 7;
+const DEFICIT_MIN_DAYS = 3;
+
+// Average daily calorie deficit, as a fraction of maintenance, over the last
+// DEFICIT_WINDOW_DAYS complete local days. `today` (America/Chicago, from
+// localDate()) is never included: it is still being logged, so a morning
+// workout would read breakfast against a full day's maintenance. Only days
+// with a calorie value count; with fewer than DEFICIT_MIN_DAYS of them there
+// is not enough to call it a deficit and the result is null.
+function recentDeficitPct(today: string, maintenance: number): number | null {
+  const rows = db.all<{ date: string; calories: number }>(sql`
+    SELECT date, calories FROM health_snapshots
+    WHERE date >= ${addDays(today, -DEFICIT_WINDOW_DAYS)} AND date < ${today} AND calories > 0
+    ORDER BY date, id
+  `);
+  // The table has no unique index on date: a day's latest row wins.
+  const byDate = new Map(rows.map(r => [r.date, r.calories]));
+  if (byDate.size < DEFICIT_MIN_DAYS) return null;
+  const avgCalories = [...byDate.values()].reduce((a, b) => a + b, 0) / byDate.size;
+  return (maintenance - avgCalories) / maintenance;
+}
+
 function applyNutritionVolumeReduction(workout: ReturnType<typeof generateWorkout>, today: string): void {
   const goals = db.all<{ maintenance_calories: number | null }>(
     sql`SELECT maintenance_calories FROM user_goals LIMIT 1`
@@ -59,19 +81,14 @@ function applyNutritionVolumeReduction(workout: ReturnType<typeof generateWorkou
   const maintenance = goals.length > 0 && goals[0].maintenance_calories
     ? goals[0].maintenance_calories
     : (Number(process.env.MAINTENANCE_CALORIES) || 2200);
-  const snapshot = db.all<{ calories: number | null }>(
-    sql`SELECT calories FROM health_snapshots WHERE date = ${today} LIMIT 1`
-  );
-  if (snapshot.length > 0 && snapshot[0].calories && snapshot[0].calories > 0) {
-    const deficitPct = (maintenance - snapshot[0].calories) / maintenance;
-    // Graduated: no reduction below 10%, linear up to 20% reduction at 30%+ deficit
-    if (deficitPct > 0.10) {
-      const volumeMultiplier = 1.0 - Math.min((deficitPct - 0.10) / 0.20, 1.0) * 0.20;
-      for (const ex of workout.exercises) {
-        ex.suggestedSets = Math.max(2, Math.round(ex.suggestedSets * volumeMultiplier));
-      }
-      workout.volumeReductionPct = Math.round((1.0 - volumeMultiplier) * 100);
+  const deficitPct = recentDeficitPct(today, maintenance);
+  // Graduated: no reduction below 10%, linear up to 20% reduction at 30%+ deficit
+  if (deficitPct !== null && deficitPct > 0.10) {
+    const volumeMultiplier = 1.0 - Math.min((deficitPct - 0.10) / 0.20, 1.0) * 0.20;
+    for (const ex of workout.exercises) {
+      ex.suggestedSets = Math.max(2, Math.round(ex.suggestedSets * volumeMultiplier));
     }
+    workout.volumeReductionPct = Math.round((1.0 - volumeMultiplier) * 100);
   }
 }
 
@@ -100,7 +117,7 @@ export async function generateRoutes(app: FastifyInstance) {
         if (injury) workout.injuryLabel = injury.label;
 
         // Lean-out takes volume trims from recovery/deload signals only, not
-        // from one day's calorie deficit: the deficit is the plan (#132).
+        // from the recent calorie deficit: the deficit is the plan (#132).
         if (trainingMode !== 'leanout') applyNutritionVolumeReduction(workout, today);
 
         return workout;

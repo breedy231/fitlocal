@@ -893,7 +893,7 @@
     {/if}
     {#if workout.volumeReductionPct}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-amber-500/40" style="background-color: #78350f30;">
-        <span class="text-sm font-medium text-amber-400">Volume reduced {workout.volumeReductionPct}% — calorie deficit</span>
+        <span class="text-sm font-medium text-amber-400">Volume reduced {workout.volumeReductionPct}% — 7-day average calorie deficit</span>
       </div>
     {:else if workout.isInCut}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-amber-500/30" style="background-color: #78350f20;">
