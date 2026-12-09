@@ -16,11 +16,13 @@ describe('normalizeExName', () => {
     expect(normalizeExName('EZ Bar Curl')).toBe('curl');
   });
 
-  it('strips only one leading word (existing behavior)', () => {
-    // KNOWN QUIRK: pinned, not endorsed. The ideal result is "press"; if
-    // matching is ever improved, changing this assertion is deliberate.
-    // "flat" goes, then "dumbbell" is no longer preceded by whitespace.
-    expect(normalizeExName('Flat Dumbbell Press')).toBe('dumbbell press');
+  it('strips every leading prefix word, not just the first', () => {
+    expect(normalizeExName('Flat Dumbbell Press')).toBe('press');
+    expect(normalizeExName('Seated Cable Row')).toBe('row');
+    expect(normalizeExName('Cable Row')).toBe('row');
+    expect(normalizeExName('Smith Machine Seated Calf Raise')).toBe('calf raise');
+    expect(normalizeExName('  Seated Cable Row ')).toBe('row');
+    expect(normalizeExName('(Barbell) Seated Cable Row')).toBe('row');
   });
 
   it('strips equipment words after the first word', () => {
@@ -297,5 +299,40 @@ describe('matchForPdfImport', () => {
     const before = list.map((c) => c.id);
     matchForPdfImport('squat', list);
     expect(list.map((c) => c.id)).toEqual(before);
+  });
+});
+
+// Every "yes" row is a pair Brendan decided must link (spec 23). The Cable Row
+// rows and Barbell Curl / Seated Dumbbell Curl need the repeated strip; the
+// shoulder press, calf raise and rear delt rows already linked by word overlap.
+describe('normalizeExName links same lift across stacked prefixes (spec 23)', () => {
+  const cand = (id: number, name: string) => ({ id, name, workouts: 1 });
+  const links = (a: string, b: string) => fuzzyMatchExercise(a, [cand(1, b)]) !== null;
+
+  const yes: [string, string][] = [
+    ['Seated Cable Row', 'Cable Row'],
+    ['Cable Row', 'Seated Cable Row'],
+    ['Standing Cable Row', 'Cable Row'],
+    ['Barbell Curl', 'Seated Dumbbell Curl'],
+    ['Barbell Shoulder Press', 'Standing Dumbbell Shoulder Press'],
+    ['Dumbbell Shoulder Press', 'Standing Dumbbell Shoulder Press'],
+    ['Machine Shoulder Press', 'Standing Dumbbell Shoulder Press'],
+    ['Calf Raise', 'Seated Dumbbell Calf Raise'],
+    ['Seated Calf Raise Machine', 'Seated Dumbbell Calf Raise'],
+    ['Dumbbell Rear Delt Raise', 'Seated Dumbbell Rear Delt Raise'],
+  ];
+  const no: [string, string][] = [
+    ['Seated Cable Row', 'Upright Row'],
+    ['Dumbbell Curl', 'Hammer Curl'],
+    ['Upright Row', 'Seated Row'],
+    ['Romanian Deadlift', 'Deadlift'],
+    ['Overhead Press', 'Military Press'],
+  ];
+
+  it.each(yes)('%s links to %s', (a, b) => {
+    expect(links(a, b)).toBe(true);
+  });
+  it.each(no)('%s does not link to %s', (a, b) => {
+    expect(links(a, b)).toBe(false);
   });
 });
