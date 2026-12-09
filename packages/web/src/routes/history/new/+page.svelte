@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { api, OfflineError } from '$lib/api';
+  import { getApiBase, getAuthHeaders } from '$lib/api';
+  import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { goto } from '$app/navigation';
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
-  import { buildBacklogRequest, newBacklogKey } from '$lib/workout/backlog';
+  import { buildBacklogRequest, newBacklogKey, saveBacklog } from '$lib/workout/backlog';
 
   interface LocalSet {
     tempId: number;
@@ -50,8 +51,8 @@
     exercises = exercises.filter((_, i) => i !== exerciseIdx);
   }
 
-  // One key per form: if a save's response is lost and Save is tapped again,
-  // the server returns the workout the first attempt created (no duplicate).
+  // One key per form. If a save's reply is lost and Save is tapped again, the
+  // server recognises the key and returns the workout the first attempt stored.
   let clientKey = newBacklogKey();
 
   async function saveWorkout() {
@@ -60,24 +61,43 @@
       showToast('Add at least one exercise', 'info');
       return;
     }
+    if (exercises.some((ex) => ex.sets.length === 0)) {
+      showToast('Every exercise needs at least one set', 'info');
+      return;
+    }
     saving = true;
     try {
       // One request, one transaction on the server: the workout is saved whole
       // or not at all. Back-logged sets are stored as done, and the workout is
       // never "live" (no heart-rate window, no deploy hold), even dated today.
-      const saved = await api<{ id: number; duplicate?: boolean }>('/workouts/backlog', {
-        method: 'POST',
-        body: JSON.stringify(buildBacklogRequest(date, clientKey, exercises)),
+      const result = await saveBacklog(buildBacklogRequest(date, clientKey, exercises), {
+        fetch: (input, init) => fetch(input, init),
+        apiBase: getApiBase(),
+        headers: getAuthHeaders(),
       });
-      clientKey = newBacklogKey();
-      if (saved?.duplicate) showToast('Already saved', 'info');
-      goto('/history');
-    } catch (err) {
-      // The request may have reached the server even though no reply came back.
-      // Saving again is safe: the key makes the server return the same workout.
-      // (api() already shows its own toast when the device is offline.)
-      if (!(err instanceof OfflineError)) {
-        showToast('Could not confirm the save. Tap Save again. It will not make a duplicate.', 'error');
+      switch (result.kind) {
+        case 'saved':
+        case 'duplicate':
+          invalidateAfterMutation('/workouts/backlog');
+          clientKey = newBacklogKey();
+          if (result.kind === 'duplicate') showToast('Already saved', 'info');
+          goto('/history');
+          break;
+        case 'conflict':
+          // An earlier tap did save it; the form was changed afterwards. Do not
+          // drop the change silently: open the saved workout so it can be edited.
+          invalidateAfterMutation('/workouts/backlog');
+          clientKey = newBacklogKey();
+          showToast('This workout was already saved before your last changes. Make them here.', 'info');
+          goto(`/history/${result.id}/edit`);
+          break;
+        case 'rejected':
+          // Tapping Save again unchanged can never work: say what is wrong.
+          showToast(result.message, 'error');
+          break;
+        case 'unconfirmed':
+          showToast('Could not confirm the save. Tap Save again. It will not make a duplicate.', 'error');
+          break;
       }
     } finally {
       saving = false;

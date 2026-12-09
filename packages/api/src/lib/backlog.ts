@@ -1,12 +1,17 @@
+import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
+import { localDate } from './dates.js';
 
 // Back-logging: recording, after the fact, a workout that already happened.
 //
 // The whole workout is written in ONE transaction, so a dropped connection can
 // never leave half of it behind. The client sends a key it generated once for
 // the form (`clientKey`); a retry with the same key returns the workout the
-// first attempt created instead of making a second one.
+// first attempt created instead of making a second one. The key is stored with
+// a hash of the body: the same key with a DIFFERENT body is not a retry, it is
+// an edit made after a save that already landed. That is answered with a
+// conflict naming the saved workout, never by silently dropping the edit.
 //
 // A back-logged workout is never "live":
 //   - started_at / ended_at stay NULL even when it is dated today, so it opens
@@ -49,6 +54,7 @@ export const backlogWorkoutBody = {
           exerciseId: { type: 'integer' },
           sets: {
             type: 'array',
+            minItems: 1,
             maxItems: 50,
             items: {
               type: 'object',
@@ -68,17 +74,55 @@ export const backlogWorkoutBody = {
 
 export type BacklogResult =
   | { status: 'created' | 'duplicate'; workout: typeof schema.workouts.$inferSelect }
-  | { status: 'unknown_exercise'; exerciseId: number };
+  /** Same key, different body: the first save landed and the form was edited since. */
+  | { status: 'conflict'; workoutId: number }
+  | { status: 'invalid'; error: string };
+
+/** True for a YYYY-MM-DD that names a real calendar day (rejects 2026-13-45, 2025-02-29). */
+export function isRealDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const t = Date.parse(`${date}T12:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === date && date >= '1970-01-01';
+}
+
+/** Why this date cannot be back-logged, or null. "Today" is the user's day (America/Chicago), not the server's UTC day. */
+export function backlogDateError(date: string, now: Date = new Date()): string | null {
+  if (!isRealDate(date)) return `${date} is not a real date.`;
+  if (date > localDate(now)) return 'A workout cannot be logged for a date in the future.';
+  return null;
+}
+
+/** Stable fingerprint of everything the client chose, so a retry can be told from an edit. */
+export function backlogBodyHash(body: BacklogBody): string {
+  const canonical = {
+    date: body.date,
+    notes: body.notes ?? null,
+    locationProfile: body.locationProfile ?? null,
+    exercises: body.exercises.map((ex) => ({
+      exerciseId: ex.exerciseId,
+      sets: ex.sets.map((s) => ({ reps: s.reps ?? null, weightKg: s.weightKg ?? null, isWarmup: s.isWarmup ?? false })),
+    })),
+  };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 /** Create the back-logged workout, or return the one an earlier attempt with the same key created. */
-export function saveBacklogWorkout(body: BacklogBody): BacklogResult {
+export function saveBacklogWorkout(body: BacklogBody, now: Date = new Date()): BacklogResult {
+  const dateError = backlogDateError(body.date, now);
+  if (dateError) return { status: 'invalid', error: dateError };
+  const bodyHash = backlogBodyHash(body);
+
   return db.transaction((tx): BacklogResult => {
-    const prior = tx.get<{ workout_id: number }>(
-      sql`SELECT workout_id FROM backlog_keys WHERE client_key = ${body.clientKey}`,
+    const prior = tx.get<{ workout_id: number; body_hash: string }>(
+      sql`SELECT workout_id, body_hash FROM backlog_keys WHERE client_key = ${body.clientKey}`,
     );
     if (prior) {
       const existing = tx.select().from(schema.workouts).where(eq(schema.workouts.id, prior.workout_id)).get();
-      if (existing) return { status: 'duplicate', workout: existing };
+      if (existing) {
+        return prior.body_hash === bodyHash
+          ? { status: 'duplicate', workout: existing }
+          : { status: 'conflict', workoutId: existing.id };
+      }
     }
 
     for (const ex of body.exercises) {
@@ -87,7 +131,7 @@ export function saveBacklogWorkout(body: BacklogBody): BacklogResult {
         .from(schema.exercises)
         .where(eq(schema.exercises.id, ex.exerciseId))
         .get();
-      if (!found) return { status: 'unknown_exercise', exerciseId: ex.exerciseId };
+      if (!found) return { status: 'invalid', error: `Unknown exerciseId ${ex.exerciseId}` };
     }
 
     const workout = tx
@@ -121,7 +165,7 @@ export function saveBacklogWorkout(body: BacklogBody): BacklogResult {
       }
     });
 
-    tx.run(sql`INSERT INTO backlog_keys (client_key, workout_id) VALUES (${body.clientKey}, ${workout.id})`);
+    tx.run(sql`INSERT INTO backlog_keys (client_key, workout_id, body_hash) VALUES (${body.clientKey}, ${workout.id}, ${bodyHash})`);
     return { status: 'created', workout };
   });
 }

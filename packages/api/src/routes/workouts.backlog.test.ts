@@ -83,10 +83,26 @@ describe('POST /workouts/backlog', () => {
     const again = await post(body('key-retry-0001'));
     expect(again.statusCode).toBe(200);
     expect(again.json()).toMatchObject({ id: first.id, duplicate: true });
-    // A third attempt whose form was edited in between still must not duplicate.
-    const edited = body('key-retry-0001');
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('same key with an EDITED body is a conflict: nothing is written and the edit is not silently dropped', async () => {
+    const first = (await post(body('key-edit-00001'))).json();
+    const before = snapshot();
+    const edited = body('key-edit-00001');
     edited.exercises[0].sets.push({ reps: 3, weightKg: 70 });
-    expect((await post(edited)).json()).toMatchObject({ id: first.id, duplicate: true });
+    const res = await post(edited);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ workoutId: first.id });
+    expect(res.json().error).toMatch(/already saved/i);
+    expect(snapshot()).toEqual(before);
+    // A changed date or a reordered exercise list is an edit too.
+    expect((await post(body('key-edit-00001', '2026-01-11'))).statusCode).toBe(409);
+    const reordered = body('key-edit-00001');
+    reordered.exercises.reverse();
+    expect((await post(reordered)).statusCode).toBe(409);
+    // The untouched body is still a plain retry.
+    expect((await post(body('key-edit-00001'))).statusCode).toBe(200);
     expect(snapshot()).toEqual(before);
   });
 
@@ -139,6 +155,36 @@ describe('POST /workouts/backlog', () => {
     negative.exercises[0].sets[0].reps = -1;
     expect((await post(negative)).statusCode).toBe(400);
     expect(snapshot()).toEqual(before);
+  });
+
+  it('rejects an exercise with no sets', async () => {
+    const before = snapshot();
+    const empty = body('key-nosets-001');
+    empty.exercises[1].sets = [];
+    const res = await post(empty);
+    expect(res.statusCode).toBe(400);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('rejects dates that do not exist, with a message a person can read', async () => {
+    const before = snapshot();
+    for (const date of ['2026-13-45', '2026-02-30', '2025-02-29', '0000-00-00']) {
+      const res = await post(body('key-baddate-01', date));
+      expect(res.statusCode, date).toBe(400);
+      expect(res.json().error, date).toMatch(/not a real date/i);
+    }
+    expect((await post(body('key-leapday-01', '2024-02-29'))).statusCode).toBe(201);
+    expect(snapshot().workouts).toBe(before.workouts + 1);
+  });
+
+  it('rejects a date in the future (after today in America/Chicago); today is fine', async () => {
+    const before = snapshot();
+    const { addDays } = await import('../lib/dates.js');
+    const res = await post(body('key-future-001', addDays(today, 1)));
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatch(/future/i);
+    expect(snapshot()).toEqual(before);
+    expect((await post(body('key-future-001', today))).statusCode).toBe(201);
   });
 });
 

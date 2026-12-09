@@ -497,11 +497,14 @@ sqlite.exec(`
 
 // Idempotency keys for back-logged workouts (POST /workouts/backlog). The client
 // generates one key per form; a retry with the same key returns the workout the
-// first attempt created. Deleting the workout frees its key (ON DELETE CASCADE).
+// first attempt created. body_hash tells a retry (same body) from an edit made
+// after the save landed (different body: 409). Deleting the workout frees its
+// key (ON DELETE CASCADE).
 sqlite.exec(`
   CREATE TABLE IF NOT EXISTS backlog_keys (
     client_key TEXT PRIMARY KEY,
     workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    body_hash TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);

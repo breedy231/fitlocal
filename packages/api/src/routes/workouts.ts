@@ -471,8 +471,13 @@ export async function workoutRoutes(app: FastifyInstance) {
   // (clientKey), never live, sets saved as completed. See lib/backlog.ts.
   app.post<{ Body: BacklogBody }>('/workouts/backlog', { schema: { body: backlogWorkoutBody } }, async (req, reply) => {
     const result = saveBacklogWorkout(req.body);
-    if (result.status === 'unknown_exercise') {
-      return reply.status(400).send({ error: `Unknown exerciseId ${result.exerciseId}` });
+    if (result.status === 'invalid') return reply.status(400).send({ error: result.error });
+    if (result.status === 'conflict') {
+      // The first save landed and the form was edited since. Say where it is.
+      return reply.status(409).send({
+        error: 'This workout was already saved. Open it to make changes.',
+        workoutId: result.workoutId,
+      });
     }
     return reply.status(result.status === 'created' ? 201 : 200).send({ ...result.workout, duplicate: result.status === 'duplicate' });
   });
