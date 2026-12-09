@@ -2,7 +2,8 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { classifyEquipment } from './lib/equipment-classifier.js';
-import { CARDIO_PATTERN } from 'fitlocal-shared';
+import { CARDIO_PATTERN, kgToLbs } from 'fitlocal-shared';
+import { localDate } from './lib/dates.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Honor DATABASE_PATH so scratch mode (npm run dev:api:scratch) and prod both
@@ -494,6 +495,93 @@ sqlite.exec(`
     cleared_at TEXT
   );
 `);
+
+// ===========================================================================
+// Dec 2026 data migrations (one-shot, keyed). Kept together in this block.
+// ===========================================================================
+
+// One health row per day. POST /health-snapshots used to INSERT every time and
+// nothing enforced one row per date. Merge any duplicate days first (so the
+// index can always be built and a duplicate can never stop the server booting),
+// then add the unique index. The oldest row of a day is kept; each column takes
+// its newest non-null value, which is what a later sync would have written.
+const healthUniqueApplied = sqlite
+  .prepare("SELECT 1 FROM migrations WHERE key = 'health_snapshots_unique_date_v1'")
+  .get();
+if (!healthUniqueApplied) {
+  const txn = sqlite.transaction(() => {
+    const columns = (sqlite.prepare('PRAGMA table_info(health_snapshots)').all() as { name: string }[])
+      .map((c) => c.name)
+      .filter((name) => name !== 'id' && name !== 'date');
+    const duplicateDates = sqlite
+      .prepare('SELECT date FROM health_snapshots GROUP BY date HAVING COUNT(*) > 1')
+      .all() as { date: string }[];
+    let removed = 0;
+    for (const { date } of duplicateDates) {
+      const rows = sqlite
+        .prepare('SELECT * FROM health_snapshots WHERE date = ? ORDER BY id DESC')
+        .all(date) as Record<string, unknown>[]; // newest first
+      const keepId = rows[rows.length - 1].id;
+      const merged = columns.map((col) => rows.find((r) => r[col] != null)?.[col] ?? null);
+      sqlite
+        .prepare(`UPDATE health_snapshots SET ${columns.map((c) => `"${c}" = ?`).join(', ')} WHERE id = ?`)
+        .run(...merged, keepId);
+      removed += sqlite.prepare('DELETE FROM health_snapshots WHERE date = ? AND id != ?').run(date, keepId).changes;
+    }
+    sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_health_snapshots_date ON health_snapshots(date)');
+    sqlite.prepare("INSERT INTO migrations (key) VALUES ('health_snapshots_unique_date_v1')").run();
+    console.log(`Health snapshots: merged ${duplicateDates.length} duplicate day(s), removed ${removed} row(s), unique index on date added`);
+  });
+  txn();
+}
+
+// Past volume challenges. Their target is in lbs but progress was compared in
+// kg, so a month only completed at 2.2x its target, and the route completes
+// only the current month. Recompute each unfinished past volume month in lbs
+// (same sum and rounding as routes/challenges.ts) and complete the ones that
+// met the target. completed_at is noon UTC on the workout day the running
+// total passed the target, which is that same calendar day in Chicago.
+const volumeChallengeApplied = sqlite
+  .prepare("SELECT 1 FROM migrations WHERE key = 'volume_challenge_recompute_v1'")
+  .get();
+if (!volumeChallengeApplied) {
+  const txn = sqlite.transaction(() => {
+    const currentMonth = localDate().slice(0, 7);
+    const open = sqlite
+      .prepare("SELECT id, month, target_value FROM challenges WHERE type = 'volume' AND COALESCE(completed, 0) = 0 AND month < ?")
+      .all(currentMonth) as { id: number; month: string; target_value: number }[];
+    const dailyVolume = sqlite.prepare(`
+      SELECT w.date AS date, COALESCE(SUM(s.reps * s.weight_kg * s.multiplier), 0) AS kg
+      FROM sets s
+      JOIN workout_exercises we ON we.id = s.workout_exercise_id
+      JOIN workouts w ON w.id = we.workout_id
+      WHERE s.is_warmup = 0 AND w.date >= ? AND w.date <= ?
+      GROUP BY w.date
+      ORDER BY w.date
+    `);
+    const complete = sqlite.prepare('UPDATE challenges SET completed = 1, completed_at = ? WHERE id = ?');
+    let completed = 0;
+    for (const challenge of open) {
+      const days = dailyVolume.all(`${challenge.month}-01`, `${challenge.month}-31`) as { date: string; kg: number }[];
+      let totalKg = 0;
+      for (const day of days) {
+        totalKg += day.kg;
+        if (Math.round(kgToLbs(totalKg)) >= challenge.target_value) {
+          complete.run(`${day.date.slice(0, 10)}T12:00:00.000Z`, challenge.id);
+          completed++;
+          break;
+        }
+      }
+    }
+    sqlite.prepare("INSERT INTO migrations (key) VALUES ('volume_challenge_recompute_v1')").run();
+    console.log(`Volume challenges: completed ${completed} of ${open.length} unfinished past month(s)`);
+  });
+  txn();
+}
+
+// ===========================================================================
+// End of Dec 2026 data migrations.
+// ===========================================================================
 
 console.log('Database migrated successfully');
 sqlite.close();
