@@ -36,3 +36,11 @@ export function isCalendarDate(date: unknown): date is string {
   const ms = Date.parse(`${date}T12:00:00Z`);
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
 }
+
+// SQLite expression for the Monday (YYYY-MM-DD) of the Mon-Sun week that holds
+// the date in `column`; the SQL twin of mondayOf(). Group weeks by this, never
+// by strftime('%Y-W%W'): %W restarts at 00 on Jan 1, which splits the week that
+// contains New Year into two buckets. `column` is trusted SQL, not user input.
+export function mondayOfSql(column: string): string {
+  return `CASE WHEN strftime('%w', ${column}) = '1' THEN ${column} ELSE date(${column}, 'weekday 1', '-7 days') END`;
+}

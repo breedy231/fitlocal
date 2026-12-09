@@ -3,7 +3,10 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { computeAllMuscleRecoveries } from '../lib/recovery.js';
 import { getTrainingMode } from '../lib/training-mode.js';
-import { localDate, addDays, mondayOf } from '../lib/session-window.js';
+import { localDate, addDays, mondayOf, mondayOfSql } from '../lib/session-window.js';
+
+// Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
+const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
 
 const MUSCLE_GROUPS = [
   'chest', 'shoulders', 'triceps', 'back', 'biceps',
@@ -144,13 +147,13 @@ export async function recoveryRoutes(app: FastifyInstance) {
   app.get('/deload-check', async () => {
     const rows = db.all(sql`
       SELECT
-        strftime('%Y-W%W', w.date) as week,
+        ${WEEK_START_SQL} as week,
         SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as weeklyVolume
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id
       WHERE w.date >= date(${localDate()}, '-56 days')
-      GROUP BY strftime('%Y-W%W', w.date)
+      GROUP BY ${WEEK_START_SQL}
       ORDER BY week ASC
     `) as { week: string; weeklyVolume: number }[];
 

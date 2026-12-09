@@ -31,12 +31,14 @@ beforeAll(async () => {
   const { challengeRoutes } = await import('./challenges.js');
   const { achievementRoutes } = await import('./achievements.js');
   const { programRoutes } = await import('./programs.js');
+  const { reportRoutes } = await import('./reports.js');
   app = Fastify();
   applyErrorHandler(app);
   await app.register(recoveryRoutes);
   await app.register(challengeRoutes);
   await app.register(achievementRoutes);
   await app.register(programRoutes);
+  await app.register(reportRoutes);
   await app.ready();
 });
 
@@ -229,13 +231,8 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1500, 2000, 3000]);
   });
 
-  // BUG (routes/recovery.ts, /deload-check): weeks are grouped with
-  // strftime('%Y-W%W', date). %W restarts at 00 on Jan 1, so the Mon-Sun week
-  // that contains New Year (here Dec 28, 2099 - Jan 3, 2100) is split into
-  // "2099-W52" and "2100-W00". Each half holds part of the week's volume, which
-  // reads as a drop and breaks the rising-weeks count. Trigger: train on both
-  // sides of Jan 1 in that week, then open the home page in early January.
-  it.fails('BUG: the week that contains New Year is one week, not two half weeks', async () => {
+  // %W week numbers restart on Jan 1 and used to split this week in two.
+  it('the week that contains New Year is one week, not two half weeks', async () => {
     seedWeeks([['2099-12-14', 10], ['2099-12-21', 20]]);
     logWorkout('2099-12-30', 15); // Wednesday
     logWorkout('2100-01-02', 15); // Saturday, same Mon-Sun week: 3000 kg in total
@@ -245,6 +242,39 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
     expect(res.consecutiveWeeks).toBe(4);
     expect(res.suggest).toBe(true);
+    // Each week is labelled by its Monday.
+    expect(res.weeklyVolumes.map((w: { week: string }) => w.week)).toEqual([
+      '2099-12-14', '2099-12-21', '2099-12-28', '2100-01-04', '2100-01-11',
+    ]);
+  });
+});
+
+describe('weekly buckets in reports', () => {
+  it('GET /reports/frequency counts the New Year week once, Monday to Sunday', async () => {
+    logWorkout('2099-12-21');
+    logWorkout('2099-12-27'); // Sunday: same week as Dec 21
+    logWorkout('2099-12-30');
+    logWorkout('2100-01-02'); // Saturday: same Mon-Sun week as Dec 30
+    logWorkout('2100-01-04'); // Monday: a new week
+    freeze('2100-01-06T18:00:00Z');
+    const { weeks } = await get('/reports/frequency');
+    expect(weeks.map((w: { week: string; weekStart: string; count: number }) => [w.week, w.weekStart, w.count])).toEqual([
+      ['2099-12-21', '2099-12-21', 2],
+      ['2099-12-28', '2099-12-30', 2],
+      ['2100-01-04', '2100-01-04', 1],
+    ]);
+  });
+
+  it('GET /reports/summary: "this week" starts on Monday, also on a Sunday evening', async () => {
+    logWorkout('2099-12-06'); // Sunday of the week before
+    logWorkout('2099-12-07'); // Monday
+    freeze('2099-12-09T18:00:00Z'); // Wednesday noon: last Sunday is not this week
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(1);
+    logWorkout('2099-12-13'); // Sunday
+    freeze('2099-12-14T03:00:00Z'); // 9 pm CST on Sunday Dec 13
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(2);
+    freeze('2099-12-14T14:00:00Z'); // Monday morning
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(0);
   });
 });
 

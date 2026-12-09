@@ -4,8 +4,11 @@ import { CARDIO_PATTERN, MOBILITY_PATTERN, type ExerciseDataPoint } from 'fitloc
 import { db, schema } from '../db.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { epley1RMSql } from '../lib/strength.js';
-import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
+import { localDate, addDays, mondayOf, mondayOfSql, daysBetween } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
+
+// Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
+const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
 
 // Single source for the SQL e1RM expression (same rules as epley1RM()).
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
@@ -270,7 +273,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const excludeIds = parseExcludeIds(req.query.excludeExerciseIds);
     const rows = db.all(sql`
       SELECT
-        strftime('%Y-W%W', w.date) as week,
+        ${WEEK_START_SQL} as week,
         MIN(w.date) as weekStart,
         COUNT(DISTINCT w.id) as count
       FROM workouts w
@@ -279,7 +282,7 @@ export async function reportRoutes(app: FastifyInstance) {
       WHERE w.date >= date(${localDate()}, '-84 days')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
-      GROUP BY strftime('%Y-W%W', w.date)
+      GROUP BY ${WEEK_START_SQL}
       ORDER BY week ASC
     `) as { week: string; weekStart: string; count: number }[];
 
@@ -797,7 +800,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE w.date >= date(${localDate()}, 'weekday 0', '-7 days')
+      WHERE w.date >= ${mondayOf(localDate())}
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
