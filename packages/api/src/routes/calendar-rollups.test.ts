@@ -325,6 +325,19 @@ describe('GET /challenges/current', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM challenges').get()).toEqual({ n: 1 });
   });
 
+  it('volume progress is a whole number of lbs, and completes when that number reaches the target', async () => {
+    // 1000 kg is 2,204.6 lbs. The card rounds, so it would read "2205 / 2205"
+    // while still incomplete if the comparison used the unrounded value.
+    sqlite
+      .prepare("INSERT INTO challenges (month, type, description, target_value, unit) VALUES ('2100-02', 'volume', 'made up', 2205, 'lbs')")
+      .run();
+    logWorkout('2100-02-02', 10); // 10 x (10 reps x 10 kg)
+    freeze('2100-02-24T18:00:00Z');
+    const { challenge } = await get('/challenges/current');
+    expect(challenge.currentValue).toBe(2205);
+    expect(challenge.completed).toBe(true);
+  });
+
   it('GET /challenges/history lists past challenges, oldest month first', async () => {
     expect((await get('/challenges/history')).challenges).toEqual([]);
     const insert = sqlite.prepare('INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES (?, ?, ?, ?, ?, ?)');

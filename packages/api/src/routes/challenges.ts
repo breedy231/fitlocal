@@ -95,7 +95,9 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
     `) as { total: number }[];
     // The DB holds kg; a volume challenge's target and unit are lbs, so the
     // progress is converted here to be compared and shown in the same unit.
-    return kgToLbs(rows[0]?.total || 0);
+    // Whole lbs, as the card shows them: the completion check must use the
+    // same number, or the card can read "9877 / 9877" while incomplete.
+    return Math.round(kgToLbs(rows[0]?.total || 0));
   }
 
   return 0;
