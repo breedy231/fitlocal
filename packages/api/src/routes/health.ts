@@ -3,16 +3,23 @@ import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } from '../lib/health-xml-parser.js';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
-import { localDate, addDays } from '../lib/dates.js';
+import { localDate, addDays, isCalendarDate } from '../lib/dates.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // steps is number (not integer): HealthKit sends float aggregates.
+
+// A day is YYYY-MM-DD; every reader compares it as text. The pattern also
+// rejects null (AJV would coerce it to ""). Handlers add isCalendarDate() to
+// refuse days that do not exist, such as 2026-02-31.
+const dayString = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
+const BAD_DATE = { error: 'Validation failed', details: ['date must be a real calendar date (YYYY-MM-DD)'] };
+
 const healthSnapshotBody = {
   type: 'object',
   additionalProperties: false,
   required: ['date'],
   properties: {
-    date: { type: 'string' },
+    date: dayString,
     restingHr: { type: ['number', 'null'] },
     hrv: { type: ['number', 'null'] },
     sleepHours: { type: ['number', 'null'] },
@@ -34,7 +41,7 @@ const healthSyncBody = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    date: dayString,
     dayOffset: { type: 'integer', minimum: -SYNC_MAX_DAYS_BACK, maximum: 0 },
     hrv: { type: ['number', 'null'] },
     restingHr: { type: ['number', 'null'] },
@@ -65,7 +72,7 @@ const syncBatchBody = {
         additionalProperties: false,
         required: ['date'],
         properties: {
-          date: { type: 'string' },
+          date: dayString,
           hrv: { type: ['number', 'null'] },
           restingHr: { type: ['number', 'null'] },
           sleepHours: { type: ['number', 'null'] },
@@ -107,12 +114,6 @@ const importSamplesBody = {
   },
 } as const;
 
-// True for a real calendar day ("2026-02-31" is not).
-function isRealDate(date: string): boolean {
-  const ms = Date.parse(`${date}T12:00:00Z`);
-  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
-}
-
 // Unknown body keys seen on a /health/sync request, before validation removes them.
 const ignoredByRequest = new WeakMap<object, string[]>();
 
@@ -136,30 +137,33 @@ export async function healthRoutes(app: FastifyInstance) {
       waistCm?: number;
     };
   }>('/health-snapshots', { schema: { body: healthSnapshotBody } }, async (req, reply) => {
-    const values = { ...req.body, bodyFatPct: normalizeBodyFatPct(req.body.bodyFatPct) ?? undefined };
-    // One row per day: when the day already has a row (from a Health sync, say),
-    // merge the fields sent into it instead of inserting a second row. Like
-    // /health/sync, a null or missing field leaves the stored value alone.
-    const { date, ...fields } = values;
+    const { date, bodyFatPct, ...numbers } = req.body;
+    if (!isCalendarDate(date)) return reply.status(400).send(BAD_DATE);
+    // Same rule as /health/sync: a null, missing or zero value means "not
+    // sent" (zero is never a real reading for these metrics), and body fat
+    // goes through normalizeBodyFatPct. Only what is left is written.
+    const fields: Record<string, number> = {};
+    for (const [key, value] of Object.entries(numbers)) {
+      if (value) fields[key] = value;
+    }
+    const fat = normalizeBodyFatPct(bodyFatPct);
+    if (fat != null) fields.bodyFatPct = fat;
+
+    // One row per day (unique index on date): when the day already has a row,
+    // from a Health sync say, merge into it and leave every other column alone.
     const existing = db
       .select({ id: schema.healthSnapshots.id })
       .from(schema.healthSnapshots)
       .where(eq(schema.healthSnapshots.date, date))
       .get();
     if (existing) {
-      const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v != null));
-      if (Object.keys(patch).length > 0) {
-        db.update(schema.healthSnapshots).set(patch).where(eq(schema.healthSnapshots.date, date)).run();
+      if (Object.keys(fields).length > 0) {
+        db.update(schema.healthSnapshots).set(fields).where(eq(schema.healthSnapshots.id, existing.id)).run();
       }
-      const merged = db
-        .select()
-        .from(schema.healthSnapshots)
-        .where(eq(schema.healthSnapshots.date, date))
-        .orderBy(schema.healthSnapshots.id)
-        .get();
+      const merged = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.id, existing.id)).get();
       return reply.status(200).send(merged);
     }
-    const result = db.insert(schema.healthSnapshots).values(values).returning().get();
+    const result = db.insert(schema.healthSnapshots).values({ date, ...fields }).returning().get();
     return reply.status(201).send(result);
   });
 
@@ -206,7 +210,7 @@ export async function healthRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'Send date or dayOffset, not both' });
     }
     const date = raw.date ?? addDays(today, raw.dayOffset ?? 0);
-    if (raw.date != null && (!isRealDate(date) || date > today || date < addDays(today, -SYNC_MAX_DAYS_BACK))) {
+    if (raw.date != null && (!isCalendarDate(date) || date > today || date < addDays(today, -SYNC_MAX_DAYS_BACK))) {
       return reply.status(400).send({ error: `date must be a real day from ${addDays(today, -SYNC_MAX_DAYS_BACK)} to ${today}` });
     }
     // Treat 0 as null for metrics where zero is meaningless
@@ -286,6 +290,8 @@ export async function healthRoutes(app: FastifyInstance) {
     };
   }>('/health/sync-batch', { schema: { body: syncBatchBody } }, async (req, reply) => {
     const { snapshots } = req.body;
+    // All or nothing: one day that does not exist refuses the batch.
+    if (!snapshots.every(s => isCalendarDate(s.date))) return reply.status(400).send(BAD_DATE);
 
     const dates = snapshots.map(s => s.date).sort();
     req.log.info({ count: snapshots.length, dateRange: `${dates[0]} → ${dates[dates.length - 1]}`, dates }, `health/sync-batch: ${snapshots.length} snapshots`);
@@ -354,10 +360,17 @@ export async function healthRoutes(app: FastifyInstance) {
     }
 
     // Aggregate by date: avg for hrv/restingHr, sum for steps/sleep/calories, latest for bodyWeight
+    // A sample is filed under the day written at the start of its date (a
+    // timestamp keeps its own calendar day). One whose day is not a real date
+    // is skipped and counted, not stored under a junk key.
     const byDate = new Map<string, number[]>();
+    let samplesSkipped = 0;
     for (const s of samples) {
-      if (!s.date || s.value == null || isNaN(s.value)) continue;
-      const dateKey = s.date.slice(0, 10); // normalize to YYYY-MM-DD
+      const dateKey = (s.date ?? '').slice(0, 10); // normalize to YYYY-MM-DD
+      if (!isCalendarDate(dateKey) || s.value == null || isNaN(s.value)) {
+        samplesSkipped++;
+        continue;
+      }
       if (!byDate.has(dateKey)) byDate.set(dateKey, []);
       byDate.get(dateKey)!.push(s.value);
     }
@@ -412,6 +425,7 @@ export async function healthRoutes(app: FastifyInstance) {
     return reply.status(200).send({
       type,
       samplesReceived: samples.length,
+      samplesSkipped,
       daysAggregated: aggregated.size,
       ...results,
     });
