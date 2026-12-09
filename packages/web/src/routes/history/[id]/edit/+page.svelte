@@ -18,6 +18,8 @@
     resistance?: number | null;
     /** Ticked done. Only done sets count toward progression, PRs and reports. */
     completed?: boolean | null;
+    /** The done / not done toggle changed; saved by its own request (saveDoneFlags). */
+    doneDirty?: boolean;
     dirty?: boolean;
   }
 
@@ -78,7 +80,23 @@
 
   function toggleDone(set: SetData) {
     set.completed = !set.completed;
-    set.dirty = true;
+    set.doneDirty = !set.doneDirty;
+  }
+
+  // The done flag is saved on its own, apart from the reps/weight PATCH.
+  // heartbeat=0: correcting an old workout must not count as live activity and
+  // move that workout's end time (servers that predate the parameter ignore it).
+  async function saveDoneFlags(w: Workout) {
+    for (const ex of w.exercises) {
+      for (const set of ex.sets) {
+        if (!set.doneDirty) continue;
+        await api(`/sets/${set.id}?heartbeat=0`, {
+          method: 'PATCH',
+          body: JSON.stringify({ completed: !!set.completed }),
+        });
+        set.doneDirty = false;
+      }
+    }
   }
 
   function updateReps(set: SetData, repsStr: string) {
@@ -153,6 +171,7 @@
           body: JSON.stringify({ date: workout.date }),
         });
       }
+      await saveDoneFlags(workout);
       // Update dirty sets
       for (const ex of workout.exercises) {
         for (const set of ex.sets) {
@@ -166,7 +185,6 @@
                 durationSeconds: set.durationSeconds,
                 distanceMeters: set.distanceMeters,
                 resistance: set.resistance,
-                completed: !!set.completed,
               }),
             });
           }
