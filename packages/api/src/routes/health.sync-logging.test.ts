@@ -1,8 +1,9 @@
 // POST /health/sync must not write health values to the log: Fly keeps and
 // ships the log stream. Field names, dates and counts are fine; numbers are not.
 // The logger is captured through a stream. Schema comes from migrate.ts on a
-// temp DB. Values are made up, and chosen so they can't match a timestamp,
-// pid, port or row id by accident.
+// temp DB. Values are made up. Each log line is parsed and the fields pino and
+// Fastify add on their own (time, pid, response time and so on) are dropped
+// before searching, so a value can't match one of those by chance.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -37,6 +38,18 @@ beforeEach(() => {
   logged = '';
 });
 
+// Fields that are never request data and whose digits change run to run.
+const NOISE = new Set(['time', 'pid', 'hostname', 'responseTime', 'reqId', 'remotePort']);
+
+/** The captured log as text, one parsed line at a time, without the noise fields. */
+function logText(): string {
+  return logged
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.stringify(JSON.parse(line), (key, value) => (NOISE.has(key) ? undefined : value)))
+    .join('\n');
+}
+
 // Sent values, and what each is stored as (lbs → kg, inches → cm).
 const PAYLOAD = {
   bodyWeightLbs: 187.654,
@@ -58,7 +71,8 @@ function expectNoValues(row: Record<string, unknown>) {
     if (k !== 'id' && k !== 'date' && typeof v === 'number') secrets.add(String(v));
   }
   expect(secrets.size).toBeGreaterThanOrEqual(Object.keys(PAYLOAD).length);
-  for (const secret of secrets) expect(logged, `log contains ${secret}`).not.toContain(secret);
+  const text = logText();
+  for (const secret of secrets) expect(text, `log contains ${secret}`).not.toContain(secret);
 }
 
 describe('POST /health/sync logging', () => {
@@ -66,16 +80,16 @@ describe('POST /health/sync logging', () => {
     const res = await app.inject({ method: 'POST', url: '/health/sync', payload: PAYLOAD });
     expect(res.statusCode).toBe(201);
     // The capture works and the useful part of the log line is still there.
-    expect(logged).toContain('health/sync inserted new row');
-    expect(logged).toContain('"present":[');
-    expect(logged).toContain('bodyWeightKg');
+    expect(logText()).toContain('health/sync inserted new row');
+    expect(logText()).toContain('"present":[');
+    expect(logText()).toContain('bodyWeightKg');
     expectNoValues(res.json());
   });
 
   it('logs no values when it updates the existing row', async () => {
     const res = await app.inject({ method: 'POST', url: '/health/sync', payload: PAYLOAD });
     expect(res.statusCode).toBe(200);
-    expect(logged).toContain('health/sync updated existing row');
+    expect(logText()).toContain('health/sync updated existing row');
     expectNoValues(res.json());
   });
 
@@ -86,8 +100,8 @@ describe('POST /health/sync logging', () => {
       payload: { steps: 98765, moodNote: 'private-note-4f9c' },
     });
     expect(res.statusCode).toBe(200);
-    expect(logged).toContain('moodNote');
-    expect(logged).not.toContain('private-note-4f9c');
-    expect(logged).not.toContain('98765');
+    expect(logText()).toContain('moodNote');
+    expect(logText()).not.toContain('private-note-4f9c');
+    expect(logText()).not.toContain('98765');
   });
 });
