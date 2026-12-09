@@ -22,6 +22,11 @@ FROM node:22-slim
 
 WORKDIR /app
 
+# Production mode is part of the image, not only a Fly secret. Without
+# NODE_ENV=production the server starts in dev mode: no auth and no /api prefix.
+# Set in this stage only; the build stage above needs dev dependencies.
+ENV NODE_ENV=production
+
 # unzip: the Apple Health import (lib/health-xml-parser.ts) streams export.xml
 # out of the uploaded zip with `unzip -p`. node:22-slim doesn't ship it.
 RUN apt-get update \
