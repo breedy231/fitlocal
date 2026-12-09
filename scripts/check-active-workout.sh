@@ -6,6 +6,9 @@
 # "Active workout session" definition (kept deliberately simple/defensible):
 #   A workout dated TODAY (server-side date, America/Chicago) that has at least
 #   one uncompleted set (`completed = false`) AND shows recent activity.
+#   Unticked sets of stretch/mobility moves (names matching MOBILITY_PATTERN in
+#   packages/shared/src/mobility.ts) don't count: finishing a workout leaves
+#   them unticked on purpose. A drift test keeps the copy below in sync.
 #
 #   "Recent activity" uses the session timestamps the log page stamps (#72):
 #   `endedAt` is rewritten every time the page is hidden or closed and when the
@@ -80,6 +83,15 @@ if [[ -z "$TODAY_IDS" ]]; then
 fi
 
 WINDOW_MIN="${FITLOCAL_ACTIVE_WINDOW_MIN:-45}"
+
+# Copy of MOBILITY_PATTERN.source (packages/shared/src/mobility.ts), matched
+# case-insensitively. A quoted heredoc keeps the quotes and backslashes literal.
+MOBILITY_RE="$(cat <<'MOBILITY_RE_EOF'
+stretch|foam roll|cat[\s-]?cow|child'?s pose|(?:up|down)(?:ward)? dog|\bpigeon\b|\bpose\b|\bcircle|leg swing|\binchworm\b|world'?s greatest|thread the needle|90\/90|\bscorpion\b|dead hang|hip flexor|bird dog(?!\s*row)|\bwall slide|\b(?:shoulder|scapular) squeeze(?!\s*press)
+MOBILITY_RE_EOF
+)"
+export MOBILITY_RE
+
 # FITLOCAL_CHECK_NOW (ISO-8601 UTC) overrides the clock, for testing.
 NOW_ISO="${FITLOCAL_CHECK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
@@ -91,13 +103,16 @@ for id in $TODAY_IDS; do
       exit 1
     }
   RESULT="$(printf '%s' "$DETAIL" | NOW_ISO="$NOW_ISO" python3 -c '
-import json, os, sys
+import json, os, re, sys
 from datetime import datetime, timezone
+mobility = re.compile(os.environ["MOBILITY_RE"], re.IGNORECASE)
 def parse(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
 w = json.load(sys.stdin)
 total = incomplete = 0
 for ex in w.get("exercises", []):
+    if mobility.search((ex.get("exercise") or {}).get("name") or ""):
+        continue  # stretch/mobility moves are ignored, ticked or not
     for s in ex.get("sets", []):
         total += 1
         if not s.get("completed"):
