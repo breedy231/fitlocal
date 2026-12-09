@@ -86,7 +86,10 @@ function applyNutritionVolumeReduction(workout: ReturnType<typeof generateWorkou
   if (deficitPct !== null && deficitPct > 0.10) {
     const volumeMultiplier = 1.0 - Math.min((deficitPct - 0.10) / 0.20, 1.0) * 0.20;
     for (const ex of workout.exercises) {
-      ex.suggestedSets = Math.max(2, Math.round(ex.suggestedSets * volumeMultiplier));
+      // Floor of 2 sets, but never more sets than planned: a one-set cardio
+      // block must not become two.
+      const floor = Math.min(2, ex.suggestedSets);
+      ex.suggestedSets = Math.max(floor, Math.round(ex.suggestedSets * volumeMultiplier));
     }
     workout.volumeReductionPct = Math.round((1.0 - volumeMultiplier) * 100);
   }

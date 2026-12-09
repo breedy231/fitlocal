@@ -26,6 +26,7 @@ beforeAll(async () => {
   const dates = await import('../lib/dates.js');
   today = dates.localDate();
   addDays = dates.addDays;
+  sqlite.prepare('INSERT INTO exercises (name) VALUES (?)').run('Nutrition Test Treadmill');
   for (const name of ['Nutrition Test Bench Press', 'Nutrition Test Overhead Press', 'Nutrition Test Triceps Pushdown', 'Nutrition Test Chest Fly']) {
     sqlite.prepare('INSERT INTO exercises (name) VALUES (?)').run(name);
   }
@@ -59,7 +60,8 @@ async function generate() {
   const body = res.json() as { volumeReductionPct?: number; exercises: { name: string; isCardio: boolean; suggestedSets: number }[] };
   const strengthSets = body.exercises.filter((e) => !e.isCardio).map((e) => e.suggestedSets);
   expect(strengthSets.length).toBeGreaterThan(0);
-  return { reduction: body.volumeReductionPct, strengthSets };
+  const cardioSets = body.exercises.filter((e) => e.isCardio).map((e) => e.suggestedSets);
+  return { reduction: body.volumeReductionPct, strengthSets, cardioSets };
 }
 
 describe('GET /generate-workout calorie-deficit volume trim', () => {
@@ -87,6 +89,18 @@ describe('GET /generate-workout calorie-deficit volume trim', () => {
     expect(cut.reduction).toBe(20);
     expect(cut.strengthSets).toEqual(baseline.strengthSets.map((s) => Math.max(2, Math.round(s * 0.8))));
     expect(cut.strengthSets.some((s, i) => s < baseline.strengthSets[i])).toBe(true);
+  });
+
+  // The 2-set floor is a minimum for trimmed strength work. Applied blindly it
+  // raised a one-set exercise to two: the single cardio block became 2 blocks.
+  it('the 2-set floor never adds sets: a one-set cardio block stays one set', async () => {
+    const baseline = await generate();
+    expect(baseline.cardioSets.length).toBeGreaterThan(0);
+    expect(baseline.cardioSets.every((s) => s === 1)).toBe(true);
+    for (let d = 1; d <= 7; d++) logCalories(d, MAINTENANCE * 0.7);
+    const cut = await generate();
+    expect(cut.reduction).toBe(20);
+    expect(cut.cardioSets).toEqual(baseline.cardioSets);
   });
 
   it('uses the average: one very low day in a week at maintenance is not a deficit', async () => {
