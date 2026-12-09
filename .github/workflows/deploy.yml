@@ -69,7 +69,14 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          image=$(flyctl status --app "$APP" --json | jq -r '.Machines[0].config.image')
+          # Fail here, before the deploy, if the image can't be read: a rollback
+          # needs it. pipefail catches a failed flyctl; jq -e a missing value.
+          set -o pipefail
+          image=$(flyctl status --app "$APP" --json | jq -er '.Machines[0].config.image')
+          if [ -z "$image" ] || [ "$image" = "null" ]; then
+            echo "::error::Could not read the running image from flyctl status; not deploying without a rollback target"
+            exit 1
+          fi
           echo "Current image: $image"
           echo "PREVIOUS_IMAGE=$image" >> "$GITHUB_ENV"
 
@@ -89,14 +96,22 @@ jobs:
           echo "::error::/api/health did not return 200 within 2 minutes of the deploy"
           exit 1
 
-      # Runs when the deploy itself fails (flyctl waits on Fly's health checks, and
+      # Runs when the Deploy step fails (flyctl waits on Fly's health checks, and
       # a failure there skips the Health check step) or when the Health check
-      # step fails. PREVIOUS_IMAGE is recorded before the deploy starts.
+      # step fails. The Record step above fails the job unless it read a real
+      # image, so PREVIOUS_IMAGE is set whenever the deploy ran. A Deploy step
+      # that failed before it changed the machine (a build error) leaves the old
+      # image running; then there is nothing to roll back and no restart.
       - name: Roll back to the previous image
         if: failure() && (steps.deploy.outcome == 'failure' || steps.health.outcome == 'failure') && env.PREVIOUS_IMAGE != ''
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
+          current=$(flyctl status --app "$APP" --json | jq -r '.Machines[0].config.image' || true)
+          if [ "$current" = "$PREVIOUS_IMAGE" ]; then
+            echo "Machine is still on $PREVIOUS_IMAGE (the deploy never replaced it); nothing to roll back."
+            exit 0
+          fi
           echo "::warning::Rolling back to $PREVIOUS_IMAGE"
           flyctl deploy --app "$APP" --image "$PREVIOUS_IMAGE"
           curl -fsS -m 20 --retry 6 --retry-delay 10 --retry-all-errors "https://$APP.fly.dev/api/health"
