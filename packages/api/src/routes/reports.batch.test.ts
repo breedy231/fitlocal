@@ -50,16 +50,16 @@ beforeAll(async () => {
 
     -- Bench: two sessions, ascending dates, increasing load.
     INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (1, 1, 1), (2, 2, 1);
-    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES
-      (1, 5, 60, 0), (2, 5, 65, 0);
+    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES
+      (1, 5, 60, 0, 1), (2, 5, 65, 0, 1);
 
     -- Squat: one session.
     INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (3, 3, 2);
-    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (3, 5, 100, 0);
+    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (3, 5, 100, 0, 1);
 
     -- Treadmill: a logged session (legacy distance-in-weight), but cardio → empty.
     INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (4, 4, 3);
-    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (4, 0, 5, 0);
+    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (4, 0, 5, 0, 1);
   `);
   seed.close();
 

@@ -130,10 +130,11 @@ export function createTestDb() {
     ).get(workoutId, exerciseId) as { id: number }).id;
   }
 
-  function seedSet(workoutExerciseId: number, reps: number, weightKg: number, isWarmup = 0): number {
+  /** A performed (ticked) set by default; pass completed = 0 for a planned set that was never done. */
+  function seedSet(workoutExerciseId: number, reps: number, weightKg: number, isWarmup = 0, completed = 1): number {
     return (sqlite.prepare(
-      'INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, multiplier) VALUES (?, ?, ?, ?, 1.0) RETURNING id'
-    ).get(workoutExerciseId, reps, weightKg, isWarmup) as { id: number }).id;
+      'INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, multiplier, completed) VALUES (?, ?, ?, ?, 1.0, ?) RETURNING id'
+    ).get(workoutExerciseId, reps, weightKg, isWarmup, completed) as { id: number }).id;
   }
 
   function seedHealthSnapshot(date: string, hrv: number | null, restingHr: number | null): void {

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { localDate, addDays } from './dates.js';
+import { PERFORMED_SET } from './performed-sets.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -69,6 +70,7 @@ export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
     JOIN workouts w ON we.workout_id = w.id
     JOIN exercises e ON we.exercise_id = e.id
     WHERE w.date >= ${cutoffStr}
+      AND ${PERFORMED_SET()}
   `);
 
   // Query 2: All historical sets (for percentile threshold)
@@ -78,6 +80,7 @@ export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
     JOIN workout_exercises we ON s.workout_exercise_id = we.id
     JOIN workouts w ON we.workout_id = w.id
     JOIN exercises e ON we.exercise_id = e.id
+    WHERE ${PERFORMED_SET()}
   `);
 
   // Bucket into muscle groups

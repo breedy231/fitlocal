@@ -146,7 +146,7 @@ describe('GET /workouts/export', () => {
     const wStmt = seed.prepare('INSERT INTO workouts (date, source) VALUES (?, ?)');
     const weStmt = seed.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)');
     const sStmt = seed.prepare(
-      'INSERT INTO sets (workout_exercise_id, reps, weight_kg, external_id, source, energy_kcal) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO sets (workout_exercise_id, reps, weight_kg, external_id, source, energy_kcal, completed) VALUES (?, ?, ?, ?, ?, ?, 1)'
     );
     const addWorkout = (date: string, workoutSource: string | null) =>
       Number(wStmt.run(date, workoutSource).lastInsertRowid);

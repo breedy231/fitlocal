@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { KG_TO_LBS } from 'fitlocal-shared';
 import { localDate, addDays } from '../lib/dates.js';
+import { PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
 
 const CHALLENGE_TYPES = ['workouts', 'sets', 'volume'] as const;
 type ChallengeType = (typeof CHALLENGE_TYPES)[number];
@@ -30,7 +31,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
 
   if (type === 'workouts') {
     const rows = db.all(sql`
-      SELECT COUNT(DISTINCT id) as count FROM workouts WHERE date >= ${sinceStr}
+      SELECT COUNT(DISTINCT w.id) as count FROM workouts w WHERE w.date >= ${sinceStr} AND ${PERFORMED_WORKOUT()}
     `) as { count: number }[];
     return rows[0]?.count || null;
   }
@@ -41,7 +42,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0 AND w.date >= ${sinceStr}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND w.date >= ${sinceStr}
     `) as { count: number }[];
     return rows[0]?.count || null;
   }
@@ -52,7 +53,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0 AND w.date >= ${sinceStr}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND w.date >= ${sinceStr}
     `) as { total: number }[];
     return rows[0]?.total || null;
   }
@@ -67,8 +68,8 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
 
   if (type === 'workouts') {
     const rows = db.all(sql`
-      SELECT COUNT(DISTINCT id) as count FROM workouts
-      WHERE date >= ${startDate} AND date <= ${endDate}
+      SELECT COUNT(DISTINCT w.id) as count FROM workouts w
+      WHERE w.date >= ${startDate} AND w.date <= ${endDate} AND ${PERFORMED_WORKOUT()}
     `) as { count: number }[];
     return rows[0]?.count || 0;
   }
@@ -79,7 +80,7 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0 AND w.date >= ${startDate} AND w.date <= ${endDate}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND w.date >= ${startDate} AND w.date <= ${endDate}
     `) as { count: number }[];
     return rows[0]?.count || 0;
   }
@@ -90,7 +91,7 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0 AND w.date >= ${startDate} AND w.date <= ${endDate}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND w.date >= ${startDate} AND w.date <= ${endDate}
     `) as { total: number }[];
     return rows[0]?.total || 0;
   }

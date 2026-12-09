@@ -18,7 +18,7 @@ beforeAll(async () => {
     INSERT INTO exercises (id, name) VALUES (9001, 'Test Bench Press');
     INSERT INTO workouts (id, date) VALUES (9001, '2026-06-01');
     INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (9001, 9001, 9001);
-    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (9001, 1, 100, 0);
+    INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (9001, 1, 100, 0, 1);
   `);
   const { reportRoutes } = await import('./reports.js');
   app = Fastify();

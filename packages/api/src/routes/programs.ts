@@ -6,6 +6,7 @@ import { computeProgression, estimateWeightForNewExercise, classifyExercise, get
 import { idParams } from '../lib/http.js';
 import { localDate, mondayOf, daysBetween } from '../lib/session-window.js';
 import { fuzzyMatchExercise, loadMatchCandidates, matchForPdfImport } from '../lib/exercise-name-match.js';
+import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
 
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
 // true at every level): this validates external user JSON whose optional
@@ -341,6 +342,7 @@ export async function programRoutes(app: FastifyInstance) {
           JOIN workout_exercises we ON we.workout_id = w.id
           JOIN exercises e ON we.exercise_id = e.id
           WHERE w.date >= ${mondayStr}
+            AND ${PERFORMED_EXERCISE()}
             AND (lower(e.name) GLOB '*treadmill*'
               OR lower(e.name) GLOB '*elliptical*'
               OR lower(e.name) GLOB '*cycling*'

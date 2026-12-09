@@ -18,7 +18,7 @@ beforeAll(async () => {
     INSERT INTO exercises (id, name) VALUES (1, 'Lat Pulldown'), (2, 'Treadmill'), (3, 'Dumbbell Bench Press');
     INSERT INTO workouts (id, date) VALUES (1, '2026-09-13'), (2, '2026-10-20'), (3, '2026-11-11'), (4, '2026-11-12');
     INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (1, 1, 1), (2, 2, 2), (3, 3, 1), (4, 4, 1);
-    INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (1, 10, 50), (2, 30, 0), (3, 10, 40);
+    INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (1, 10, 50, 1), (2, 30, 0, 1), (3, 10, 40, 1);
     INSERT INTO injury_restrictions (label, notes, avoid_patterns, avoid_exercise_ids)
       VALUES ('Neck', 'Rehab: shoulder squeezes', '["overhead"]', '[3]');
   `);

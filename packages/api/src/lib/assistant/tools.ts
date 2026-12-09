@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
 import { kgToLbs, lbsToKg, CARDIO_PATTERN } from 'fitlocal-shared';
 import { getMusclesForExercise } from '../recovery.js';
+import { PERFORMED_SET } from '../performed-sets.js';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const todayLocal = () => {
@@ -100,7 +101,7 @@ function getExerciseHistory(name: string, limit = 5): string {
     FROM sets s
     JOIN workout_exercises we ON s.workout_exercise_id = we.id
     JOIN workouts w ON we.workout_id = w.id
-    WHERE we.exercise_id = ${match.id} AND s.completed = 1
+    WHERE we.exercise_id = ${match.id} AND ${PERFORMED_SET()}
     ORDER BY w.date DESC, s.id ASC
   `);
   if (rows.length === 0) return `No logged sets found for ${match.name}.`;

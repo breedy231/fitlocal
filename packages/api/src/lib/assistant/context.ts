@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
 import { kgToLbs, metersToMiles } from 'fitlocal-shared';
+import { PERFORMED_SET } from '../performed-sets.js';
 
 // Drizzle's sql template binds an array as a single param, so an `IN (list)`
 // clause must be built from individual placeholders.
@@ -57,8 +58,8 @@ export function assembleContext(): string {
         duration_seconds: number | null;
         distance_meters: number | null;
       }>(sql`SELECT workout_exercise_id, reps, weight_kg, duration_seconds, distance_meters
-             FROM sets WHERE workout_exercise_id IN (${inList(weIds)}) AND completed = 1
-             ORDER BY workout_exercise_id, id`)
+             FROM sets s WHERE s.workout_exercise_id IN (${inList(weIds)}) AND ${PERFORMED_SET()}
+             ORDER BY s.workout_exercise_id, s.id`)
     : [];
 
   const health = db.all<{

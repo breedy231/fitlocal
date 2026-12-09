@@ -3,6 +3,7 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise } from './recovery.js';
 import { localDate } from './session-window.js';
+import { PERFORMED_SET } from './performed-sets.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -136,6 +137,7 @@ function getRecentSessions(exerciseId: number, db: DB, count = 3): SessionSummar
     WHERE we.exercise_id = ${exerciseId}
       AND s.is_warmup = 0
       AND s.reps > 0
+      AND ${PERFORMED_SET()}
     ORDER BY w.date DESC, s.id ASC
   `);
 
@@ -299,6 +301,7 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
     WHERE s.is_warmup = 0
       AND s.reps > 0
       AND s.weight_kg > 0
+      AND ${PERFORMED_SET()}
     ORDER BY w.date DESC
     LIMIT 500
   `);
@@ -358,6 +361,7 @@ function getRecentSessionsBatch(exerciseIds: number[], db: DB, count = 3): Map<n
     WHERE we.exercise_id IN (${sql.join(exerciseIds.map(id => sql`${id}`), sql`, `)})
       AND s.is_warmup = 0
       AND s.reps > 0
+      AND ${PERFORMED_SET()}
     ORDER BY w.date DESC, s.id ASC`
   );
 
@@ -488,6 +492,7 @@ export function recentWeightIncreaseIds(exerciseIds: number[], db: DB, today: st
       AND s.is_warmup = 0
       AND s.reps > 0
       AND s.weight_kg > 0
+      AND ${PERFORMED_SET()}
       AND w.date <= ${today}
     GROUP BY we.exercise_id, w.date
     ORDER BY we.exercise_id, w.date`

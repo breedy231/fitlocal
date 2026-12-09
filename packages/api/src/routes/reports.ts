@@ -6,6 +6,7 @@ import { getMusclesForExercise } from '../lib/recovery.js';
 import { epley1RMSql } from '../lib/strength.js';
 import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
+import { PERFORMED_EXERCISE, PERFORMED_SET } from '../lib/performed-sets.js';
 
 // Single source for the SQL e1RM expression (same rules as epley1RM()).
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
@@ -277,7 +278,7 @@ export async function reportRoutes(app: FastifyInstance) {
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
       WHERE w.date >= date(${localDate()}, '-84 days')
-        AND ${STRENGTH_ONLY()}
+        AND ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${excludeFilter(excludeIds)}
       GROUP BY strftime('%Y-W%W', w.date)
       ORDER BY week ASC
@@ -302,8 +303,8 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id
-      WHERE ${STRENGTH_ONLY()}
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
+      WHERE ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${strengthOnlyFilter(excludeIds)}
       GROUP BY w.id
       ORDER BY w.date DESC
@@ -324,7 +325,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
       WHERE w.date >= date(${localDate()}, '-30 days')
         AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
@@ -362,6 +363,7 @@ export async function reportRoutes(app: FastifyInstance) {
       JOIN workouts w ON w.id = we.workout_id
       WHERE s.is_warmup = 0
         AND s.weight_kg > 0
+        AND ${PERFORMED_SET()}
         AND ${STRENGTH_ONLY()}
         AND ${strengthOnlyFilter(excludeIds)}
         AND s.weight_kg = (
@@ -371,6 +373,7 @@ export async function reportRoutes(app: FastifyInstance) {
           WHERE we2.exercise_id = we.exercise_id
             AND s2.is_warmup = 0
             AND s2.weight_kg > 0
+            AND ${PERFORMED_SET('s2')}
         )
       GROUP BY e.id
       ORDER BY s.weight_kg DESC
@@ -424,7 +427,7 @@ export async function reportRoutes(app: FastifyInstance) {
           MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
         FROM workouts w
         JOIN workout_exercises we ON we.workout_id = w.id
-        JOIN sets s ON s.workout_exercise_id = we.id
+        JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
         WHERE we.exercise_id = ${exerciseId}
         GROUP BY w.id
         ORDER BY w.date ASC
@@ -468,7 +471,7 @@ export async function reportRoutes(app: FastifyInstance) {
             MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
           FROM workouts w
           JOIN workout_exercises we ON we.workout_id = w.id
-          JOIN sets s ON s.workout_exercise_id = we.id
+          JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
           WHERE we.exercise_id IN (${sql.raw(weightIds.join(','))})
           GROUP BY we.exercise_id, w.id
           ORDER BY w.date ASC
@@ -500,7 +503,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM exercises e
       JOIN workout_exercises we ON we.exercise_id = e.id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE ${STRENGTH_ONLY()}
+      WHERE ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${strengthOnlyFilter(excludeIds)}
       GROUP BY e.id
       HAVING workoutCount >= 2
@@ -569,7 +572,7 @@ export async function reportRoutes(app: FastifyInstance) {
           THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
-      JOIN sets s ON s.workout_exercise_id = we.id
+      JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
       WHERE we.exercise_id = ${exerciseId}
       GROUP BY w.id
       HAVING estimated1RmKg > 0
@@ -596,9 +599,9 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
       WHERE w.date >= ${startDate} AND w.date <= ${endDate}
-        AND ${STRENGTH_ONLY()}
+        AND ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
       GROUP BY w.date
       ORDER BY w.date ASC
     `) as { date: string; workoutCount: number; muscleGroups: string | null; totalSets: number }[];
@@ -629,7 +632,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
       WHERE w.date >= ${sinceStr} AND ${STRENGTH_ONLY()}
       GROUP BY w.date, we.exercise_id
     `) as { date: string; exerciseName: string; workingSets: number }[];
@@ -692,7 +695,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE s.is_warmup = 0 AND s.weight_kg > 0 AND ${STRENGTH_ONLY()}
+      WHERE s.is_warmup = 0 AND s.weight_kg > 0 AND ${PERFORMED_SET()} AND ${STRENGTH_ONLY()}
         AND ${strengthOnlyFilter()}
       GROUP BY e.id
     `) as { id: number; name: string; estimated1RmKg: number }[];
@@ -738,7 +741,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE ${STRENGTH_ONLY()}
+      WHERE ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
 
@@ -747,7 +750,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE s.is_warmup = 0 AND ${STRENGTH_ONLY()}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND ${STRENGTH_ONLY()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
 
@@ -758,7 +761,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE s.is_warmup = 0 AND ${STRENGTH_ONLY()}
+      WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND ${STRENGTH_ONLY()}
         AND ${strengthOnlyFilter(excludeIds)}
     `) as { total: number }[];
 
@@ -768,7 +771,7 @@ export async function reportRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-      WHERE ${STRENGTH_ONLY()}
+      WHERE ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${excludeFilter(excludeIds)}
       ORDER BY w.date DESC
     `) as { date: string }[];
@@ -798,7 +801,7 @@ export async function reportRoutes(app: FastifyInstance) {
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
       WHERE w.date >= date(${localDate()}, 'weekday 0', '-7 days')
-        AND ${STRENGTH_ONLY()}
+        AND ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
 
@@ -809,7 +812,7 @@ export async function reportRoutes(app: FastifyInstance) {
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
       WHERE w.date >= date(${localDate()}, 'start of month')
-        AND ${STRENGTH_ONLY()}
+        AND ${STRENGTH_ONLY()} AND ${PERFORMED_EXERCISE()}
         AND ${excludeFilter(excludeIds)}
     `) as { count: number }[];
 

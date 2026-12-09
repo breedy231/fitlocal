@@ -145,8 +145,8 @@ describe('GET /reports/calendar primaryMuscles', () => {
     const wid = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(date).lastInsertRowid);
     for (const eid of exerciseIds) {
       const weId = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id) VALUES (?, ?)').run(wid, eid).lastInsertRowid);
-      for (let i = 0; i < working; i++) sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 8, 50, 0)').run(weId);
-      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 8, 20, 1)').run(weId);
+      for (let i = 0; i < working; i++) sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 8, 50, 0, 1)').run(weId);
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 8, 20, 1, 1)').run(weId);
     }
     return wid;
   }
