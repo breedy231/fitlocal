@@ -397,14 +397,62 @@ describe('GET /achievements', () => {
     expect(unlocked(await get('/achievements'))).toContain('volume_100k');
   });
 
-  // BUG (routes/achievements.ts, currentStreak): the streak milestones are
-  // described in weeks ("4-week training streak") but currentStreak() counts
-  // workout DAYS that are at most 2 days apart. Four workouts on four days in a
-  // row unlock "Week Warrior"; training every third day never unlocks it.
-  it.fails('BUG: four workouts in four days are not a 4-week streak', async () => {
-    for (const date of ['2099-03-06', '2099-03-07', '2099-03-08', '2099-03-09']) logWorkout(date);
-    freeze('2099-03-09T18:00:00Z');
-    expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+  describe('streak milestones are counted in Mon-Sun weeks', () => {
+    // Mondays in 2099: Nov 16, 23, 30, Dec 7, 14.
+    it('four workouts in four days are one week, not a 4-week streak', async () => {
+      for (const date of ['2099-12-08', '2099-12-09', '2099-12-10', '2099-12-11']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('one workout in each of four weeks in a row unlocks it, however far apart the days are', async () => {
+      // Monday, Sunday, Wednesday, Friday: gaps of up to 9 days.
+      for (const date of ['2099-11-16', '2099-11-29', '2099-12-02', '2099-12-11']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      const res = await get('/achievements');
+      expect(unlocked(res)).toContain('streak_4');
+      expect(unlocked(res)).not.toContain('streak_8');
+    });
+
+    it('three weeks are not four', async () => {
+      for (const date of ['2099-11-25', '2099-12-02', '2099-12-09']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('a week with no workout breaks the streak', async () => {
+      // Weeks of Nov 9 and Nov 16, nothing in the week of Nov 23, then Nov 30 and Dec 7.
+      for (const date of ['2099-11-10', '2099-11-17', '2099-12-01', '2099-12-08']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('still stands on Monday morning before this week has a workout, and is gone a week later', async () => {
+      for (const date of ['2099-11-16', '2099-11-23', '2099-11-30', '2099-12-07']) logWorkout(date);
+      freeze('2099-12-14T14:00:00Z'); // 8 am CST, Monday Dec 14: nothing logged this week yet
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+
+      sqlite.prepare('DELETE FROM achievements').run();
+      freeze('2099-12-21T14:00:00Z'); // a full week with no workout has passed
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('on Sunday evening the week is still the Central one', async () => {
+      for (const date of ['2099-11-23', '2099-11-30', '2099-12-07', '2099-12-14']) logWorkout(date);
+      // 9 pm CST on Sunday Dec 27 (UTC: Monday Dec 28). In Central time last
+      // week is Dec 14-20, which has a workout, so the 4-week streak stands.
+      // Read in UTC, "last week" would be the empty Dec 21-27 and it would be 0.
+      freeze('2099-12-28T03:00:00Z');
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+    });
+
+    it('an unlocked milestone stays unlocked after the streak ends', async () => {
+      for (const date of ['2099-11-16', '2099-11-23', '2099-11-30', '2099-12-07']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+      freeze('2100-03-01T18:00:00Z'); // months without training
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+    });
   });
 });
 
