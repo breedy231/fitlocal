@@ -4,16 +4,23 @@ import { db, schema } from '../db.js';
 import { startedAtForNewWorkout, touchWorkoutEnd } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
 import { parseStringList } from '../lib/json-list.js';
+import { isCalendarDate } from '../lib/dates.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // additionalProperties: false strips unknown keys (incl. id / parent ids).
+
+// A workout date is the user's calendar day as YYYY-MM-DD; every reader
+// compares it as text. The pattern also rejects null: Fastify's AJV coerces
+// null to "" for a plain `type: 'string'`, which used to be stored.
+const workoutDate = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
+const BAD_DATE = { error: 'Validation failed', details: ['body/date must be a real calendar date (YYYY-MM-DD)'] };
 const createWorkoutBody = {
   type: 'object',
   additionalProperties: false,
   required: ['date'],
   properties: {
-    date: { type: 'string' },
+    date: workoutDate,
     locationProfile: { type: ['string', 'null'] },
     notes: { type: ['string', 'null'] },
   },
@@ -24,7 +31,7 @@ const startWorkoutBody = {
   additionalProperties: false,
   required: ['date', 'exercises'],
   properties: {
-    date: { type: 'string' },
+    date: workoutDate,
     notes: { type: ['string', 'null'] },
     locationProfile: { type: ['string', 'null'] },
     exercises: {
@@ -62,7 +69,7 @@ const updateWorkoutBody = {
   additionalProperties: false,
   minProperties: 1,
   properties: {
-    date: { type: 'string' },
+    date: workoutDate,
     locationProfile: { type: ['string', 'null'] },
     notes: { type: ['string', 'null'] },
     effortRating: { type: ['integer', 'null'] },
@@ -391,6 +398,7 @@ export async function workoutRoutes(app: FastifyInstance) {
   // Create workout
   app.post<{ Body: { date: string; locationProfile?: string; notes?: string } }>('/workouts', { schema: { body: createWorkoutBody } }, async (req, reply) => {
     const { date, locationProfile, notes } = req.body;
+    if (!isCalendarDate(date)) return reply.status(400).send(BAD_DATE);
     const result = db.insert(schema.workouts)
       .values({ date, locationProfile, notes, startedAt: startedAtForNewWorkout(date) })
       .returning().get();
@@ -416,6 +424,7 @@ export async function workoutRoutes(app: FastifyInstance) {
     };
   }>('/workouts/start', { schema: { body: startWorkoutBody } }, async (req, reply) => {
     const { date, notes, locationProfile, exercises } = req.body;
+    if (!isCalendarDate(date)) return reply.status(400).send(BAD_DATE);
 
     const result = db.transaction((tx) => {
       const workout = tx.insert(schema.workouts)
@@ -458,6 +467,7 @@ export async function workoutRoutes(app: FastifyInstance) {
     { schema: { params: idParams, body: updateWorkoutBody } },
     async (req, reply) => {
       const id = parseInt(req.params.id);
+      if (req.body.date !== undefined && !isCalendarDate(req.body.date)) return reply.status(400).send(BAD_DATE);
       const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;
@@ -470,6 +480,7 @@ export async function workoutRoutes(app: FastifyInstance) {
     { schema: { params: idParams, body: updateWorkoutBody } },
     async (req, reply) => {
       const id = parseInt(req.params.id);
+      if (req.body.date !== undefined && !isCalendarDate(req.body.date)) return reply.status(400).send(BAD_DATE);
       const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;

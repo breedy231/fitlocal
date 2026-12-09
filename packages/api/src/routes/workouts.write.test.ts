@@ -43,8 +43,6 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
-  // The expected-failure tests below can leave a badly dated workout behind.
-  sqlite.prepare("DELETE FROM workouts WHERE date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'").run();
 });
 
 afterAll(async () => {
@@ -223,29 +221,30 @@ describe('editing a workout (PUT / PATCH /workouts/:id)', () => {
     expect((await getWorkout(id)).date).toBe('2026-02-13');
   });
 
-  // BUG (routes/workouts.ts, updateWorkoutBody / createWorkoutBody / startWorkoutBody):
-  // `date: { type: 'string' }` does not reject null. Fastify's AJV runs with
-  // coerceTypes, which turns null into "" before the handler, so
-  // PATCH /workouts/:id {date: null} answers 200 and stores an empty date. The
-  // schema comment says "null must fail as a 400". A workout with date "" sorts
-  // last in history and falls out of every date-range query.
-  it.fails('BUG: a null date is a 400 and leaves the stored date alone', async () => {
+  it('a null date is a 400 and leaves the stored date alone', async () => {
     const { id } = await startWorkout('2026-02-15');
     const res = await app.inject({ method: 'PATCH', url: `/workouts/${id}`, payload: { date: null } });
     expect(res.statusCode).toBe(400);
     expect((await getWorkout(id)).date).toBe('2026-02-15');
   });
 
-  // BUG (same schemas): any string is accepted as a date. Every reader compares
-  // dates as YYYY-MM-DD text, so a timestamp or a US-style date is stored and
-  // then never matches "today", a week, or a month.
-  it.fails('BUG: POST /workouts rejects a date that is not YYYY-MM-DD', async () => {
+  it('a date that is not a real YYYY-MM-DD day is a 400 on create, start and edit, and writes nothing', async () => {
+    const { id } = await startWorkout('2026-02-16');
     const before = counts();
-    for (const date of ['2026-02-16T03:00:00.000Z', '2/16/2026', 'tomorrow', '']) {
-      const res = await app.inject({ method: 'POST', url: '/workouts', payload: { date } });
-      expect(res.statusCode, JSON.stringify(date)).toBe(400);
+    for (const date of ['2026-02-16T03:00:00.000Z', '2/16/2026', 'tomorrow', '', '2026-02-31', '2026-13-01', null, 20260216]) {
+      const label = JSON.stringify(date);
+      const create = await app.inject({ method: 'POST', url: '/workouts', payload: { date } });
+      expect(create.statusCode, `create ${label}`).toBe(400);
+      const start = await app.inject({ method: 'POST', url: '/workouts/start', payload: { date, exercises: [] } });
+      expect(start.statusCode, `start ${label}`).toBe(400);
+      for (const method of ['PUT', 'PATCH'] as const) {
+        const edit = await app.inject({ method, url: `/workouts/${id}`, payload: { date, notes: 'changed' } });
+        expect(edit.statusCode, `${method} ${label}`).toBe(400);
+      }
     }
     expect(counts()).toEqual(before);
+    const w = await getWorkout(id);
+    expect([w.date, w.notes]).toEqual(['2026-02-16', 'push day']);
   });
 
   it('cannot re-point a workout at another id, and a body of only unknown keys is a 400', async () => {

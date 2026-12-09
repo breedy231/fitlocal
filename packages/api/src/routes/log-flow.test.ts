@@ -93,7 +93,8 @@ interface WorkoutOut { id: number; notes: string | null; endedAt: string | null;
 let dateSeq = 0;
 /** A workout on its own past date, started the way the generate page starts one. */
 async function startWorkout(plan: { key: string; sets: number; supersetGroup?: number }[]): Promise<WorkoutOut> {
-  const date = `2025-01-${String(++dateSeq).padStart(2, '0')}`;
+  // Day N of 2025 as a real date (the 32nd workout is Feb 1, not "2025-01-32").
+  const date = new Date(Date.UTC(2025, 0, ++dateSeq)).toISOString().slice(0, 10);
   const res = await app.inject({
     method: 'POST', url: '/workouts/start',
     payload: {
