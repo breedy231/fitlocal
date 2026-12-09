@@ -24,12 +24,22 @@ export function loadMatchCandidates(db: DB): MatchCandidate[] {
   `);
 }
 
+const LEADING_PREFIX = /^(barbell|dumbbell|cable|machine|smith machine|ez bar|flat|seated|standing|weighted)\s+/;
+
 // Normalize exercise name for fuzzy matching: lowercase, strip parentheticals, common prefixes, plurals
 export function normalizeExName(name: string): string {
-  return name
+  let n = name
     .toLowerCase()
     .replace(/\(.*?\)/g, '') // remove parentheticals
-    .replace(/^(barbell|dumbbell|cable|machine|smith machine|ez bar|flat|seated|standing|weighted)\s+/g, '')
+    .trim(); // so a padded name or a leading parenthetical doesn't hide the prefix
+  // Strip every leading prefix word ("seated cable row" -> "row"), so stacked
+  // prefixes and a bare name normalize alike.
+  let stripped = n.replace(LEADING_PREFIX, '');
+  while (stripped !== n) {
+    n = stripped;
+    stripped = n.replace(LEADING_PREFIX, '');
+  }
+  return n
     .replace(/\s+(barbell|dumbbell|cable|machine)\s*/g, ' ')
     .replace(/deadlifts/g, 'deadlift')
     .replace(/squats/g, 'squat')
