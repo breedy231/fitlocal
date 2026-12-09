@@ -1,4 +1,5 @@
 // Browser lifecycle helpers for the log page.
+import { toLocalDateStr } from '$lib/dates';
 
 /**
  * Persist when the app is backgrounded or about to close. `beforeunload` does
@@ -40,16 +41,23 @@ export function debounce(fn: () => void, ms: number): { call: () => void; cancel
  * the PATCH survive a backgrounding / PWA swipe-kill (iOS never fires
  * beforeunload for those). Re-firing just overwrites ended_at with the latest
  * leave time, which is the behavior we want. Failures are ignored.
+ *
+ * Only today's workout (device-local date) is stamped: looking at an old
+ * /log/<id> and switching apps must not move that workout's end time to now.
+ * The server applies the same rule (canExtendWindow in session-window.ts).
  */
 export function stampWorkoutEnded(
   id: string | undefined,
+  workoutDate: string | undefined,
   request: (path: string, init: RequestInit) => Promise<unknown>,
-  now: () => string = () => new Date().toISOString(),
+  now: () => Date = () => new Date(),
 ): void {
-  if (!id) return;
+  if (!id || !workoutDate) return;
+  const at = now();
+  if (workoutDate !== toLocalDateStr(at)) return;
   request(`/workouts/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ endedAt: now() }),
+    body: JSON.stringify({ endedAt: at.toISOString() }),
     keepalive: true,
   }).catch(() => {});
 }

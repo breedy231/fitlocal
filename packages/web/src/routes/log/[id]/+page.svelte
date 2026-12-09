@@ -177,7 +177,7 @@
     if (workout) writeCachedWorkout($page.params.id!, workout, setSync.dirty);
   }
 
-  onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded($page.params.id, api)));
+  onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded($page.params.id, workout?.date, api)));
 
   onDestroy(() => {
     debouncedSave.cancel();

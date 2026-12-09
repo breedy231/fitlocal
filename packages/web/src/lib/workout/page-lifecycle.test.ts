@@ -80,19 +80,38 @@ describe('debounce', () => {
 });
 
 describe('stampWorkoutEnded', () => {
-  it('PATCHes endedAt with keepalive so it survives backgrounding', () => {
+  const noon = () => new Date(2026, 0, 2, 12, 0, 0);
+
+  it("PATCHes endedAt with keepalive so it survives backgrounding, for today's workout", () => {
     const request = vi.fn(async () => undefined);
-    stampWorkoutEnded('7', request, () => '2026-01-02T18:00:00.000Z');
+    stampWorkoutEnded('7', '2026-01-02', request, noon);
     expect(request).toHaveBeenCalledWith('/workouts/7', {
-      method: 'PATCH', body: JSON.stringify({ endedAt: '2026-01-02T18:00:00.000Z' }), keepalive: true,
+      method: 'PATCH', body: JSON.stringify({ endedAt: noon().toISOString() }), keepalive: true,
     });
+  });
+
+  // Backgrounding the app on an old /log/<id> used to stamp ended_at = now on
+  // that workout, stretching its heart-rate window across days.
+  it('does not stamp a workout from another day, or one whose date is not loaded', () => {
+    const request = vi.fn(async () => undefined);
+    stampWorkoutEnded('7', '2026-01-01', request, noon);
+    stampWorkoutEnded('7', '2025-12-25', request, noon);
+    stampWorkoutEnded('7', undefined, request, noon);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('"today" is the device\'s local date, not the UTC date', () => {
+    const request = vi.fn(async () => undefined);
+    // 23:30 local on Jan 2: still Jan 2 here even where UTC has rolled over.
+    stampWorkoutEnded('7', '2026-01-02', request, () => new Date(2026, 0, 2, 23, 30, 0));
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing without a workout id and swallows a failed request', async () => {
     const request = vi.fn(async () => { throw new TypeError('Load failed'); });
-    stampWorkoutEnded(undefined, request);
+    stampWorkoutEnded(undefined, '2026-01-02', request, noon);
     expect(request).not.toHaveBeenCalled();
-    expect(() => stampWorkoutEnded('7', request)).not.toThrow();
+    expect(() => stampWorkoutEnded('7', '2026-01-02', request, noon)).not.toThrow();
     await Promise.resolve();
   });
 });

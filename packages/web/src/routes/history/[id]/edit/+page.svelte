@@ -144,7 +144,8 @@
       for (const ex of workout.exercises) {
         for (const set of ex.sets) {
           if (set.dirty) {
-            await api(`/sets/${set.id}`, {
+            // heartbeat=0: a correction here must not move the workout's end time.
+            await api(`/sets/${set.id}?heartbeat=0`, {
               method: 'PATCH',
               body: JSON.stringify({
                 reps: set.reps,

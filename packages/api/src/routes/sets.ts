@@ -54,6 +54,10 @@ function updateSet(id: number, body: Record<string, unknown>) {
   return db.update(schema.sets).set(changes).where(eq(schema.sets.id, id)).returning().get();
 }
 
+// The history edit page sends `?heartbeat=0`: correcting a logged set there
+// must never move the workout's HR window.
+const wantsHeartbeat = (query: unknown) => (query as { heartbeat?: string } | undefined)?.heartbeat !== '0';
+
 export async function setRoutes(app: FastifyInstance) {
   // Add set to a workout exercise
   app.post<{
@@ -70,7 +74,7 @@ export async function setRoutes(app: FastifyInstance) {
     const id = parseInt(req.params.id);
     const result = updateSet(id, req.body);
     if (!result) return reply.status(404).send({ error: 'Not found' });
-    touchWorkoutEnd(result.workoutExerciseId);
+    if (wantsHeartbeat(req.query)) touchWorkoutEnd(result.workoutExerciseId);
     return result;
   });
 
@@ -79,7 +83,7 @@ export async function setRoutes(app: FastifyInstance) {
     const id = parseInt(req.params.id);
     const result = updateSet(id, req.body);
     if (!result) return reply.status(404).send({ error: 'Not found' });
-    touchWorkoutEnd(result.workoutExerciseId);
+    if (wantsHeartbeat(req.query)) touchWorkoutEnd(result.workoutExerciseId);
     return result;
   });
 
