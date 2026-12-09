@@ -31,7 +31,9 @@ export function registerCacheHeaders(app: FastifyInstance, prefix: string) {
   app.addHook('onSend', (req, reply, _payload, done) => {
     // Unmatched requests (404) have no route pattern; static files match `/*`.
     const pattern = req.routeOptions.url;
-    if (req.method !== 'GET' || !pattern) {
+    // Successful responses only: a 401 or 500 must not be kept and replayed.
+    const ok = reply.statusCode >= 200 && reply.statusCode < 300;
+    if (req.method !== 'GET' || !pattern || !ok) {
       done();
       return;
     }
