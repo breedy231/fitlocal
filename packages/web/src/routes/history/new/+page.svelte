@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api } from '$lib/api';
+  import { api, OfflineError } from '$lib/api';
   import { goto } from '$app/navigation';
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
@@ -72,8 +72,13 @@
       clientKey = newBacklogKey();
       if (saved?.duplicate) showToast('Already saved', 'info');
       goto('/history');
-    } catch {
-      showToast('Failed to save workout. Nothing was saved; tap Save to try again.', 'error');
+    } catch (err) {
+      // The request may have reached the server even though no reply came back.
+      // Saving again is safe: the key makes the server return the same workout.
+      // (api() already shows its own toast when the device is offline.)
+      if (!(err instanceof OfflineError)) {
+        showToast('Could not confirm the save. Tap Save again. It will not make a duplicate.', 'error');
+      }
     } finally {
       saving = false;
     }
