@@ -10,7 +10,7 @@
   import { showToast } from '$lib/toast';
   import { createLatestGuard } from '$lib/latest-request';
   import { kgToLbs } from '$lib/workout/weight-units';
-  import { startExercisesFromGenerated } from '$lib/workout/start-payload';
+  import { startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
     GeneratedWorkout,
@@ -429,14 +429,7 @@
           date: now,
           notes: `Routine: ${routineDetail.name}`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: resolvedExercises.map((ex, i) => ({
-            exerciseId: ex.exerciseId,
-            displayOrder: i,
-            sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-              reps: ex.suggestedReps ?? (parseInt(ex.targetReps) || 10),
-              weightKg: ex.suggestedWeightKg ?? 0,
-            })),
-          })),
+          exercises: startExercisesFromPlan(resolvedExercises, (reps) => parseInt(reps ?? '') || 10),
         }),
       });
 
@@ -454,13 +447,6 @@
       localStorage.setItem('fitlocal-duration', String(min));
     }
     if (dayType) generate();
-  }
-
-  function parseTargetReps(reps: string | null): number {
-    if (!reps) return 10;
-    if (/amrap/i.test(reps)) return 1;
-    const num = parseInt(reps);
-    return isNaN(num) ? 10 : num;
   }
 
   async function startProgramWorkout() {
@@ -495,14 +481,7 @@
           date: now,
           notes: `${activeProgram.program.name} — ${activeProgram.day.name}`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: resolvedExercises.map((ex, i) => ({
-            exerciseId: ex.exerciseId,
-            displayOrder: i,
-            sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-              reps: ex.suggestedReps ?? parseTargetReps(ex.targetReps),
-              weightKg: ex.suggestedWeightKg ?? 0,
-            })),
-          })),
+          exercises: startExercisesFromPlan(resolvedExercises),
         }),
       });
 
