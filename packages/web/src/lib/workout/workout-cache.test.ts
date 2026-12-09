@@ -164,6 +164,16 @@ describe('createSetSync', () => {
     expect(sync.dirty).toEqual({});
   });
 
+  it('isDirty is true only between an edit and its confirmed save', async () => {
+    const { sync } = setup(async () => set(1));
+    const s = set(1);
+    expect(sync.isDirty(s)).toBe(false);
+    sync.mark(s);
+    expect(sync.isDirty(s)).toBe(true);
+    await sync.save(s);
+    expect(sync.isDirty(s)).toBe(false);
+  });
+
   it('a save queued offline (resolves undefined) keeps the set dirty', async () => {
     const { sync } = setup(async () => undefined);
     const s = set(1);

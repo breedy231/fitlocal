@@ -325,6 +325,7 @@
     request: api,
     saveSet,
     markDirty,
+    isDirty: setSync.isDirty,
     forgetSet: setSync.forget,
     toastError: (message) => showToast(message, 'error'),
   };

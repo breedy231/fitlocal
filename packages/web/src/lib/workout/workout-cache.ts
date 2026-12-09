@@ -100,6 +100,7 @@ export function createSetSync(
       onChange();
     },
     forget(setId: number): void { delete dirty[setId]; },
+    isDirty(set: SetData): boolean { return dirty[set.id] != null; },
     /**
      * Save a set's current values. Clears its dirty mark once the server has
      * them, unless it was edited again while the request was in flight. A write

@@ -37,6 +37,23 @@ const updateSetBody = {
   properties: setFields,
 } as const;
 
+// Apply a PUT/PATCH body to a set. One guard: a set measured by the Apple Watch
+// (source = 'apple_health') keeps its distance when the body says
+// `distanceMeters: null`. The log page sends every field on a save, and its
+// copy of the set can predate the Watch's write, so that null is a stale blank,
+// not a request to clear. A real number still overwrites.
+function updateSet(id: number, body: Record<string, unknown>) {
+  const existing = db.select().from(schema.sets).where(eq(schema.sets.id, id)).get();
+  if (!existing) return undefined;
+  const changes = { ...body };
+  if (existing.source === 'apple_health' && changes.distanceMeters === null) {
+    delete changes.distanceMeters;
+    // Nothing else to write: the set is already what the caller should see.
+    if (Object.keys(changes).length === 0) return existing;
+  }
+  return db.update(schema.sets).set(changes).where(eq(schema.sets.id, id)).returning().get();
+}
+
 export async function setRoutes(app: FastifyInstance) {
   // Add set to a workout exercise
   app.post<{
@@ -51,7 +68,7 @@ export async function setRoutes(app: FastifyInstance) {
   // Update set (PUT)
   app.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/sets/:id', { schema: { params: idParams, body: updateSetBody } }, async (req, reply) => {
     const id = parseInt(req.params.id);
-    const result = db.update(schema.sets).set(req.body).where(eq(schema.sets.id, id)).returning().get();
+    const result = updateSet(id, req.body);
     if (!result) return reply.status(404).send({ error: 'Not found' });
     touchWorkoutEnd(result.workoutExerciseId);
     return result;
@@ -60,7 +77,7 @@ export async function setRoutes(app: FastifyInstance) {
   // Update set (PATCH)
   app.patch<{ Params: { id: string }; Body: { reps?: number; weightKg?: number; rpe?: number; durationSeconds?: number; distanceMeters?: number; resistance?: number } }>('/sets/:id', { schema: { params: idParams, body: updateSetBody } }, async (req, reply) => {
     const id = parseInt(req.params.id);
-    const result = db.update(schema.sets).set(req.body).where(eq(schema.sets.id, id)).returning().get();
+    const result = updateSet(id, req.body);
     if (!result) return reply.status(404).send({ error: 'Not found' });
     touchWorkoutEnd(result.workoutExerciseId);
     return result;
