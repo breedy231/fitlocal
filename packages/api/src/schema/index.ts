@@ -1,5 +1,23 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, customType } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
+import { parseStringList } from '../lib/json-list.js';
+
+// A TEXT column holding a JSON array of strings. Writes are the same JSON text
+// Drizzle's json text mode wrote. Reads never throw: that mode is a bare
+// JSON.parse, so one malformed row 500ed every query that returned it.
+// Unreadable text or non-array JSON reads [], like the raw-SQL paths
+// (parseStringList). SQL NULL never reaches fromDriver and reads null.
+const jsonStringList = customType<{ data: string[]; driverData: string }>({
+  dataType() {
+    return 'text';
+  },
+  toDriver(value) {
+    return JSON.stringify(value);
+  },
+  fromDriver(raw) {
+    return parseStringList(raw);
+  },
+});
 
 export const workouts = sqliteTable('workouts', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -17,9 +35,9 @@ export const workouts = sqliteTable('workouts', {
 export const exercises = sqliteTable('exercises', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull().unique(),
-  primaryMuscles: text('primary_muscles', { mode: 'json' }).$type<string[]>().default(sql`'[]'`),
-  secondaryMuscles: text('secondary_muscles', { mode: 'json' }).$type<string[]>().default(sql`'[]'`),
-  equipment: text('equipment', { mode: 'json' }).$type<string[]>().default(sql`'[]'`),
+  primaryMuscles: jsonStringList('primary_muscles').default(sql`'[]'`),
+  secondaryMuscles: jsonStringList('secondary_muscles').default(sql`'[]'`),
+  equipment: jsonStringList('equipment').default(sql`'[]'`),
   movementType: text('movement_type'),
   description: text('description'),
   imageUrl: text('image_url'),
