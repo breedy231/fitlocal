@@ -9,6 +9,7 @@
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
   import { createLatestGuard } from '$lib/latest-request';
+  import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
   import { kgToLbs } from '$lib/workout/weight-units';
   import { startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
@@ -185,6 +186,27 @@
       showToast(e.message || 'Failed to start workout', 'error');
     } finally {
       starting = false;
+    }
+  }
+
+  // "+ Add cardio": add a real cardio exercise from the catalog (an id the
+  // server knows), so Start can create it.
+  let addingCardio = $state(false);
+  async function addCardio() {
+    if (!workout || addingCardio) return;
+    addingCardio = true;
+    try {
+      const catalog = await api<{ id: number; name: string }[]>('/exercises');
+      const picked = pickCardioExercise(catalog, workout.exercises.map((e) => e.id));
+      if (!picked) {
+        showToast('No cardio exercise to add', 'error');
+        return;
+      }
+      workout.exercises = [...workout.exercises, cardioBlockToAdd(picked)];
+    } catch (e: any) {
+      showToast(e.message || 'Could not add cardio', 'error');
+    } finally {
+      addingCardio = false;
     }
   }
 
@@ -887,14 +909,8 @@
           Cardio: ~{Math.round(estimatedCardioMin)} min — below 45 min target
         </span>
         <button
-          onclick={() => {
-            if (!workout) return;
-            workout.exercises = [...workout.exercises, {
-              id: 0, name: 'Treadmill', suggestedSets: 1, suggestedReps: 1,
-              suggestedWeightKg: 0, lastPerformedDaysAgo: 0, isFocus: false,
-              isCardio: true, suggestedDurationSec: 2700, restSeconds: 0,
-            }];
-          }}
+          onclick={addCardio}
+          disabled={addingCardio}
           class="ml-3 text-xs px-2 py-0.5 rounded-lg bg-yellow-500/20 text-yellow-300 hover:bg-yellow-500/30 transition-colors"
         >+ Add cardio</button>
       </div>
