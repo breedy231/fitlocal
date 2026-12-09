@@ -38,12 +38,12 @@ jobs:
       APP: fitlocal-app
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
         with:
           # The commit CI tested, not whatever main is now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1 (1.6)
 
       # A deploy restarts the single machine and can drop sets being logged (#60).
       # Wait while a workout is in progress: check every 10 min, for up to 2 hours.
@@ -74,6 +74,7 @@ jobs:
           echo "PREVIOUS_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Deploy
+        id: deploy
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --app "$APP" --remote-only
@@ -88,8 +89,11 @@ jobs:
           echo "::error::/api/health did not return 200 within 2 minutes of the deploy"
           exit 1
 
+      # Runs when the deploy itself fails (flyctl waits on Fly's health checks, and
+      # a failure there skips the Health check step) or when the Health check
+      # step fails. PREVIOUS_IMAGE is recorded before the deploy starts.
       - name: Roll back to the previous image
-        if: failure() && steps.health.outcome == 'failure' && env.PREVIOUS_IMAGE != ''
+        if: failure() && (steps.deploy.outcome == 'failure' || steps.health.outcome == 'failure') && env.PREVIOUS_IMAGE != ''
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |

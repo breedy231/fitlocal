@@ -15,9 +15,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (v4.4.0)
         with:
           node-version: '20'
           cache: 'npm'
@@ -75,18 +75,29 @@ jobs:
 
       # The other half of fail-closed auth: with no key, production must exit
       # instead of serving the API open.
-      - name: Boot is refused without an API key
+      - name: Boot is refused without a usable API key
         run: |
-          if NODE_ENV=production DATABASE_PATH="$RUNNER_TEMP/nokey.db" PORT=3002 \
-            timeout 20 node packages/api/dist/server.js > "$RUNNER_TEMP/nokey.log" 2>&1; then
-            echo "::error::Server exited 0 in production with no FITLOCAL_API_KEY"
-            exit 1
-          elif [ $? -eq 124 ]; then
-            echo "::error::Server kept running in production with no FITLOCAL_API_KEY"
-            exit 1
-          fi
-          grep -q 'FATAL: FITLOCAL_API_KEY is not set' "$RUNNER_TEMP/nokey.log"
-          echo "Server refused to start without FITLOCAL_API_KEY."
+          # $1 = label, $2 = key (may be empty), $3 = log line the server must print
+          refuse() {
+            log="$RUNNER_TEMP/refuse-$1.log"
+            if FITLOCAL_API_KEY="$2" NODE_ENV=production DATABASE_PATH="$RUNNER_TEMP/refuse-$1.db" PORT=3002 \
+              timeout 20 node packages/api/dist/server.js > "$log" 2>&1; then
+              echo "::error::Server exited 0 in production with a $1 FITLOCAL_API_KEY"
+              exit 1
+            elif [ $? -eq 124 ]; then
+              echo "::error::Server kept running in production with a $1 FITLOCAL_API_KEY"
+              exit 1
+            fi
+            if ! grep -q "$3" "$log"; then
+              echo "::error::Server exited with a $1 key, but not with the expected message"
+              cat "$log"
+              exit 1
+            fi
+            echo "Server refused to start with a $1 FITLOCAL_API_KEY."
+          }
+          refuse missing "" 'FATAL: FITLOCAL_API_KEY is not set'
+          # 31 characters: one under the minimum.
+          refuse short "short-dummy-key-0123456789abcde" 'FATAL: FITLOCAL_API_KEY is too short'
 
       - name: Run API unit tests
         run: npm run test:run -w packages/api
