@@ -6,6 +6,7 @@ import { idParams } from '../lib/http.js';
 import { parseStringList } from '../lib/json-list.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
 import { PERFORMED_SET } from '../lib/performed-sets.js';
+import { backlogWorkoutBody, saveBacklogWorkout, type BacklogBody } from '../lib/backlog.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // additionalProperties: false strips unknown keys (incl. id / parent ids).
@@ -128,6 +129,9 @@ const createSetForExerciseBody = {
     weightKg: { type: ['number', 'null'] },
     isWarmup: { type: ['boolean', 'null'] },
     multiplier: { type: ['number', 'null'] },
+    // The history edit page adds sets to a workout that already happened, so it
+    // sends completed: true. The live log page omits it (a new set starts unticked).
+    completed: { type: ['boolean', 'null'] },
   },
 } as const;
 
@@ -463,6 +467,16 @@ export async function workoutRoutes(app: FastifyInstance) {
     return reply.status(201).send(result);
   });
 
+  // Back-log a workout that already happened: one transaction, safe to retry
+  // (clientKey), never live, sets saved as completed. See lib/backlog.ts.
+  app.post<{ Body: BacklogBody }>('/workouts/backlog', { schema: { body: backlogWorkoutBody } }, async (req, reply) => {
+    const result = saveBacklogWorkout(req.body);
+    if (result.status === 'unknown_exercise') {
+      return reply.status(400).send({ error: `Unknown exerciseId ${result.exerciseId}` });
+    }
+    return reply.status(result.status === 'created' ? 201 : 200).send({ ...result.workout, duplicate: result.status === 'duplicate' });
+  });
+
   // Update workout (PUT)
   app.put<{ Params: { id: string }; Body: { date?: string; locationProfile?: string; notes?: string; effortRating?: number; startedAt?: string; endedAt?: string } }>(
     '/workouts/:id',
@@ -684,7 +698,7 @@ export async function workoutRoutes(app: FastifyInstance) {
   // Add set to workout exercise
   app.post<{
     Params: { id: string };
-    Body: { reps?: number; weightKg?: number; isWarmup?: boolean; multiplier?: number };
+    Body: { reps?: number; weightKg?: number; isWarmup?: boolean; multiplier?: number; completed?: boolean };
   }>('/workout-exercises/:id/sets', { schema: { params: idParams, body: createSetForExerciseBody } }, async (req, reply) => {
     const workoutExerciseId = parseInt(req.params.id);
     const result = db

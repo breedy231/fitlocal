@@ -495,5 +495,16 @@ sqlite.exec(`
   );
 `);
 
+// Idempotency keys for back-logged workouts (POST /workouts/backlog). The client
+// generates one key per form; a retry with the same key returns the workout the
+// first attempt created. Deleting the workout frees its key (ON DELETE CASCADE).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS backlog_keys (
+    client_key TEXT PRIMARY KEY,
+    workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
 console.log('Database migrated successfully');
 sqlite.close();

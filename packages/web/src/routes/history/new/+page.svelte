@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
+  import { buildBacklogRequest, newBacklogKey } from '$lib/workout/backlog';
 
   interface LocalSet {
     tempId: number;
@@ -15,8 +16,6 @@
     name: string;
     sets: LocalSet[];
   }
-
-  const KG_TO_LBS = 2.20462;
 
   let date = $state((() => { const _d = new Date(); return `${_d.getFullYear()}-${String(_d.getMonth()+1).padStart(2,'0')}-${String(_d.getDate()).padStart(2,'0')}`; })());
   let exercises: LocalExercise[] = $state([]);
@@ -51,41 +50,30 @@
     exercises = exercises.filter((_, i) => i !== exerciseIdx);
   }
 
+  // One key per form: if a save's response is lost and Save is tapped again,
+  // the server returns the workout the first attempt created (no duplicate).
+  let clientKey = newBacklogKey();
+
   async function saveWorkout() {
+    if (saving) return;
     if (exercises.length === 0) {
       showToast('Add at least one exercise', 'info');
       return;
     }
     saving = true;
     try {
-      // Create workout
-      const workout = await api<{ id: number }>('/workouts', {
+      // One request, one transaction on the server: the workout is saved whole
+      // or not at all. Back-logged sets are stored as done, and the workout is
+      // never "live" (no heart-rate window, no deploy hold), even dated today.
+      const saved = await api<{ id: number; duplicate?: boolean }>('/workouts/backlog', {
         method: 'POST',
-        body: JSON.stringify({ date }),
+        body: JSON.stringify(buildBacklogRequest(date, clientKey, exercises)),
       });
-
-      // Add exercises and sets
-      for (let i = 0; i < exercises.length; i++) {
-        const ex = exercises[i];
-        const we = await api<{ id: number }>(`/workouts/${workout.id}/exercises`, {
-          method: 'POST',
-          body: JSON.stringify({ exerciseId: ex.exerciseId, displayOrder: i }),
-        });
-
-        for (const set of ex.sets) {
-          await api(`/workout-exercises/${we.id}/sets`, {
-            method: 'POST',
-            body: JSON.stringify({
-              reps: set.reps,
-              weightKg: set.weightLbs / KG_TO_LBS,
-            }),
-          });
-        }
-      }
-
+      clientKey = newBacklogKey();
+      if (saved?.duplicate) showToast('Already saved', 'info');
       goto('/history');
     } catch {
-      showToast('Failed to save workout', 'error');
+      showToast('Failed to save workout. Nothing was saved; tap Save to try again.', 'error');
     } finally {
       saving = false;
     }

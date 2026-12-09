@@ -42,6 +42,15 @@ describe('importObsidianWorkout', () => {
     t.cleanup();
   });
 
+  it('saves every imported set as completed (an import records work that was done)', () => {
+    const t = createTestDb();
+    importObsidianWorkout(t.db, BLOCK);
+    const allSets = t.db.select().from(schema.sets).all();
+    expect(allSets.length).toBeGreaterThan(0);
+    expect(allSets.every((s) => s.completed === true)).toBe(true);
+    t.cleanup();
+  });
+
   it('maps a cardio set: minutes → seconds and miles → meters', () => {
     const t = createTestDb();
     importObsidianWorkout(t.db, BLOCK);
