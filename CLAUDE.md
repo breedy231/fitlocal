@@ -68,6 +68,7 @@ POST   /workouts/:id/exercises            → add exercise {exerciseId, displayO
 POST   /sets                              → create set {workoutExerciseId, reps?, weightKg?, ...}
 PATCH  /sets/:id                          → update set {reps?, weightKg?, durationSeconds?, distanceMeters?, resistance?, completed?}
 POST   /health/sync                       → upsert today's health {bodyWeightLbs?, hrv?, sleepHours?, steps?, calories?, proteinG?}
+POST   /health/auto-export                → Health Auto Export app's REST JSON as-is (steps only so far; HEALTHKIT.md)
 POST   /health-snapshots                  → insert health row {date, bodyWeightKg?, ...}
 GET    /exercises                          → all exercises (no query filtering — filter client-side)
 ```
