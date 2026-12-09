@@ -36,6 +36,31 @@ export function debounce(fn: () => void, ms: number): { call: () => void; cancel
 }
 
 /**
+ * One pending timeout per key. `schedule` replaces the key's pending run,
+ * `cancel` drops it. The log page keys the delayed auto-collapse of a finished
+ * exercise by exercise id, so un-ticking a set can call it off.
+ */
+export function createKeyedTimers<K = number>(): { schedule: (key: K, fn: () => void, ms: number) => void; cancel: (key: K) => void; cancelAll: () => void } {
+  const timers = new Map<K, ReturnType<typeof setTimeout>>();
+  const cancel = (key: K) => {
+    const timer = timers.get(key);
+    if (timer !== undefined) clearTimeout(timer);
+    timers.delete(key);
+  };
+  return {
+    schedule(key, fn, ms) {
+      cancel(key);
+      timers.set(key, setTimeout(() => { timers.delete(key); fn(); }, ms));
+    },
+    cancel,
+    cancelAll() {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    },
+  };
+}
+
+/**
  * Stamp the session end time so HR samples can later be mapped to this
  * workout's window (#68). Fired on visibilitychange→hidden; `keepalive` lets
  * the PATCH survive a backgrounding / PWA swipe-kill (iOS never fires

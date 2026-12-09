@@ -25,7 +25,7 @@
   import { readCachedWorkout, writeCachedWorkout, reapplyLocalEdits, initWorkout, createSetSync } from '$lib/workout/workout-cache';
   import { buildSwapRequest, buildAddRequest, newLocalExercise, buildAddSetRequest, insertSet, allSetsDone, sinkCompleted } from '$lib/workout/exercise-ops';
   import { createSwapCandidates, createExerciseHistory, loadAllLastPerformance, fetchLastSets } from '$lib/workout/exercise-lookups.svelte';
-  import { persistOnHide, debounce, stampWorkoutEnded } from '$lib/workout/page-lifecycle';
+  import { persistOnHide, debounce, stampWorkoutEnded, createKeyedTimers } from '$lib/workout/page-lifecycle';
   import { deleteSet, removeUnfinished, completeAndFinish, type FinishDeps } from '$lib/workout/finish-flow';
   import ExerciseGroups from '$lib/workout/ExerciseGroups.svelte';
   import MobilityGroup from '$lib/workout/MobilityGroup.svelte';
@@ -180,6 +180,7 @@
   onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded($page.params.id, workout?.date, api)));
 
   onDestroy(() => {
+    collapseTimers.cancelAll();
     debouncedSave.cancel();
     saveWorkoutState();
   });
@@ -205,8 +206,13 @@
     }, delayMs);
   }
 
+  // Delayed auto-collapse of a finished exercise, keyed by exercise id so
+  // un-ticking a set inside the delay calls it off.
+  const collapseTimers = createKeyedTimers();
+
   async function toggleComplete(set: SetData, ex: WorkoutExercise) {
     set.completed = !set.completed;
+    if (!set.completed) collapseTimers.cancel(ex.id);
     markDirty(set);
     // Cache locally immediately so state survives app exit
     saveWorkoutState();
@@ -234,7 +240,7 @@
 
     // Auto-collapse when all sets complete — delay is longer for strength so user can tap RIR
     if (allSetsDone(ex) && workout) {
-      setTimeout(() => {
+      collapseTimers.schedule(ex.id, () => {
         ex.expanded = false;
         // Re-order: move completed exercises below incomplete ones (preserve order within each group)
         workout!.exercises = sinkCompleted(workout!.exercises);

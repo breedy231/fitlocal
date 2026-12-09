@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { debounce, persistOnHide, stampWorkoutEnded } from './page-lifecycle';
+import { createKeyedTimers, debounce, persistOnHide, stampWorkoutEnded } from './page-lifecycle';
 
 function fakeTarget() {
   const handlers = new Map<string, Set<() => void>>();
@@ -113,5 +113,66 @@ describe('stampWorkoutEnded', () => {
     expect(request).not.toHaveBeenCalled();
     expect(() => stampWorkoutEnded('7', '2026-01-02', request, noon)).not.toThrow();
     await Promise.resolve();
+  });
+});
+
+describe('createKeyedTimers', () => {
+  // Ticking an exercise's last set schedules its collapse 4 s later. Un-ticking
+  // within those 4 s used to leave the timer running, so the card collapsed anyway.
+  it('a cancelled timer never fires', () => {
+    vi.useFakeTimers();
+    try {
+      const timers = createKeyedTimers();
+      const collapse = vi.fn();
+      timers.schedule(1, collapse, 4000);
+      vi.advanceTimersByTime(2000);
+      timers.cancel(1);
+      vi.advanceTimersByTime(10_000);
+      expect(collapse).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fires once after the delay, and rescheduling a key replaces its pending run', () => {
+    vi.useFakeTimers();
+    try {
+      const timers = createKeyedTimers();
+      const first = vi.fn();
+      const second = vi.fn();
+      timers.schedule(1, first, 4000);
+      vi.advanceTimersByTime(3000);
+      timers.schedule(1, second, 4000);
+      vi.advanceTimersByTime(3999);
+      expect(second).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keys are independent, cancelling an unknown key is harmless, and cancelAll clears the rest', () => {
+    vi.useFakeTimers();
+    try {
+      const timers = createKeyedTimers();
+      const a = vi.fn();
+      const b = vi.fn();
+      const c = vi.fn();
+      timers.schedule(1, a, 100);
+      timers.schedule(2, b, 100);
+      timers.cancel(1);
+      timers.cancel(99);
+      vi.advanceTimersByTime(100);
+      expect(a).not.toHaveBeenCalled();
+      expect(b).toHaveBeenCalledTimes(1);
+      timers.schedule(3, c, 100);
+      timers.cancelAll();
+      vi.advanceTimersByTime(1000);
+      expect(c).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
