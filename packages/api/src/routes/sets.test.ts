@@ -258,6 +258,29 @@ describe('sets measured by Apple Health', () => {
     expect(dbSet(id)).toEqual({ reps: 31, distanceMeters: 4200, resistance: null, completed: 1 });
   });
 
+  // Review follow-up: with null ignored, a wrong Apple distance could never be
+  // removed. The history edit page sends clearDistance when the user empties the box.
+  it('clearDistance: true clears the Apple distance, on PATCH and PUT, and is not stored as a column', async () => {
+    for (const method of ['PATCH', 'PUT'] as const) {
+      const id = seedAppleSet();
+      const res = await app.inject({ method, url: `/sets/${id}`, payload: { reps: 31, distanceMeters: null, clearDistance: true } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().distanceMeters).toBeNull();
+      expect(res.json().clearDistance).toBeUndefined();
+      expect(dbSet(id)).toEqual({ reps: 31, distanceMeters: null, resistance: null, completed: 1 });
+    }
+  });
+
+  it('clearDistance alone is enough, and clearDistance: false changes nothing', async () => {
+    const id = seedAppleSet();
+    const kept = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { distanceMeters: null, clearDistance: false } });
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json().distanceMeters).toBe(4200);
+    const cleared = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { clearDistance: true } });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().distanceMeters).toBeNull();
+  });
+
   it('an explicit new distance still overwrites, and a manual set can still be cleared with null', async () => {
     const id = seedAppleSet();
     const res = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { distanceMeters: 5000 } });

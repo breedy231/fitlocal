@@ -30,27 +30,33 @@ const createSetBody = {
 
 // minProperties: a body that strips down to {} would make Drizzle's .set({})
 // throw — reject it as a 400 instead.
+// clearDistance is not a column: it is the history edit page saying the user
+// emptied the distance box on purpose (see updateSet).
 const updateSetBody = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
-  properties: setFields,
+  properties: { ...setFields, clearDistance: { type: 'boolean' } },
 } as const;
 
 // Apply a PUT/PATCH body to a set. One guard: a set measured by the Apple Watch
 // (source = 'apple_health') keeps its distance when the body says
-// `distanceMeters: null`. The log page sends every field on a save, and its
-// copy of the set can predate the Watch's write, so that null is a stale blank,
-// not a request to clear. A real number still overwrites.
+// `distanceMeters: null`. A log page with an old cached copy of the set can
+// still send that null as a stale blank, not as a request to clear. A real
+// number still overwrites, and `clearDistance: true` (the history edit page,
+// when the user empties the box) clears it.
 function updateSet(id: number, body: Record<string, unknown>) {
   const existing = db.select().from(schema.sets).where(eq(schema.sets.id, id)).get();
   if (!existing) return undefined;
-  const changes = { ...body };
-  if (existing.source === 'apple_health' && changes.distanceMeters === null) {
+  const { clearDistance, ...changes } = body;
+  if (clearDistance === true) {
+    changes.distanceMeters = null;
+  } else if (existing.source === 'apple_health' && changes.distanceMeters === null) {
     delete changes.distanceMeters;
-    // Nothing else to write: the set is already what the caller should see.
-    if (Object.keys(changes).length === 0) return existing;
   }
+  // Only a dropped key can empty the body here (the schema rejects {}): the
+  // set is already what the caller should see.
+  if (Object.keys(changes).length === 0 && Object.keys(body).length > 0) return existing;
   return db.update(schema.sets).set(changes).where(eq(schema.sets.id, id)).returning().get();
 }
 
