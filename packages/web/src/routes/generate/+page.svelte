@@ -8,6 +8,7 @@
   import ExerciseSearchSheet from '$lib/workout/ExerciseSearchSheet.svelte';
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
+  import { createLatestGuard } from '$lib/latest-request';
   import { startExercisesFromGenerated } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
@@ -143,15 +144,21 @@
     return `${min} min`;
   }
 
+  // Fast taps between day types (or profile / duration changes) overlap
+  // requests; only the latest one may fill in the workout.
+  const generateGuard = createLatestGuard();
+
   async function generate() {
+    const isCurrent = generateGuard.begin();
     loading = true;
     workout = null;
     try {
-      workout = await api<GeneratedWorkout>(`/generate-workout?dayType=${dayType}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`);
+      const generated = await api<GeneratedWorkout>(`/generate-workout?dayType=${dayType}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`);
+      if (isCurrent()) workout = generated;
     } catch (e: any) {
-      showToast(e.message || 'Failed to generate workout — is the server running?', 'error');
+      if (isCurrent()) showToast(e.message || 'Failed to generate workout — is the server running?', 'error');
     } finally {
-      loading = false;
+      if (isCurrent()) loading = false;
     }
   }
 
@@ -207,6 +214,9 @@
         `/generate-workout?dayType=${type}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`
       );
 
+      // A generate() still in flight must not replace what is being started.
+      generateGuard.begin();
+      loading = false;
       // Show the exercises so the user can see what they're about to do
       dayType = type;
       lastDayType = type;
