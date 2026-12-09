@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { generateWorkout, generateFromProgram, DAY_TYPE_MUSCLES, type ProgramExerciseInput } from '../lib/generator.js';
+import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, type ProgramExerciseInput } from '../lib/generator.js';
 import { computeProgressionBatch } from '../lib/progression.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
@@ -112,7 +112,7 @@ export async function generateRoutes(app: FastifyInstance) {
 
   // Replace a single exercise with an alternative of the same muscle group
   app.get<{
-    Querystring: { exerciseId: string; dayType?: string; equipment?: string; profileId?: string; excludeIds?: string };
+    Querystring: { exerciseId: string; dayType?: string; equipment?: string; profileId?: string; excludeIds?: string; duration?: string };
   }>('/generate-workout/replace', async (req, reply) => {
     const exerciseId = parseInt(req.query.exerciseId);
     const equipmentList = resolveEquipment(req.query.profileId, req.query.equipment || 'full');
@@ -222,6 +222,8 @@ export async function generateRoutes(app: FastifyInstance) {
       db
     );
 
+    const cardioDuration = cardioDurationSecFor(req.query.duration ? parseInt(req.query.duration) : undefined);
+
     const now = Date.now();
     const enriched = candidates.map(e => {
       const lastDate = lastDates.get(e.id);
@@ -231,20 +233,24 @@ export async function generateRoutes(app: FastifyInstance) {
       }
 
       const prog = progressionMap.get(e.id)!;
+      // Same shape the generator gives cardio (generator.ts buildExercise): one
+      // set, no weight or rep target, and the planned duration.
+      const altIsCardio = CARDIO_PATTERN.test(e.name);
 
       return {
         id: e.id,
         name: e.name,
-        suggestedSets: prog.sets,
-        suggestedReps: prog.reps,
-        suggestedWeightKg: prog.weightKg,
+        suggestedSets: altIsCardio ? 1 : prog.sets,
+        suggestedReps: altIsCardio ? 1 : prog.reps,
+        suggestedWeightKg: altIsCardio ? 0 : prog.weightKg,
         lastPerformedDaysAgo: Math.round(daysSince * 10) / 10,
         isFocus: false,
-        isCardio: false,
+        isCardio: altIsCardio,
         restSeconds: e.rest_seconds ?? 60,
-        progression: prog.directive,
-        ...(prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
-        repRange: { min: prog.repRange.min, max: prog.repRange.max },
+        progression: altIsCardio ? undefined : prog.directive,
+        ...(!altIsCardio && prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
+        repRange: altIsCardio ? undefined : { min: prog.repRange.min, max: prog.repRange.max },
+        ...(altIsCardio ? { suggestedDurationSec: cardioDuration } : {}),
         // The log page keeps this on the swapped-in exercise (the summary groups by it).
         primaryMuscles: parseStringList(e.primary_muscles),
         _daysSince: daysSince,

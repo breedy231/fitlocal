@@ -244,7 +244,7 @@
     try {
       const excludeIds = workout.exercises.map(e => e.id).join(',');
       const result = await api<GenerateReplaceResponse>(
-        `/generate-workout/replace?exerciseId=${exerciseId}&dayType=${dayType}&profileId=${selectedProfileId}&excludeIds=${excludeIds}`
+        `/generate-workout/replace?exerciseId=${exerciseId}&dayType=${dayType}&profileId=${selectedProfileId}&excludeIds=${excludeIds}&duration=${duration}`
       );
       swapAlternatives = result.alternatives;
     } catch (e: any) {

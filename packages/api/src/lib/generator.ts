@@ -130,6 +130,11 @@ const DURATION_PROFILES: Record<number, DurationProfile> = {
   120: { maxStrength: 13, coreCount: 3, cardioDurationSec: 1800 },
 };
 
+/** Planned length of a generated cardio block for a session of `minutes` (default 60). */
+export function cardioDurationSecFor(minutes?: number): number {
+  return getDurationProfile(minutes).cardioDurationSec;
+}
+
 function getDurationProfile(minutes?: number): DurationProfile {
   if (!minutes) return DURATION_PROFILES[60];
   return DURATION_PROFILES[minutes] ?? DURATION_PROFILES[60];
