@@ -267,15 +267,28 @@ describe('/health-snapshots', () => {
     expect(res.json().id).not.toBe(999_999);
   });
 
-  // BUG (routes/health.ts POST /health-snapshots + migrate.ts health_snapshots):
-  // the table has no UNIQUE constraint on `date` and this route always INSERTs,
-  // so logging a second value for a day that already has a row (say a weigh-in
-  // after the morning Health sync) makes a second row for that date. Readers
-  // that take "the row for a date" then see either one, and /health/sync's
-  // UPDATE ... WHERE date = ? rewrites both.
-  it.fails('BUG: a second POST for the same date does not create a second row for that day', async () => {
-    await post('/health/sync-batch', { snapshots: [{ date: '2099-07-04', steps: 1000 }] });
-    await post('/health-snapshots', { date: '2099-07-04', bodyWeightKg: 100 });
+  it('a POST for a day that already has a row merges into it: no second row, nothing erased', async () => {
+    await post('/health/sync-batch', { snapshots: [{ date: '2099-07-04', steps: 1000, calories: 3000 }] });
+    const res = await post('/health-snapshots', { date: '2099-07-04', bodyWeightKg: 100, calories: null });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ date: '2099-07-04', steps: 1000, calories: 3000, bodyWeightKg: 100 });
     expect(rowFor('2099-07-04')).toHaveLength(1);
+    expect(rowFor('2099-07-04')[0]).toMatchObject({ steps: 1000, calories: 3000, body_weight_kg: 100 });
+  });
+
+  it('posting the same day twice keeps one row with the latest values', async () => {
+    const first = await post('/health-snapshots', { date: '2099-07-05', bodyWeightKg: 100, bodyFatPct: 0.5 });
+    expect(first.statusCode).toBe(201);
+    const second = await post('/health-snapshots', { date: '2099-07-05', bodyWeightKg: 200 });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().id).toBe(first.json().id);
+    expect(rows().map(r => [r.date, r.body_weight_kg, r.body_fat_pct])).toEqual([['2099-07-05', 200, 50]]);
+  });
+
+  it('a POST with only a date for an existing day changes nothing', async () => {
+    await post('/health-snapshots', { date: '2099-07-06', steps: 1000 });
+    const res = await post('/health-snapshots', { date: '2099-07-06' });
+    expect(res.statusCode).toBe(200);
+    expect(rows().map(r => [r.date, r.steps])).toEqual([['2099-07-06', 1000]]);
   });
 });

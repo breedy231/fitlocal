@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } from '../lib/health-xml-parser.js';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
@@ -137,6 +137,28 @@ export async function healthRoutes(app: FastifyInstance) {
     };
   }>('/health-snapshots', { schema: { body: healthSnapshotBody } }, async (req, reply) => {
     const values = { ...req.body, bodyFatPct: normalizeBodyFatPct(req.body.bodyFatPct) ?? undefined };
+    // One row per day: when the day already has a row (from a Health sync, say),
+    // merge the fields sent into it instead of inserting a second row. Like
+    // /health/sync, a null or missing field leaves the stored value alone.
+    const { date, ...fields } = values;
+    const existing = db
+      .select({ id: schema.healthSnapshots.id })
+      .from(schema.healthSnapshots)
+      .where(eq(schema.healthSnapshots.date, date))
+      .get();
+    if (existing) {
+      const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v != null));
+      if (Object.keys(patch).length > 0) {
+        db.update(schema.healthSnapshots).set(patch).where(eq(schema.healthSnapshots.date, date)).run();
+      }
+      const merged = db
+        .select()
+        .from(schema.healthSnapshots)
+        .where(eq(schema.healthSnapshots.date, date))
+        .orderBy(schema.healthSnapshots.id)
+        .get();
+      return reply.status(200).send(merged);
+    }
     const result = db.insert(schema.healthSnapshots).values(values).returning().get();
     return reply.status(201).send(result);
   });

@@ -68,7 +68,7 @@ POST   /workouts/:id/exercises            → add exercise {exerciseId, displayO
 POST   /sets                              → create set {workoutExerciseId, reps?, weightKg?, ...}
 PATCH  /sets/:id                          → update set {reps?, weightKg?, durationSeconds?, distanceMeters?, resistance?, completed?}
 POST   /health/sync                       → upsert today's health {bodyWeightLbs?, hrv?, sleepHours?, steps?, calories?, proteinG?}
-POST   /health-snapshots                  → insert health row {date, bodyWeightKg?, ...}
+POST   /health-snapshots                  → upsert a day's health row by date {date, bodyWeightKg?, ...}; merges non-null fields (201 new, 200 merged)
 GET    /exercises                          → all exercises (no query filtering — filter client-side)
 ```
 
