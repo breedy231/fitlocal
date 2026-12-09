@@ -54,6 +54,17 @@ export interface PlanExercise {
 }
 
 /**
+ * Planned minutes for a program or routine exercise that is cardio (by
+ * CARDIO_PATTERN): the plan's number ("30", "20 min") or the default block.
+ * Null for anything that is not cardio. The preview and Start both use this.
+ */
+export function planCardioMinutes(ex: Pick<PlanExercise, 'exerciseName' | 'targetReps'>): number | null {
+  if (!CARDIO_PATTERN.test(ex.exerciseName)) return null;
+  const planned = parseInt(ex.targetReps ?? '');
+  return Number.isFinite(planned) && planned > 0 ? planned : DEFAULT_CARDIO_MINUTES;
+}
+
+/**
  * The `exercises` part of a POST /workouts/start body for a program day or a
  * routine. Cardio (by CARDIO_PATTERN) is one set whose reps are minutes: the
  * plan's number ("30", "20 min") or the default block. The API's suggestedReps
@@ -66,9 +77,8 @@ export function startExercisesFromPlan(
   targetRepsOf: (targetReps: string | null | undefined) => number = parseTargetReps,
 ): { exerciseId: number; displayOrder: number; sets: { reps: number; weightKg: number }[] }[] {
   return exercises.map((ex, i) => {
-    if (CARDIO_PATTERN.test(ex.exerciseName)) {
-      const planned = parseInt(ex.targetReps ?? '');
-      const minutes = Number.isFinite(planned) && planned > 0 ? planned : DEFAULT_CARDIO_MINUTES;
+    const minutes = planCardioMinutes(ex);
+    if (minutes !== null) {
       return { exerciseId: ex.exerciseId, displayOrder: i, sets: [{ reps: minutes, weightKg: 0 }] };
     }
     return {

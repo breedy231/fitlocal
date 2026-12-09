@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneratedExercise } from 'fitlocal-shared';
-import { DEFAULT_CARDIO_MINUTES, parseTargetReps, startExercisesFromPlan, startExercisesFromGenerated } from './start-payload';
+import { DEFAULT_CARDIO_MINUTES, parseTargetReps, planCardioMinutes, startExercisesFromPlan, startExercisesFromGenerated } from './start-payload';
 
 const gen = (over: Partial<GeneratedExercise>): GeneratedExercise => ({
   id: 1, name: 'Bench Press', suggestedSets: 3, suggestedReps: 8, suggestedWeightKg: 60,
@@ -82,6 +82,15 @@ describe('startExercisesFromPlan (program and routine starts)', () => {
       { exerciseId: 3, displayOrder: 2, sets: Array(2).fill({ reps: 1, weightKg: 0 }) },
       { exerciseId: 4, displayOrder: 3, sets: Array(3).fill({ reps: 10, weightKg: 10 }) },
     ]);
+  });
+
+  // The program/routine preview used to print cardio as "3 × 30" (sets × reps)
+  // while Start created one 30-minute set. The preview reads the same value.
+  it('planCardioMinutes is what the preview shows and what Start sends; null for strength', () => {
+    expect(planCardioMinutes({ exerciseName: 'Treadmill', targetReps: '30' })).toBe(30);
+    expect(planCardioMinutes({ exerciseName: 'Elliptical Trainer', targetReps: null })).toBe(15);
+    expect(planCardioMinutes({ exerciseName: 'Exercise Ball Crunch', targetReps: '15' })).toBeNull();
+    expect(planCardioMinutes({ exerciseName: 'Barbell Bench Press', targetReps: '5' })).toBeNull();
   });
 
   it('parseTargetReps: number, AMRAP, junk and missing', () => {

@@ -11,7 +11,7 @@
   import { createLatestGuard } from '$lib/latest-request';
   import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
   import { kgToLbs } from '$lib/workout/weight-units';
-  import { startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
+  import { planCardioMinutes, startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
     GeneratedWorkout,
@@ -662,7 +662,11 @@
           </div>
           <p class="font-medium mb-1 pr-24">{ex.exerciseName}</p>
           <div class="text-sm text-neutral-400">
-            {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+            {#if planCardioMinutes(ex) !== null}
+              {planCardioMinutes(ex)} min
+            {:else}
+              {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+            {/if}
             {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
               @ {kgToLbs(ex.suggestedWeightKg)} lbs
             {/if}
@@ -678,7 +682,7 @@
           {#if ex.notes}
             <p class="text-xs text-neutral-500 mt-1">{ex.notes}</p>
           {/if}
-          {#if ex.repRange}
+          {#if ex.repRange && planCardioMinutes(ex) === null}
             <span class="text-xs text-neutral-600 ml-2">target: {ex.repRange.min}–{ex.repRange.max} reps</span>
           {/if}
         </div>
@@ -759,7 +763,11 @@
             </div>
             <p class="font-medium mb-1 pr-24">{ex.exerciseName}</p>
             <div class="text-sm text-neutral-400">
-              {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+              {#if planCardioMinutes(ex) !== null}
+                {planCardioMinutes(ex)} min
+              {:else}
+                {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+              {/if}
               {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
                 @ {kgToLbs(ex.suggestedWeightKg)} lbs
               {/if}
@@ -770,7 +778,7 @@
             {#if !ex.exerciseId}
               <span class="text-xs text-amber-500/60 mt-1">Unmatched — will create new exercise</span>
             {/if}
-            {#if ex.repRange}
+            {#if ex.repRange && planCardioMinutes(ex) === null}
               <span class="text-xs text-neutral-600 mt-1">target: {ex.repRange.min}–{ex.repRange.max} reps</span>
             {/if}
           </div>
