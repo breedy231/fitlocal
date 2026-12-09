@@ -184,7 +184,7 @@ export async function challengeRoutes(app: FastifyInstance) {
 
   // Challenge history (badges)
   app.get('/challenges/history', async () => {
-    const rows = db.select().from(schema.challenges).orderBy(schema.challenges.month);
+    const rows = db.select().from(schema.challenges).orderBy(schema.challenges.month).all();
     return { challenges: rows };
   });
 }

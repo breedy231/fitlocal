@@ -325,19 +325,16 @@ describe('GET /challenges/current', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM challenges').get()).toEqual({ n: 1 });
   });
 
-  // BUG (routes/challenges.ts, GET /challenges/history): the handler returns
-  // `{ challenges: rows }` where `rows` is a Drizzle query that was never run
-  // (no .all() / await). Fastify then tries to serialise the query builder,
-  // which throws `TypeError: Converting circular structure to JSON` (seen by
-  // running the route with a logging error handler). Every request ends in a
-  // 500; with applyErrorHandler the client gets {"error":"Internal server error"}.
-  it.fails('BUG: GET /challenges/history lists past challenges', async () => {
-    sqlite
-      .prepare("INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES ('2099-11', 'sets', 'made up', 100, 'sets', 1)")
-      .run();
-    const res = await app.inject({ method: 'GET', url: '/challenges/history' });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().challenges.map((c: { month: string; completed: boolean }) => [c.month, c.completed])).toEqual([['2099-11', true]]);
+  it('GET /challenges/history lists past challenges, oldest month first', async () => {
+    expect((await get('/challenges/history')).challenges).toEqual([]);
+    const insert = sqlite.prepare('INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES (?, ?, ?, ?, ?, ?)');
+    insert.run('2099-11', 'sets', 'made up', 100, 'sets', 1);
+    insert.run('2099-10', 'workouts', 'made up', 10, 'workouts', 0);
+    const { challenges } = await get('/challenges/history');
+    expect(challenges.map((c: { month: string; completed: boolean; targetValue: number }) => [c.month, c.completed, c.targetValue])).toEqual([
+      ['2099-10', false, 10],
+      ['2099-11', true, 100],
+    ]);
   });
 
   it('a volume challenge sets its target in pounds, converted from kg in the database', async () => {
