@@ -22,7 +22,9 @@ export default defineConfig({
       : {}),
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        // 127.0.0.1, not localhost: the dev API binds IPv4 loopback only, and
+        // localhost can resolve to ::1 first.
+        target: 'http://127.0.0.1:3001',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },

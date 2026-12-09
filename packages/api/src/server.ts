@@ -27,11 +27,26 @@ import { reentryRoutes } from './routes/reentry.js';
 import { leanoutRoutes } from './routes/leanout.js';
 import { applyErrorHandler } from './lib/http.js';
 import { registerApi } from './lib/auth.js';
+import { registerCacheHeaders } from './lib/cache-control.js';
+import { ConfigError, resolveApiKey, resolveCorsOrigins, resolveHost } from './lib/config.js';
 import { sqlite } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === 'production';
 const port = Number(process.env.PORT) || 3001;
+
+// Bearer token auth. Production fails closed: with FITLOCAL_API_KEY missing or
+// too short the server exits here, before it runs migrations or opens a port,
+// rather than serve every route with no auth. Dev has no key (the dev web app
+// sends none, and routes have no /api prefix); it binds to loopback instead.
+let apiKey: string | undefined;
+try {
+  apiKey = resolveApiKey(process.env);
+} catch (err) {
+  if (!(err instanceof ConfigError)) throw err;
+  console.error(`FATAL: ${err.message}`);
+  process.exit(1);
+}
 
 // Run migrations on startup
 await import('./migrate.js');
@@ -40,8 +55,10 @@ const app = Fastify({ logger: true, bodyLimit: 10 * 1024 * 1024 }); // 10MB defa
 
 applyErrorHandler(app); // consistent 400/409/500 shapes (#82)
 
+// Production: same-origin only (the API serves the web app), unless
+// CORS_ORIGINS lists origins. Dev: the Vite dev origins, plus CORS_ORIGINS.
 await app.register(cors, {
-  origin: true, // allow all origins for local network use
+  origin: resolveCorsOrigins(process.env),
 });
 
 // Parse plain text bodies for CSV import
@@ -67,11 +84,6 @@ app.addContentTypeParser('application/zip', { parseAs: 'buffer' }, (_req, body, 
 // In production, mount API routes under /api prefix
 const apiPrefix = isProduction ? '/api' : '';
 
-// Bearer token auth — only enforced in production when FITLOCAL_API_KEY is set.
-// Dev mounts routes without the /api prefix and has never required a key (the
-// dev web app may not send one), so it stays open even if .env sets one.
-const apiKey = isProduction ? process.env.FITLOCAL_API_KEY : undefined;
-
 // Health check (Fly's http_service check in fly.toml polls this). It must prove
 // the DB is usable, not just that Node is up: a cheap read of a core table fails
 // on a missing schema, the wrong file, or an unreadable DB, and returns 503 so
@@ -91,6 +103,7 @@ const healthCheck: RouteHandlerMethod = async (_req, reply) => {
 await registerApi(app, {
   prefix: apiPrefix,
   apiKey,
+  allowOpen: !isProduction,
   health: healthCheck,
   routes: [
     workoutRoutes,
@@ -118,36 +131,8 @@ await registerApi(app, {
   ],
 });
 
-// Cache-Control headers for GET responses
-app.addHook('onSend', (_request, reply, _payload, done) => {
-  if (_request.method !== 'GET') { done(); return; }
-
-  const url = _request.url.replace(/^\/api/, ''); // normalize path
-
-  if (url.startsWith('/exercises') && !url.includes('search')) {
-    reply.header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
-  } else if (url.startsWith('/stretches')) {
-    reply.header('Cache-Control', 'public, max-age=3600');
-  } else if (url.startsWith('/reports/')) {
-    reply.header('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
-  } else if (url.startsWith('/recovery-summary')) {
-    reply.header('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
-  } else if (url.startsWith('/programs/active')) {
-    reply.header('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
-  } else if (url.startsWith('/challenges')) {
-    reply.header('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
-  } else if (url.startsWith('/workouts')) {
-    reply.header('Cache-Control', 'private, max-age=10, stale-while-revalidate=60');
-  } else if (url.startsWith('/goals')) {
-    reply.header('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
-  } else if (url.startsWith('/routines')) {
-    reply.header('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
-  } else if (url.startsWith('/generate-workout')) {
-    reply.header('Cache-Control', 'no-cache');
-  }
-
-  done();
-});
+// Cache-Control headers for GET API responses (lib/cache-control.ts)
+registerCacheHeaders(app, apiPrefix);
 
 // In production, serve the SvelteKit static build
 if (isProduction) {
@@ -225,9 +210,19 @@ async function shutdown(signal: string) {
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
 
+// Production binds 0.0.0.0 (Fly's proxy needs it; every route needs the key).
+// Dev has no auth, so it binds loopback unless API_HOST opts in to more.
+const host = resolveHost(process.env);
+if (!isProduction && host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
+  app.log.warn(
+    { host },
+    'dev API has NO auth and API_HOST exposes it beyond this machine; use a trusted network only'
+  );
+}
+
 try {
-  await app.listen({ port, host: '0.0.0.0' });
-  console.log(`FitLocal ${isProduction ? '(production)' : '(dev)'} running on http://localhost:${port}`);
+  await app.listen({ port, host });
+  console.log(`FitLocal ${isProduction ? '(production)' : '(dev)'} running on http://${host}:${port}`);
 } catch (err) {
   app.log.error(err);
   process.exit(1);

@@ -34,7 +34,7 @@ async function healthRoutes(app: FastifyInstance) {
   app.post('/health/sync', async () => ({ ok: true }));
 }
 
-async function buildApp(opts: { prefix: string; apiKey?: string }) {
+async function buildApp(opts: { prefix: string; apiKey?: string; allowOpen?: boolean }) {
   const app = Fastify();
   await registerApi(app, {
     ...opts,
@@ -148,9 +148,24 @@ describe('with FITLOCAL_API_KEY set (production wiring)', () => {
   });
 });
 
-describe('without FITLOCAL_API_KEY (dev behaviour)', () => {
+describe('without a key and without allowOpen (fail closed)', () => {
+  it.each([[undefined], ['']])('refuses to register the API when apiKey is %j', async (apiKey) => {
+    await expect(buildApp({ prefix: '/api', apiKey })).rejects.toThrow(/apiKey is required/);
+  });
+
+  it('still enforces the key when allowOpen is also passed', async () => {
+    const app = await buildApp({ prefix: '/api', apiKey: KEY, allowOpen: true });
+    try {
+      expect((await app.inject({ method: 'GET', url: '/api/workouts' })).statusCode).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('without FITLOCAL_API_KEY, allowOpen set (dev behaviour)', () => {
   it('leaves every route open under the /api prefix', async () => {
-    const app = await buildApp({ prefix: '/api' });
+    const app = await buildApp({ prefix: '/api', allowOpen: true });
     try {
       for (const url of ['/api/workouts', '/%61pi/workouts', '/api/health']) {
         const res = await app.inject({ method: 'GET', url });
@@ -165,7 +180,7 @@ describe('without FITLOCAL_API_KEY (dev behaviour)', () => {
   });
 
   it('mounts routes unprefixed when prefix is empty (dev server)', async () => {
-    const app = await buildApp({ prefix: '' });
+    const app = await buildApp({ prefix: '', allowOpen: true });
     try {
       for (const url of ['/workouts', '/health']) {
         const res = await app.inject({ method: 'GET', url });
