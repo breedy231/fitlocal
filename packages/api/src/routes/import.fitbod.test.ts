@@ -129,6 +129,30 @@ describe('POST /import/fitbod', () => {
     expect(count('workouts')).toBe(0);
   });
 
+  it('rows whose date is not a real day are skipped and reported; the rest import', async () => {
+    const res = await upload(
+      csv(
+        '2025-03-09 17:00:00,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1',
+        '2025-02-30 17:00:00,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1',
+        '2025-02-30 17:05:00,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1',
+        '03/10/2025 17:00:00,Fitbod Test Cable Row,12,45,0,0,0,0,false,,1',
+        ',Fitbod Test Cable Row,12,45,0,0,0,0,false,,1',
+      ),
+    );
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ workoutsCreated: 1, setsCreated: 1, rowsSkippedInvalidDate: 4 });
+    expect(res.json().invalidDates).toEqual(['2025-02-30', '03/10/2025', '']);
+    expect(allSets().map(s => [s.date, s.name])).toEqual([['2025-03-09', 'Fitbod Test Bench Press']]);
+    expect(sqlite.prepare('SELECT date FROM workouts').all()).toEqual([{ date: '2025-03-09' }]);
+    // No catalog row is made for an exercise that only appeared on skipped rows.
+    expect(count('exercises')).toBe(1);
+  });
+
+  it('a clean file reports no skipped rows', async () => {
+    const res = await upload(TWO_DAYS);
+    expect(res.json()).toMatchObject({ rowsSkippedInvalidDate: 0, invalidDates: [] });
+  });
+
   // OPEN QUESTION, not a confirmed bug: the workout date is the text before the
   // first space of the Date column, so an offset such as "+0000" is ignored. If
   // real Fitbod exports carry UTC timestamps, evening sessions are filed under
