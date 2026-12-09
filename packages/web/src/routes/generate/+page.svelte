@@ -8,6 +8,7 @@
   import ExerciseSearchSheet from '$lib/workout/ExerciseSearchSheet.svelte';
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
+  import { startExercisesFromGenerated } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
     GeneratedWorkout,
@@ -171,15 +172,7 @@
           date: now,
           notes: `${workout.dayType} day`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: workout.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(workout.exercises),
         }),
       });
 
@@ -231,15 +224,7 @@
           date: now,
           notes: `${generated.dayType} day`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: generated.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(generated.exercises),
         }),
       });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { startExercisesFromGenerated } from '$lib/workout/start-payload';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
@@ -178,15 +179,7 @@
           date: todayIsoDate(),
           locationProfile: profile?.name ?? null,
           notes: `${generated.dayType} day`,
-          exercises: generated.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(generated.exercises),
         }),
       });
 
