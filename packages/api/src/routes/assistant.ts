@@ -23,10 +23,29 @@ Use tools to log data or look up history beyond what's shown in the context belo
 
 Write in plain text — no Markdown formatting (no **bold**, headers, or bullet syntax), since responses render as plain text. Use short lines and simple dashes for lists.`;
 
+// Longest chat message accepted. Every message is stored and replayed to the
+// model as history (up to HISTORY_LIMIT turns), so an unbounded one costs
+// tokens on every later turn. A typed or dictated gym question is far shorter.
+export const MAX_MESSAGE_CHARS = 4000;
+
+// Shown to the client when the model call fails. The SDK's own error text can
+// carry request ids, model names and upstream detail; that stays in the log.
+export const GENERIC_ASSISTANT_ERROR = 'The assistant ran into a problem. Please try again.';
+
 interface ChatBody {
   message: string;
-  conversationId?: string;
+  conversationId?: string | null;
 }
+
+const chatBodySchema = {
+  type: 'object',
+  required: ['message'],
+  properties: {
+    message: { type: 'string', minLength: 1, maxLength: MAX_MESSAGE_CHARS },
+    // The web app sends null until the first reply names a conversation.
+    conversationId: { type: ['string', 'null'], maxLength: 64 },
+  },
+} as const;
 
 // Persist a message and bump the conversation's updated_at in one transaction so
 // "most recent conversation" ordering stays correct (nothing else maintains it).
@@ -51,7 +70,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     return { conversationId: conv.id, messages: rows.reverse() };
   });
 
-  app.post<{ Body: ChatBody }>('/assistant/chat', async (req, reply) => {
+  app.post<{ Body: ChatBody }>('/assistant/chat', { schema: { body: chatBodySchema } }, async (req, reply) => {
     const { message } = req.body || {};
     if (!message || typeof message !== 'string' || !message.trim()) {
       return reply.code(400).send({ error: 'message is required' });
@@ -61,7 +80,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     }
 
     // Resolve / create conversation.
-    let conversationId = req.body.conversationId;
+    let conversationId = req.body.conversationId ?? undefined;
     if (conversationId) {
       const exists = db.get<{ id: string }>(
         sql`SELECT id FROM assistant_conversations WHERE id = ${conversationId}`
@@ -144,7 +163,7 @@ export async function assistantRoutes(app: FastifyInstance) {
       }
     } catch (err) {
       req.log.error({ err }, 'assistant chat failed');
-      send({ type: 'error', message: err instanceof Error ? err.message : 'assistant error' });
+      send({ type: 'error', message: GENERIC_ASSISTANT_ERROR });
     }
 
     // Persist the full assistant reply server-side regardless of client state —
