@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import { getApiBase, getAuthHeaders } from '$lib/api';
+  import { ASSISTANT_MAX_MESSAGE_CHARS } from 'fitlocal-shared';
 
   interface ToolChip { name: string; summary: string; }
   interface Msg { role: 'user' | 'assistant'; content: string; tools?: ToolChip[]; }
@@ -11,6 +12,10 @@
   let input = $state('');
   let conversationId = $state<string | null>(null);
   let streaming = $state(false);
+  // Text of a message that was sent but that the server has not accepted yet.
+  // It stays the saved draft until then, so a failed send can't lose it.
+  let pendingText = '';
+  let sendError = $state('');
   let loadingHistory = $state(true);
   let scroller: HTMLDivElement | null = null;
 
@@ -38,7 +43,8 @@
 
   // iOS PWA swipe-kill does not fire beforeunload — persist the draft on hide.
   function persistDraft() {
-    if (input.trim()) localStorage.setItem(DRAFT_KEY, input);
+    const draft = input.trim() ? input : pendingText;
+    if (draft) localStorage.setItem(DRAFT_KEY, draft);
     else localStorage.removeItem(DRAFT_KEY);
   }
   function onVisibility() {
@@ -62,8 +68,12 @@
   async function send() {
     const text = input.trim();
     if (!text || streaming) return;
+    sendError = '';
+    // Clear the box now, but keep the text as the saved draft until the server
+    // accepts it (see pendingText).
     input = '';
-    localStorage.removeItem(DRAFT_KEY);
+    pendingText = text;
+    persistDraft();
     messages = [...messages, { role: 'user', content: text }];
     const assistantIdx = messages.length;
     messages = [...messages, { role: 'assistant', content: '', tools: [] }];
@@ -77,6 +87,9 @@
         body: JSON.stringify({ message: text, conversationId }),
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      // Accepted: the server stored the message before it opened the stream.
+      pendingText = '';
+      persistDraft();
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -108,8 +121,18 @@
         }
       }
     } catch (err) {
-      messages[assistantIdx].content += `\n\n⚠️ ${err instanceof Error ? err.message : 'Connection lost'}`;
-      messages = messages;
+      if (pendingText) {
+        // Never reached the server, or it said no. Take the unsent bubbles back
+        // out and put the text back in the box (ahead of anything typed since).
+        messages = messages.slice(0, assistantIdx - 1);
+        input = input.trim() ? `${pendingText}\n${input}` : pendingText;
+        pendingText = '';
+        persistDraft();
+        sendError = `Not sent (${err instanceof Error ? err.message : 'connection lost'}). Your message is back in the box.`;
+      } else {
+        messages[assistantIdx].content += `\n\n⚠️ ${err instanceof Error ? err.message : 'Connection lost'}`;
+        messages = messages;
+      }
     } finally {
       streaming = false;
       scrollToBottom();
@@ -179,10 +202,14 @@
     class="border-t border-neutral-800 px-3 py-2 shrink-0"
     style="background-color: #1a1a1a; padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));"
   >
+    {#if sendError}
+      <p class="px-1 pb-2 text-xs text-amber-400" role="alert">{sendError}</p>
+    {/if}
     <div class="flex items-end gap-2">
       <textarea
         bind:value={input}
         onkeydown={onKeydown}
+        maxlength={ASSISTANT_MAX_MESSAGE_CHARS}
         rows="1"
         placeholder="Message your coach…"
         class="flex-1 resize-none rounded-2xl bg-neutral-900 text-neutral-100 placeholder-neutral-600 px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-green-500 max-h-32"

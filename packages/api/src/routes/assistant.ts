@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { randomUUID } from 'crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { sql } from 'drizzle-orm';
+import { ASSISTANT_MAX_MESSAGE_CHARS } from 'fitlocal-shared';
 import { db } from '../db.js';
 import { assembleContext } from '../lib/assistant/context.js';
 import {
@@ -26,7 +27,8 @@ Write in plain text — no Markdown formatting (no **bold**, headers, or bullet 
 // Longest chat message accepted. Every message is stored and replayed to the
 // model as history (up to HISTORY_LIMIT turns), so an unbounded one costs
 // tokens on every later turn. A typed or dictated gym question is far shorter.
-export const MAX_MESSAGE_CHARS = 4000;
+// Shared with the web chat box, which enforces the same limit as you type.
+export const MAX_MESSAGE_CHARS = ASSISTANT_MAX_MESSAGE_CHARS;
 
 // Shown to the client when the model call fails. The SDK's own error text can
 // carry request ids, model names and upstream detail; that stays in the log.
