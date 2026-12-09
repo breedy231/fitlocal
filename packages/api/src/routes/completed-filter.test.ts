@@ -79,11 +79,15 @@ beforeAll(async () => {
   const { exerciseRoutes } = await import('./exercises.js');
   const { reportRoutes } = await import('./reports.js');
   const { recoveryRoutes } = await import('./recovery.js');
+  const { generateRoutes } = await import('./generate.js');
+  const { challengeRoutes } = await import('./challenges.js');
   app = Fastify();
   await app.register(workoutRoutes);
   await app.register(exerciseRoutes);
   await app.register(reportRoutes);
   await app.register(recoveryRoutes);
+  await app.register(generateRoutes);
+  await app.register(challengeRoutes);
   await app.ready();
 });
 
@@ -198,9 +202,15 @@ describe('volume and reports ignore unticked sets', () => {
     const { muscles } = await get('/reports/muscle-distribution');
     expect(muscles.find((m: { name: string }) => m.name === 'chest').sets).toBe(3);
 
-    const heat = JSON.stringify(await get('/reports/volume-heatmap?weeks=4'));
-    expect(heat).toContain(performedDate);
-    expect(heat).not.toContain(`"${abandonedDate}":{"chest":3`);
+    const heat = await get('/reports/volume-heatmap?weeks=4');
+    const days = new Map<string, Record<string, number>>(
+      heat.weeks.flatMap((w: { days: { date: string; muscles: Record<string, number> }[] }) => w.days.map((d) => [d.date, d.muscles])),
+    );
+    expect(days.get(performedDate)!.chest).toBe(3);
+    expect(days.get(abandonedDate)!.chest).toBe(0);
+    expect(days.get(today)!.chest).toBe(0);
+    // Chest work in the whole grid is the three performed sets and nothing else.
+    expect([...days.values()].reduce((n, m) => n + m.chest, 0)).toBe(3);
 
     const freq = await get('/reports/frequency');
     expect(freq.weeks.reduce((n: number, w: { count: number }) => n + w.count, 0)).toBe(1);
@@ -251,6 +261,61 @@ describe('recovery and load ignore unticked sets', () => {
 
   it('re-entry: an abandoned workout is not a training day', () => {
     expect(reentry.strengthWorkoutDates(db)).toEqual([performedDate]);
+  });
+});
+
+describe('"last performed" ignores unticked sets', () => {
+  it('the generator dates a lift from its last performed session, not from a plan', async () => {
+    const generator = await import('../lib/generator.js');
+    const w = generator.generateFromProgram(
+      'push',
+      [{ exerciseId: bench, exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '5', restSeconds: 90 }],
+      db,
+    );
+    const ex = w.exercises.find((e) => e.id === bench)!;
+    // Performed 10 days ago; abandoned 3 days ago; planned today.
+    expect(ex.lastPerformedDaysAgo).toBeGreaterThan(9);
+    expect(ex.lastPerformedDaysAgo).toBeLessThan(12);
+  });
+
+  it('swap alternatives: a lift that was only ever planned reads as never performed', async () => {
+    const alt = Number(sqlite.prepare("INSERT INTO exercises (name, primary_muscles) VALUES ('Dumbbell Bench Press', '[\"chest\"]')").run().lastInsertRowid);
+    const we = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 7)').run(abandonedId, alt).lastInsertRowid);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 8, 30, 0)').run(we);
+    try {
+      const body = await get(`/generate-workout/replace?exerciseId=${bench}`);
+      const found = body.alternatives.find((a: { id: number }) => a.id === alt);
+      expect(found).toBeDefined();
+      expect(found.lastPerformedDaysAgo).toBe(999);
+    } finally {
+      sqlite.prepare('DELETE FROM workout_exercises WHERE id = ?').run(we);
+      sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(alt);
+    }
+  });
+
+  it("the assistant's recent workouts list only workouts with performed sets", async () => {
+    const { assembleContext } = await import('../lib/assistant/context.js');
+    const lines = assembleContext().split('\n');
+    expect(lines.some((l) => l.startsWith(performedDate))).toBe(true);
+    expect(lines.some((l) => l.startsWith(abandonedDate))).toBe(false);
+    expect(lines.some((l) => l.startsWith(today))).toBe(false);
+  });
+
+  it('the monthly challenge needs 4 PERFORMED workouts in 4 weeks, not 4 plans', async () => {
+    sqlite.exec('SAVEPOINT plans');
+    try {
+      for (const daysAgo of [5, 6, 7, 8]) {
+        const w = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(dates.addDays(today, -daysAgo)).lastInsertRowid);
+        const we = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(w, bench).lastInsertRowid);
+        sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 5, 100, 0)').run(we);
+      }
+      // 7 workouts in the window, 1 performed.
+      const body = await get('/challenges/current');
+      expect(body).toEqual({ challenge: null, reason: 'Need at least 4 weeks of data' });
+    } finally {
+      sqlite.exec('ROLLBACK TO plans');
+      sqlite.exec('RELEASE plans');
+    }
   });
 });
 

@@ -4,7 +4,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
 import { kgToLbs, metersToMiles } from 'fitlocal-shared';
-import { PERFORMED_SET } from '../performed-sets.js';
+import { PERFORMED_SET, PERFORMED_WORKOUT } from '../performed-sets.js';
 
 // Drizzle's sql template binds an array as a single param, so an `IN (list)`
 // clause must be built from individual placeholders.
@@ -28,7 +28,7 @@ export function assembleContext(): string {
   }>(sql`SELECT maintenance_calories, target_calories, target_protein_g, target_weight_kg, cut_start_date, cut_end_date, goal_mode, goal_mode_start_date FROM user_goals LIMIT 1`);
 
   const workouts = db.all<{ id: number; date: string; notes: string | null }>(
-    sql`SELECT id, date, notes FROM workouts ORDER BY date DESC LIMIT 7`
+    sql`SELECT w.id, w.date, w.notes FROM workouts w WHERE ${PERFORMED_WORKOUT()} ORDER BY w.date DESC LIMIT 7`
   );
   const workoutIds = workouts.map((w) => w.id);
 

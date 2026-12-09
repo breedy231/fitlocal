@@ -148,8 +148,8 @@ export async function challengeRoutes(app: FastifyInstance) {
       // Check minimum data requirement (4 weeks)
       const fourWeeksAgo = addDays(localDate(), -28);
       const rows = db.all(sql`
-        SELECT COUNT(DISTINCT id) as count FROM workouts
-        WHERE date >= ${fourWeeksAgo}
+        SELECT COUNT(DISTINCT w.id) as count FROM workouts w
+        WHERE w.date >= ${fourWeeksAgo} AND ${PERFORMED_WORKOUT()}
       `) as { count: number }[];
 
       if ((rows[0]?.count || 0) < 4) {
