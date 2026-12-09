@@ -20,6 +20,10 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# Read-only token: the deploy uses FLY_API_TOKEN, not the GitHub token.
+permissions:
+  contents: read
+
 jobs:
   deploy:
     # Only after a green CI run from a push to main (not a PR run), or a manual run.
@@ -28,22 +32,24 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    # Secrets are set on the steps that use them, not here, so the third-party
+    # setup action and the plain curl steps never see them.
     env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FITLOCAL_API_KEY: ${{ secrets.FITLOCAL_API_KEY }}
       APP: fitlocal-app
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The commit CI tested, not whatever main is now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - uses: superfly/flyctl-actions/setup-flyctl@v1
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
 
       # A deploy restarts the single machine and can drop sets being logged (#60).
       # Wait while a workout is in progress: check every 10 min, for up to 2 hours.
       - name: Wait for no active workout
+        env:
+          FITLOCAL_API_KEY: ${{ secrets.FITLOCAL_API_KEY }}
         run: |
           for attempt in $(seq 1 13); do
             set +e
@@ -60,12 +66,16 @@ jobs:
           exit 1
 
       - name: Record current image (for rollback)
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           image=$(flyctl status --app "$APP" --json | jq -r '.Machines[0].config.image')
           echo "Current image: $image"
           echo "PREVIOUS_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --app "$APP" --remote-only
 
       - name: Health check
@@ -80,6 +90,8 @@ jobs:
 
       - name: Roll back to the previous image
         if: failure() && steps.health.outcome == 'failure' && env.PREVIOUS_IMAGE != ''
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           echo "::warning::Rolling back to $PREVIOUS_IMAGE"
           flyctl deploy --app "$APP" --image "$PREVIOUS_IMAGE"
