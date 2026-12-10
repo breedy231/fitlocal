@@ -21,7 +21,7 @@ Steps:
 
 3. Determine the PPL rotation position:
    - Look at the `notes` field of the last 4–5 workouts to identify the sequence (push/pull/legs).
-   - The next session follows: push → pull → legs → push → ...
+   - The next session is the PPL day done least recently (a day not seen at all comes first). Don't just take "the one after the last session": days are sometimes done out of order. Skip workouts with no completed sets.
    - If the rotation is unclear from notes, infer from exercise names (e.g. bench/shoulder/tricep = push, row/curl/lat = pull, squat/deadlift/lunge = legs).
 
 4. To build the next session plan, also fetch the most recent workout of the SAME type (e.g. if next is legs, find the last legs workout) to get accurate weight history per exercise.
