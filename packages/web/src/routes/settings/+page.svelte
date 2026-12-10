@@ -4,6 +4,7 @@
   import { cachedGet } from '$lib/api-cache.svelte';
   import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
+  import { healthUploadSizeError } from '$lib/health-upload';
   import { onMount } from 'svelte';
   import type { UserGoals, EquipmentProfile, TrainingModeStatus } from 'fitlocal-shared';
   import { GOAL_CHOICES, choiceFromGoal, goalModePayload, goalModeStatusText, type GoalChoice } from '$lib/goal-mode';
@@ -406,10 +407,18 @@
     const file = input.files?.[0];
     if (!file) return;
 
-    healthImporting = true;
     healthImportResult = '';
     healthImportLatest = [];
     healthImportMissing = '';
+    const sizeError = healthUploadSizeError(file.size);
+    if (sizeError) {
+      healthImportResult = sizeError;
+      showToast(sizeError, 'error');
+      input.value = '';
+      return;
+    }
+
+    healthImporting = true;
     try {
       const buffer = await file.arrayBuffer();
       const storedKey = typeof localStorage !== 'undefined' ? localStorage.getItem('fitlocal_api_key') : null;
