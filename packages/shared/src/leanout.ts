@@ -18,6 +18,8 @@ export const LEANOUT_RATE_GAINING_PCT = 0.25;
 export const CUT_RATE_TOO_FAST_PCT = -1.25;
 export const CUT_RATE_ON_TRACK_MAX_PCT = -0.5;
 export const CUT_RATE_GAINING_PCT = 0.25;
+/** Goal 'cut': runs a week the generator aims for (spec 28). */
+export const CUT_RUNS_PER_WEEK = 3;
 /** A main lift "drops" when its recent best estimated 1-rep max is this far below its baseline. */
 export const LIFT_DROP_PCT = -5;
 /** Recent window and baseline window for lifts, in days back from today. */

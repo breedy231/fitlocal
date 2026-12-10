@@ -108,7 +108,7 @@ export async function generateRoutes(app: FastifyInstance) {
       const durationMinutes = durationParam ? parseInt(durationParam) : undefined;
       const today = localDate();
 
-      const trainingMode = getTrainingMode(db, today).mode;
+      const { mode: trainingMode, goal } = getTrainingMode(db, today);
       const programExercises = loadActiveProgramExercises(dayType);
 
       try {
@@ -116,8 +116,8 @@ export async function generateRoutes(app: FastifyInstance) {
         const injury = getActiveRestriction(db);
         const exerciseFilter = buildExerciseFilter(injury);
         const workout = programExercises
-          ? generateFromProgram(dayType, programExercises, db, { supersets, trainingMode, exerciseFilter, today })
-          : generateWorkout(dayType, equipmentList, db, { supersets, durationMinutes, trainingMode, exerciseFilter, today });
+          ? generateFromProgram(dayType, programExercises, db, { supersets, trainingMode, goal, exerciseFilter, today })
+          : generateWorkout(dayType, equipmentList, db, { supersets, durationMinutes, trainingMode, goal, exerciseFilter, today });
         if (injury) workout.injuryLabel = injury.label;
 
         // Lean-out takes volume trims from recovery/deload signals only, not
