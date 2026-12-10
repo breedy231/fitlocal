@@ -28,7 +28,7 @@ import { leanoutRoutes } from './routes/leanout.js';
 import { applyErrorHandler } from './lib/http.js';
 import { registerApi } from './lib/auth.js';
 import { registerCacheHeaders } from './lib/cache-control.js';
-import { ConfigError, resolveApiKey, resolveCorsOrigins, resolveHost } from './lib/config.js';
+import { ConfigError, CORS_METHODS, resolveApiKey, resolveCorsOrigins, resolveHost } from './lib/config.js';
 import { sqlite } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +59,7 @@ applyErrorHandler(app); // consistent 400/409/500 shapes (#82)
 // CORS_ORIGINS lists origins. Dev: the Vite dev origins, plus CORS_ORIGINS.
 await app.register(cors, {
   origin: resolveCorsOrigins(process.env),
+  methods: CORS_METHODS,
 });
 
 // Parse plain text bodies for CSV import

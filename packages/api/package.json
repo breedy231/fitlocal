@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
-    "@fastify/cors": "^10.0.2",
+    "@fastify/cors": "^11.4.3",
     "@fastify/multipart": "^9.0.3",
     "@fastify/static": "^10.1.10",
     "better-sqlite3": "^11.7.0",
