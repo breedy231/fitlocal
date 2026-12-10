@@ -4,7 +4,7 @@ import { db, schema } from '../db.js';
 
 // Date helpers live in ./dates.ts (DB-free); re-exported for existing imports.
 import { localDate } from './dates.js';
-export { localDate, addDays, mondayOf, daysBetween } from './dates.js';
+export { localDate, addDays, mondayOf, mondayOfSql, daysBetween } from './dates.js';
 
 // started_at marks the real start of a *live* session so HR samples can be
 // bucketed into its [started_at, ended_at] window (#59). Only stamp it when the

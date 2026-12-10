@@ -127,10 +127,10 @@ describe('GET /generate-workout calorie-deficit volume trim', () => {
     expect((await generate()).reduction).toBeUndefined();
   });
 
-  it('a day logged twice counts once (its latest row)', async () => {
+  it('a day cannot be stored twice, so it cannot count twice', async () => {
     logCalories(1, MAINTENANCE * 0.7);
     logCalories(2, MAINTENANCE * 0.7);
-    logCalories(2, MAINTENANCE * 0.7);
+    expect(() => logCalories(2, MAINTENANCE * 0.7)).toThrow(/UNIQUE/);
     expect((await generate()).reduction).toBeUndefined();
   });
 });

@@ -267,15 +267,87 @@ describe('/health-snapshots', () => {
     expect(res.json().id).not.toBe(999_999);
   });
 
-  // BUG (routes/health.ts POST /health-snapshots + migrate.ts health_snapshots):
-  // the table has no UNIQUE constraint on `date` and this route always INSERTs,
-  // so logging a second value for a day that already has a row (say a weigh-in
-  // after the morning Health sync) makes a second row for that date. Readers
-  // that take "the row for a date" then see either one, and /health/sync's
-  // UPDATE ... WHERE date = ? rewrites both.
-  it.fails('BUG: a second POST for the same date does not create a second row for that day', async () => {
-    await post('/health/sync-batch', { snapshots: [{ date: '2099-07-04', steps: 1000 }] });
-    await post('/health-snapshots', { date: '2099-07-04', bodyWeightKg: 100 });
+  it('a POST for a day that already has a row merges into it: no second row, nothing erased', async () => {
+    await post('/health/sync-batch', { snapshots: [{ date: '2099-07-04', steps: 1000, calories: 3000 }] });
+    const res = await post('/health-snapshots', { date: '2099-07-04', bodyWeightKg: 100, calories: null });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ date: '2099-07-04', steps: 1000, calories: 3000, bodyWeightKg: 100 });
     expect(rowFor('2099-07-04')).toHaveLength(1);
+    expect(rowFor('2099-07-04')[0]).toMatchObject({ steps: 1000, calories: 3000, body_weight_kg: 100 });
+  });
+
+  it('posting the same day twice keeps one row with the latest values', async () => {
+    const first = await post('/health-snapshots', { date: '2099-07-05', bodyWeightKg: 100, bodyFatPct: 0.5 });
+    expect(first.statusCode).toBe(201);
+    const second = await post('/health-snapshots', { date: '2099-07-05', bodyWeightKg: 200 });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().id).toBe(first.json().id);
+    expect(rows().map(r => [r.date, r.body_weight_kg, r.body_fat_pct])).toEqual([['2099-07-05', 200, 50]]);
+  });
+
+  it('a POST with only a date for an existing day changes nothing', async () => {
+    await post('/health-snapshots', { date: '2099-07-06', steps: 1000 });
+    const res = await post('/health-snapshots', { date: '2099-07-06' });
+    expect(res.statusCode).toBe(200);
+    expect(rows().map(r => [r.date, r.steps])).toEqual([['2099-07-06', 1000]]);
+  });
+
+  it('a zero is "not sent", as in /health/sync: it never overwrites a stored value', async () => {
+    await post('/health-snapshots', { date: '2099-07-07', steps: 1000, bodyWeightKg: 100, calories: 3000, hrv: 100 });
+    const res = await post('/health-snapshots', { date: '2099-07-07', steps: 0, bodyWeightKg: 0, calories: 0, hrv: 0, sleepHours: 10 });
+    expect(res.statusCode).toBe(200);
+    expect(rowFor('2099-07-07')[0]).toMatchObject({ steps: 1000, body_weight_kg: 100, calories: 3000, hrv: 100, sleep_hours: 10 });
+  });
+
+  it('a zero on a new day is stored as empty, not as a measurement of 0', async () => {
+    const res = await post('/health-snapshots', { date: '2099-07-08', steps: 0, bodyWeightKg: 0, proteinG: 300 });
+    expect(res.statusCode).toBe(201);
+    expect(rowFor('2099-07-08')[0]).toMatchObject({ steps: null, body_weight_kg: null, protein_g: 300 });
+  });
+});
+
+describe('dates on health writes must be real YYYY-MM-DD days', () => {
+  const BAD = ['2099-02-31', '2099-13-01', '0000-00-00', 'tomorrow', '7/4/2099', '2099-07-04T12:00:00Z', '', null];
+
+  it('POST /health-snapshots refuses them and writes nothing', async () => {
+    for (const date of BAD) {
+      const res = await post('/health-snapshots', { date, steps: 1000 });
+      expect(res.statusCode, JSON.stringify(date)).toBe(400);
+    }
+    expect(rows()).toEqual([]);
+  });
+
+  it('POST /health/sync-batch refuses the whole batch when one date is bad', async () => {
+    for (const date of BAD) {
+      const res = await post('/health/sync-batch', { snapshots: [{ date: '2099-07-09', steps: 1000 }, { date, steps: 2000 }] });
+      expect(res.statusCode, JSON.stringify(date)).toBe(400);
+    }
+    expect(rows()).toEqual([]);
+  });
+
+  it('POST /health/import-samples skips samples whose day is not real, files the rest, and says how many it skipped', async () => {
+    const res = await post('/health/import-samples', {
+      type: 'steps',
+      samples: [
+        { date: '2099-07-10', value: 1000 },
+        { date: '2099-07-10T23:00:00-05:00', value: 2000 }, // a timestamp is fine: filed under the day written in it
+        { date: '2099-02-31', value: 500 },
+        { date: '2099-13-01T08:00:00Z', value: 500 },
+        { date: 'yesterday', value: 500 },
+        { date: '', value: 500 },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ samplesReceived: 6, samplesSkipped: 4, daysAggregated: 1, inserted: 1 });
+    expect(rows().map(r => [r.date, r.steps])).toEqual([['2099-07-10', 3000]]);
+  });
+
+  it('POST /health/sync still refuses an explicit date that is not a real day', async () => {
+    freeze('2099-12-09T15:05:00Z');
+    for (const date of ['2099-12-32', '2099-02-31', '2099-13-01']) {
+      const res = await post('/health/sync', { date, steps: 1000 });
+      expect(res.statusCode, date).toBe(400);
+    }
+    expect(rows()).toEqual([]);
   });
 });

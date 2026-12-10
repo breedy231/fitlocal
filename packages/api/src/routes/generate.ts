@@ -67,7 +67,7 @@ function recentDeficitPct(today: string, maintenance: number): number | null {
     WHERE date >= ${addDays(today, -DEFICIT_WINDOW_DAYS)} AND date < ${today} AND calories > 0
     ORDER BY date, id
   `);
-  // The table has no unique index on date: a day's latest row wins.
+  // One row per date (unique index); the Map is just a lookup.
   const byDate = new Map(rows.map(r => [r.date, r.calories]));
   if (byDate.size < DEFICIT_MIN_DAYS) return null;
   const avgCalories = [...byDate.values()].reduce((a, b) => a + b, 0) / byDate.size;

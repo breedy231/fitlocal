@@ -31,12 +31,14 @@ beforeAll(async () => {
   const { challengeRoutes } = await import('./challenges.js');
   const { achievementRoutes } = await import('./achievements.js');
   const { programRoutes } = await import('./programs.js');
+  const { reportRoutes } = await import('./reports.js');
   app = Fastify();
   applyErrorHandler(app);
   await app.register(recoveryRoutes);
   await app.register(challengeRoutes);
   await app.register(achievementRoutes);
   await app.register(programRoutes);
+  await app.register(reportRoutes);
   await app.ready();
 });
 
@@ -229,13 +231,8 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1500, 2000, 3000]);
   });
 
-  // BUG (routes/recovery.ts, /deload-check): weeks are grouped with
-  // strftime('%Y-W%W', date). %W restarts at 00 on Jan 1, so the Mon-Sun week
-  // that contains New Year (here Dec 28, 2099 - Jan 3, 2100) is split into
-  // "2099-W52" and "2100-W00". Each half holds part of the week's volume, which
-  // reads as a drop and breaks the rising-weeks count. Trigger: train on both
-  // sides of Jan 1 in that week, then open the home page in early January.
-  it.fails('BUG: the week that contains New Year is one week, not two half weeks', async () => {
+  // %W week numbers restart on Jan 1 and used to split this week in two.
+  it('the week that contains New Year is one week, not two half weeks', async () => {
     seedWeeks([['2099-12-14', 10], ['2099-12-21', 20]]);
     logWorkout('2099-12-30', 15); // Wednesday
     logWorkout('2100-01-02', 15); // Saturday, same Mon-Sun week: 3000 kg in total
@@ -245,6 +242,39 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
     expect(res.consecutiveWeeks).toBe(4);
     expect(res.suggest).toBe(true);
+    // Each week is labelled by its Monday.
+    expect(res.weeklyVolumes.map((w: { week: string }) => w.week)).toEqual([
+      '2099-12-14', '2099-12-21', '2099-12-28', '2100-01-04', '2100-01-11',
+    ]);
+  });
+});
+
+describe('weekly buckets in reports', () => {
+  it('GET /reports/frequency counts the New Year week once, Monday to Sunday', async () => {
+    logWorkout('2099-12-21');
+    logWorkout('2099-12-27'); // Sunday: same week as Dec 21
+    logWorkout('2099-12-30');
+    logWorkout('2100-01-02'); // Saturday: same Mon-Sun week as Dec 30
+    logWorkout('2100-01-04'); // Monday: a new week
+    freeze('2100-01-06T18:00:00Z');
+    const { weeks } = await get('/reports/frequency');
+    expect(weeks.map((w: { week: string; weekStart: string; count: number }) => [w.week, w.weekStart, w.count])).toEqual([
+      ['2099-12-21', '2099-12-21', 2],
+      ['2099-12-28', '2099-12-30', 2],
+      ['2100-01-04', '2100-01-04', 1],
+    ]);
+  });
+
+  it('GET /reports/summary: "this week" starts on Monday, also on a Sunday evening', async () => {
+    logWorkout('2099-12-06'); // Sunday of the week before
+    logWorkout('2099-12-07'); // Monday
+    freeze('2099-12-09T18:00:00Z'); // Wednesday noon: last Sunday is not this week
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(1);
+    logWorkout('2099-12-13'); // Sunday
+    freeze('2099-12-14T03:00:00Z'); // 9 pm CST on Sunday Dec 13
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(2);
+    freeze('2099-12-14T14:00:00Z'); // Monday morning
+    expect((await get('/reports/summary')).workoutsThisWeek).toBe(0);
   });
 });
 
@@ -295,19 +325,29 @@ describe('GET /challenges/current', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM challenges').get()).toEqual({ n: 1 });
   });
 
-  // BUG (routes/challenges.ts, GET /challenges/history): the handler returns
-  // `{ challenges: rows }` where `rows` is a Drizzle query that was never run
-  // (no .all() / await). Fastify then tries to serialise the query builder,
-  // which throws `TypeError: Converting circular structure to JSON` (seen by
-  // running the route with a logging error handler). Every request ends in a
-  // 500; with applyErrorHandler the client gets {"error":"Internal server error"}.
-  it.fails('BUG: GET /challenges/history lists past challenges', async () => {
+  it('volume progress is a whole number of lbs, and completes when that number reaches the target', async () => {
+    // 1000 kg is 2,204.6 lbs. The card rounds, so it would read "2205 / 2205"
+    // while still incomplete if the comparison used the unrounded value.
     sqlite
-      .prepare("INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES ('2099-11', 'sets', 'made up', 100, 'sets', 1)")
+      .prepare("INSERT INTO challenges (month, type, description, target_value, unit) VALUES ('2100-02', 'volume', 'made up', 2205, 'lbs')")
       .run();
-    const res = await app.inject({ method: 'GET', url: '/challenges/history' });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().challenges.map((c: { month: string; completed: boolean }) => [c.month, c.completed])).toEqual([['2099-11', true]]);
+    logWorkout('2100-02-02', 10); // 10 x (10 reps x 10 kg)
+    freeze('2100-02-24T18:00:00Z');
+    const { challenge } = await get('/challenges/current');
+    expect(challenge.currentValue).toBe(2205);
+    expect(challenge.completed).toBe(true);
+  });
+
+  it('GET /challenges/history lists past challenges, oldest month first', async () => {
+    expect((await get('/challenges/history')).challenges).toEqual([]);
+    const insert = sqlite.prepare('INSERT INTO challenges (month, type, description, target_value, unit, completed) VALUES (?, ?, ?, ?, ?, ?)');
+    insert.run('2099-11', 'sets', 'made up', 100, 'sets', 1);
+    insert.run('2099-10', 'workouts', 'made up', 10, 'workouts', 0);
+    const { challenges } = await get('/challenges/history');
+    expect(challenges.map((c: { month: string; completed: boolean; targetValue: number }) => [c.month, c.completed, c.targetValue])).toEqual([
+      ['2099-10', false, 10],
+      ['2099-11', true, 100],
+    ]);
   });
 
   it('a volume challenge sets its target in pounds, converted from kg in the database', async () => {
@@ -322,18 +362,18 @@ describe('GET /challenges/current', () => {
     expect(challenge.description).toBe(`Lift ${Math.round(targetKg * 2.20462).toLocaleString()} lbs in February`);
   });
 
-  // BUG (routes/challenges.ts): for a volume challenge targetValue is stored in
-  // lbs, but computeCurrentValue() returns the month's volume in kg, so
-  // currentValue (and the auto-complete check `currentValue >= targetValue`)
-  // compares kg with lbs. The card shows about 45% of the real progress and the
-  // challenge completes only at 2.2x the target. Trigger: any month whose
-  // number is 2 mod 3 (Feb, May, Aug, Nov) with enough history.
-  it.fails('BUG: volume progress is reported in the same unit as the target (lbs)', async () => {
+  it('volume progress is reported in the same unit as the target (lbs), and completes at the target', async () => {
     for (const day of ['02', '09', '16', '23']) logWorkout(`2100-02-${day}`, 10);
     freeze('2100-02-24T18:00:00Z');
     const { challenge } = await get('/challenges/current');
     expect(challenge.unit).toBe('lbs');
-    expect(challenge.currentValue).toBeCloseTo(4000 * 2.20462, 0);
+    expect(challenge.currentValue).toBeCloseTo(4000 * 2.20462, 0); // 4000 kg lifted
+    expect(challenge.completed).toBeFalsy(); // 8,818 of 9,877 lbs
+
+    logWorkout('2100-02-24', 5); // 4500 kg = 9,921 lbs: past the target
+    const done = (await get('/challenges/current')).challenge;
+    expect(done.currentValue).toBeGreaterThanOrEqual(done.targetValue);
+    expect(done.completed).toBe(true);
   });
 });
 
@@ -370,14 +410,62 @@ describe('GET /achievements', () => {
     expect(unlocked(await get('/achievements'))).toContain('volume_100k');
   });
 
-  // BUG (routes/achievements.ts, currentStreak): the streak milestones are
-  // described in weeks ("4-week training streak") but currentStreak() counts
-  // workout DAYS that are at most 2 days apart. Four workouts on four days in a
-  // row unlock "Week Warrior"; training every third day never unlocks it.
-  it.fails('BUG: four workouts in four days are not a 4-week streak', async () => {
-    for (const date of ['2099-03-06', '2099-03-07', '2099-03-08', '2099-03-09']) logWorkout(date);
-    freeze('2099-03-09T18:00:00Z');
-    expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+  describe('streak milestones are counted in Mon-Sun weeks', () => {
+    // Mondays in 2099: Nov 16, 23, 30, Dec 7, 14.
+    it('four workouts in four days are one week, not a 4-week streak', async () => {
+      for (const date of ['2099-12-08', '2099-12-09', '2099-12-10', '2099-12-11']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('one workout in each of four weeks in a row unlocks it, however far apart the days are', async () => {
+      // Monday, Sunday, Wednesday, Friday: gaps of up to 9 days.
+      for (const date of ['2099-11-16', '2099-11-29', '2099-12-02', '2099-12-11']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      const res = await get('/achievements');
+      expect(unlocked(res)).toContain('streak_4');
+      expect(unlocked(res)).not.toContain('streak_8');
+    });
+
+    it('three weeks are not four', async () => {
+      for (const date of ['2099-11-25', '2099-12-02', '2099-12-09']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('a week with no workout breaks the streak', async () => {
+      // Weeks of Nov 9 and Nov 16, nothing in the week of Nov 23, then Nov 30 and Dec 7.
+      for (const date of ['2099-11-10', '2099-11-17', '2099-12-01', '2099-12-08']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('still stands on Monday morning before this week has a workout, and is gone a week later', async () => {
+      for (const date of ['2099-11-16', '2099-11-23', '2099-11-30', '2099-12-07']) logWorkout(date);
+      freeze('2099-12-14T14:00:00Z'); // 8 am CST, Monday Dec 14: nothing logged this week yet
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+
+      sqlite.prepare('DELETE FROM achievements').run();
+      freeze('2099-12-21T14:00:00Z'); // a full week with no workout has passed
+      expect(unlocked(await get('/achievements'))).not.toContain('streak_4');
+    });
+
+    it('on Sunday evening the week is still the Central one', async () => {
+      for (const date of ['2099-11-23', '2099-11-30', '2099-12-07', '2099-12-14']) logWorkout(date);
+      // 9 pm CST on Sunday Dec 27 (UTC: Monday Dec 28). In Central time last
+      // week is Dec 14-20, which has a workout, so the 4-week streak stands.
+      // Read in UTC, "last week" would be the empty Dec 21-27 and it would be 0.
+      freeze('2099-12-28T03:00:00Z');
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+    });
+
+    it('an unlocked milestone stays unlocked after the streak ends', async () => {
+      for (const date of ['2099-11-16', '2099-11-23', '2099-11-30', '2099-12-07']) logWorkout(date);
+      freeze('2099-12-11T18:00:00Z');
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+      freeze('2100-03-01T18:00:00Z'); // months without training
+      expect(unlocked(await get('/achievements'))).toContain('streak_4');
+    });
   });
 });
 
