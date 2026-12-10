@@ -11,7 +11,8 @@ section. After adding one, he should see it.
 
 In:
 - When an exercise added through Add Exercise (or a swap) is a mobility move
-  (`MOBILITY_PATTERN`, `packages/shared/src/mobility.ts`), expand the stretch
+  (use the existing `isMobilityExercise` from
+  `packages/web/src/lib/workout/mobility-groups.ts`; don't re-implement it), expand the stretch
   section and scroll the new card into view (respect `prefers-reduced-motion`:
   no smooth scroll then).
 - Keep the section's manual open/close working; adding a lift must not open it.

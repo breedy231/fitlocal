@@ -14,7 +14,9 @@ In:
 - Where the two differ, the shared one must end up describing what the
   generator really returns (check `routes/generate.ts` too, including
   `injuryLabel`, `volumeReductionPct`, `isInCut`, `trainingMode`). Make
-  optional what is optional.
+  optional what is optional. Exception: keep `trainingMode` OPTIONAL in the
+  shared type (the comment in `generation.ts` says why: cached responses from
+  older servers). The generator still always sets it.
 - Rebuild shared before type-checking (`npm run build -w packages/shared`).
 - Delete the NIGHT_TODOS.md line that starts
   `- packages/api/src/lib/generator.ts:195`.
