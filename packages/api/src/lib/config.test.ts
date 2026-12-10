@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import {
   ConfigError,
+  CORS_METHODS,
   DEV_WEB_ORIGINS,
   MIN_API_KEY_LENGTH,
   resolveApiKey,
@@ -93,7 +94,7 @@ describe('CORS headers on responses', () => {
 
   async function build(env: Record<string, string>) {
     app = Fastify();
-    await app.register(cors, { origin: resolveCorsOrigins(env) });
+    await app.register(cors, { origin: resolveCorsOrigins(env), methods: CORS_METHODS });
     app.get('/workouts', async () => []);
     await app.ready();
   }
@@ -140,5 +141,17 @@ describe('CORS headers on responses', () => {
   it('dev: an unlisted origin is still served (the Vite proxy forwards phone requests)', async () => {
     await build({});
     expect((await get('https://phone.example.ts.net:5173')).statusCode).toBe(200);
+  });
+
+  it('preflight for PUT, PATCH and DELETE advertises those methods (@fastify/cors 11 default is GET, HEAD, POST)', async () => {
+    await build({});
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      const res = await app.inject({
+        method: 'OPTIONS',
+        url: '/workouts',
+        headers: { origin: 'http://localhost:5173', 'access-control-request-method': method },
+      });
+      expect(res.headers['access-control-allow-methods']).toContain(method);
+    }
   });
 });

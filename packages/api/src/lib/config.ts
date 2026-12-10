@@ -54,6 +54,11 @@ export const DEV_WEB_ORIGINS = [
   'https://127.0.0.1:5173',
 ];
 
+// Value for @fastify/cors `methods`. @fastify/cors 11 narrowed its default to
+// the CORS-safelisted methods (GET, HEAD, POST), which would make browsers
+// block cross-origin PUT, PATCH and DELETE (the API uses all three). List them.
+export const CORS_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
 // Value for @fastify/cors `origin`.
 //
 // Production serves the web app from the same origin as the API, so no
