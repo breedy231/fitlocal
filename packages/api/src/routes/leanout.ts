@@ -23,8 +23,8 @@ function daysBefore(date: string, days: number): string {
 
 /** Lean-out progress (#132): weight pace, waist / body-fat trend, main-lift retention. */
 export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
-  const measures = db.all<{ date: string; body_weight_kg: number | null; waist_cm: number | null; body_fat_pct: number | null }>(sql`
-    SELECT date, body_weight_kg, waist_cm, body_fat_pct
+  const measures = db.all<{ date: string; body_weight_kg: number | null; waist_cm: number | null; body_fat_pct: number | null; calories: number | null }>(sql`
+    SELECT date, body_weight_kg, waist_cm, body_fat_pct, calories
       FROM health_snapshots
      WHERE date >= ${daysBefore(today, 180)} AND date <= ${today}
      ORDER BY date
@@ -35,6 +35,9 @@ export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
     .map(m => ({ date: m.date, value: m.body_weight_kg! }));
   const waists = measures.filter(m => m.waist_cm != null).map(m => ({ date: m.date, value: m.waist_cm! }));
   const bodyFats = measures.filter(m => m.body_fat_pct != null).map(m => ({ date: m.date, value: m.body_fat_pct! }));
+
+  // The same rows feed the maintenance estimate (it filters its own 28-day window).
+  const intakeDays = measures.map(m => ({ date: m.date, calories: m.calories, bodyWeightKg: m.body_weight_kg }));
 
   const rows = db.all<{ exercise_id: number; name: string; date: string; e1rm: number | null }>(sql`
     SELECT we.exercise_id, e.name, w.date, MAX(${E1RM_SQL}) AS e1rm
@@ -59,6 +62,7 @@ export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
     waists,
     bodyFats,
     liftSessions,
+    intakeDays,
   });
 }
 
