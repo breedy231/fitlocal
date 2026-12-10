@@ -1,0 +1,33 @@
+# Weekly dependency update PRs. Patch and minor updates merge themselves after
+# CI passes (.github/workflows/dependabot-auto-merge.yml); majors wait for a human.
+version: 2
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '05:00'
+      timezone: 'America/Chicago'
+    open-pull-requests-limit: 5
+    groups:
+      # One PR per week for all minor/patch updates; majors still come one per package.
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+    commit-message:
+      prefix: 'chore(deps)'
+    labels: ['dependencies']
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '05:00'
+      timezone: 'America/Chicago'
+    groups:
+      actions:
+        update-types: ['minor', 'patch']
+    commit-message:
+      prefix: 'chore(ci)'
+    labels: ['dependencies']

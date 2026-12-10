@@ -1,0 +1,62 @@
+name: Dependabot auto-merge
+
+# Merges Dependabot patch/minor PRs once the "build-and-test" CI check passes on the PR's
+# head commit. Major updates are left open for a human.
+#
+# Why it waits for CI itself instead of using "gh pr merge --auto": auto-merge
+# only waits for checks that branch protection requires, and private repos on
+# GitHub Free cannot have branch protection, so --auto would merge untested.
+#
+# Uses "pull_request" (GitHub's documented pattern for Dependabot), not
+# "pull_request_target". No PR code is checked out or run here.
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  actions: write # to start deploy.yml after the merge
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    timeout-minutes: 45
+    steps:
+      - name: Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Wait for CI, then merge
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK: build-and-test
+        run: |
+          # Poll the CI check on this exact commit: up to 40 minutes.
+          for _ in $(seq 1 80); do
+            result=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=$CHECK" \
+              -q '.check_runs | sort_by(.started_at) | last | "\(.status // "missing") \(.conclusion // "none")"')
+            case "$result" in
+              "completed success") echo "CI passed on $SHA."; break ;;
+              completed*) echo "::error::CI check '$CHECK' finished as: $result. Not merging."; exit 1 ;;
+              *) echo "CI is $result; waiting."; sleep 30 ;;
+            esac
+          done
+          [ "$result" = "completed success" ] || { echo "::error::Timed out waiting for CI."; exit 1; }
+          # --match-head-commit: refuse if Dependabot pushed a new commit meanwhile.
+          gh pr merge "$PR_URL" --squash --match-head-commit "$SHA"
+
+      # A merge made with GITHUB_TOKEN does not trigger the push workflows
+      # (CI on main, then deploy.yml), so start the deploy by hand.
+      - name: Deploy the merged change
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy.yml --repo "${{ github.repository }}" --ref main
