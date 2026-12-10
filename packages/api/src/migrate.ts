@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { classifyEquipment } from './lib/equipment-classifier.js';
 import { CARDIO_PATTERN, kgToLbs } from 'fitlocal-shared';
 import { localDate } from './lib/dates.js';
+import { performedSetSql } from './lib/performed-sets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Honor DATABASE_PATH so scratch mode (npm run dev:api:scratch) and prod both
@@ -509,6 +510,20 @@ sqlite.exec(`
   );
 `);
 
+// Idempotency keys for back-logged workouts (POST /workouts/backlog). The client
+// generates one key per form; a retry with the same key returns the workout the
+// first attempt created. body_hash tells a retry (same body) from an edit made
+// after the save landed (different body: 409). Deleting the workout frees its
+// key (ON DELETE CASCADE).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS backlog_keys (
+    client_key TEXT PRIMARY KEY,
+    workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    body_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
 // ===========================================================================
 // Dec 2026 data migrations (one-shot, keyed). Kept together in this block.
 // ===========================================================================
@@ -568,7 +583,7 @@ if (!volumeChallengeApplied) {
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0 AND w.date >= ? AND w.date <= ?
+      WHERE s.is_warmup = 0 AND ${performedSetSql('s')} AND w.date >= ? AND w.date <= ?
       GROUP BY w.date
       ORDER BY w.date
     `);

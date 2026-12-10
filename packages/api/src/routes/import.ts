@@ -128,6 +128,8 @@ export async function importRoutes(app: FastifyInstance) {
                 weightKg,
                 isWarmup,
                 durationSeconds: (!reps || reps === 0) && duration ? Math.round(duration) : null,
+                // An import records work that was done (lib/performed-sets.ts).
+                completed: true,
               })
               .run();
             setsCreated++;

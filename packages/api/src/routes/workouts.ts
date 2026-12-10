@@ -6,6 +6,8 @@ import { idParams } from '../lib/http.js';
 import { parseStringList } from '../lib/json-list.js';
 import { isCalendarDate } from '../lib/dates.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
+import { PERFORMED_SET } from '../lib/performed-sets.js';
+import { backlogWorkoutBody, saveBacklogWorkout, type BacklogBody } from '../lib/backlog.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // additionalProperties: false strips unknown keys (incl. id / parent ids).
@@ -134,6 +136,9 @@ const createSetForExerciseBody = {
     weightKg: { type: ['number', 'null'] },
     isWarmup: { type: ['boolean', 'null'] },
     multiplier: { type: ['number', 'null'] },
+    // The history edit page adds sets to a workout that already happened, so it
+    // sends completed: true. The live log page omits it (a new set starts unticked).
+    completed: { type: ['boolean', 'null'] },
   },
 } as const;
 
@@ -177,10 +182,13 @@ export async function workoutRoutes(app: FastifyInstance) {
     const wIds = workouts.map(w => w.id);
 
     // Single query for exercise + set counts
-    const countRows = db.all<{ workout_id: number; exercise_count: number; set_count: number }>(sql`
+    // setCount lists everything planned or done; completedSetCount is what was
+    // actually performed (0 with sets present = a plan that was never lifted).
+    const countRows = db.all<{ workout_id: number; exercise_count: number; set_count: number; completed_set_count: number }>(sql`
       SELECT we.workout_id,
         COUNT(DISTINCT we.id) as exercise_count,
-        COUNT(s.id) as set_count
+        COUNT(s.id) as set_count,
+        COUNT(CASE WHEN ${PERFORMED_SET()} THEN 1 END) as completed_set_count
       FROM workout_exercises we
       LEFT JOIN sets s ON s.workout_exercise_id = we.id
       WHERE we.workout_id IN (${sql.join(wIds.map(id => sql`${id}`), sql`, `)})
@@ -207,6 +215,7 @@ export async function workoutRoutes(app: FastifyInstance) {
         ...w,
         exerciseCount: counts?.exercise_count ?? 0,
         setCount: counts?.set_count ?? 0,
+        completedSetCount: counts?.completed_set_count ?? 0,
         ...(req.query.detail === 'true' ? { exerciseNames: nameMap.get(w.id) ?? [] } : {}),
       };
     });
@@ -334,6 +343,10 @@ export async function workoutRoutes(app: FastifyInstance) {
         JOIN workouts w ON we.workout_id = w.id
         WHERE we.exercise_id IN (${sql.join(exerciseIds.map(eid => sql`${eid}`), sql`, `)})
           AND w.id != ${id}
+          AND EXISTS (
+            SELECT 1 FROM sets s
+            WHERE s.workout_exercise_id = we.id AND s.is_warmup = 0 AND s.reps > 0 AND ${PERFORMED_SET()}
+          )
         ORDER BY w.date DESC, we.id DESC
       `);
 
@@ -356,6 +369,7 @@ export async function workoutRoutes(app: FastifyInstance) {
           WHERE s.workout_exercise_id IN (${sql.join(weIds.map(wid => sql`${wid}`), sql`, `)})
             AND s.is_warmup = 0
             AND s.reps > 0
+            AND ${PERFORMED_SET()}
           ORDER BY s.id ASC
         `);
 
@@ -382,6 +396,7 @@ export async function workoutRoutes(app: FastifyInstance) {
           AND w.id != ${id}
           AND s.is_warmup = 0
           AND s.weight_kg > 0
+          AND ${PERFORMED_SET()}
         GROUP BY we.exercise_id
       `);
       const prMap = new Map(prRows.map(r => [r.exercise_id, r.max_weight]));
@@ -459,6 +474,21 @@ export async function workoutRoutes(app: FastifyInstance) {
     });
 
     return reply.status(201).send(result);
+  });
+
+  // Back-log a workout that already happened: one transaction, safe to retry
+  // (clientKey), never live, sets saved as completed. See lib/backlog.ts.
+  app.post<{ Body: BacklogBody }>('/workouts/backlog', { schema: { body: backlogWorkoutBody } }, async (req, reply) => {
+    const result = saveBacklogWorkout(req.body);
+    if (result.status === 'invalid') return reply.status(400).send({ error: result.error });
+    if (result.status === 'conflict') {
+      // The first save landed and the form was edited since. Say where it is.
+      return reply.status(409).send({
+        error: 'This workout was already saved. Open it to make changes.',
+        workoutId: result.workoutId,
+      });
+    }
+    return reply.status(result.status === 'created' ? 201 : 200).send({ ...result.workout, duplicate: result.status === 'duplicate' });
   });
 
   // Update workout (PUT)
@@ -632,7 +662,7 @@ export async function workoutRoutes(app: FastifyInstance) {
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON we.exercise_id = e.id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND ${PERFORMED_SET()}
       WHERE ${dateFilter}
       ORDER BY w.date
     `);
@@ -647,7 +677,7 @@ export async function workoutRoutes(app: FastifyInstance) {
       }
       // Apple-sourced sets contribute nothing to the writeback (avoid double-count).
       if (row.is_apple) continue;
-      // A workout_exercise with no sets yields a LEFT JOIN row with reps=null and
+      // A workout_exercise with no performed sets yields a LEFT JOIN row with reps=null and
       // is_apple=0 — skip it (an empty exercise shouldn't register as strength).
       if (row.reps === null) continue;
       if (CARDIO_PATTERN.test(row.exercise_name)) {
@@ -696,7 +726,7 @@ export async function workoutRoutes(app: FastifyInstance) {
   // Add set to workout exercise
   app.post<{
     Params: { id: string };
-    Body: { reps?: number; weightKg?: number; isWarmup?: boolean; multiplier?: number };
+    Body: { reps?: number; weightKg?: number; isWarmup?: boolean; multiplier?: number; completed?: boolean };
   }>('/workout-exercises/:id/sets', { schema: { params: idParams, body: createSetForExerciseBody } }, async (req, reply) => {
     const workoutExerciseId = parseInt(req.params.id);
     const result = db

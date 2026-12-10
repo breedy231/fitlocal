@@ -200,6 +200,12 @@ def infer_next_ppl_day(workouts_data):
     # workouts are returned newest-first by default
     last_day = None
     for w in workouts_data:
+        # A generated workout that was never lifted (it has sets, none ticked
+        # done) is a plan, not a session: it must not advance the rotation.
+        # An API without completedSetCount (older deploy) skips nothing.
+        done = w.get("completedSetCount")
+        if done == 0 and (w.get("setCount") or 0) > 0:
+            continue
         notes = (w.get("notes") or "").lower()
         for day in PPL_ROTATION:
             if re.search(rf"\b{day}\b", notes):

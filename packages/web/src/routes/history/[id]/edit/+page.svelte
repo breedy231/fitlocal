@@ -18,6 +18,10 @@
     durationSeconds?: number | null;
     distanceMeters?: number | null;
     resistance?: number | null;
+    /** Ticked done. Only done sets count toward progression, PRs and reports. */
+    completed?: boolean | null;
+    /** The done / not done toggle changed; saved by its own request (saveDoneFlags). */
+    doneDirty?: boolean;
     dirty?: boolean;
     distanceCleared?: boolean;
   }
@@ -72,6 +76,27 @@
     set.dirty = true;
   }
 
+  function toggleDone(set: SetData) {
+    set.completed = !set.completed;
+    set.doneDirty = !set.doneDirty;
+  }
+
+  // The done flag is saved on its own, apart from the reps/weight PATCH.
+  // heartbeat=0: correcting an old workout must not count as live activity and
+  // move that workout's end time (servers that predate the parameter ignore it).
+  async function saveDoneFlags(w: Workout) {
+    for (const ex of w.exercises) {
+      for (const set of ex.sets) {
+        if (!set.doneDirty) continue;
+        await api(`/sets/${set.id}?heartbeat=0`, {
+          method: 'PATCH',
+          body: JSON.stringify({ completed: !!set.completed }),
+        });
+        set.doneDirty = false;
+      }
+    }
+  }
+
   function updateReps(set: SetData, repsStr: string) {
     set.reps = parseInt(repsStr) || 0;
     set.dirty = true;
@@ -85,6 +110,8 @@
         body: JSON.stringify({
           reps: lastSet?.reps ?? 10,
           weightKg: lastSet?.weightKg ?? 0,
+          // A set added to a workout that already happened was performed.
+          completed: true,
         }),
       });
       exercise.sets = [...exercise.sets, newSet];
@@ -142,6 +169,7 @@
           body: JSON.stringify({ date: workout.date }),
         });
       }
+      await saveDoneFlags(workout);
       // Update dirty sets
       for (const ex of workout.exercises) {
         for (const set of ex.sets) {
@@ -266,6 +294,14 @@
                     </svg>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onclick={() => toggleDone(set)}
+                  aria-pressed={!!set.completed}
+                  class="min-h-[44px] w-full text-left text-[11px] px-1 {set.completed ? 'text-green-400' : 'text-amber-400'}"
+                >
+                  {set.completed ? '✓ done (tap to mark not done)' : 'not done (tap to mark done)'}
+                </button>
               {/each}
             {:else}
               <!-- Strength layout: Set#, Reps, Weight, RIR -->
@@ -279,7 +315,16 @@
 
               {#each we.sets as set, idx}
                 <div class="grid grid-cols-[1fr_60px_60px_56px_36px] gap-2 items-center">
-                  <span class="text-sm text-neutral-400 pl-1">{idx + 1}</span>
+                  <button
+                    type="button"
+                    onclick={() => toggleDone(set)}
+                    aria-pressed={!!set.completed}
+                    aria-label={set.completed ? `Set ${idx + 1} done. Tap to mark not done` : `Set ${idx + 1} not done. Tap to mark done`}
+                    class="min-h-[44px] flex items-center gap-1.5 pl-1 text-left text-sm {set.completed ? 'text-neutral-400' : 'text-amber-400'}"
+                  >
+                    <span>{idx + 1}</span>
+                    <span class="text-[11px] leading-tight {set.completed ? 'text-green-400' : ''}">{set.completed ? '✓ done' : 'not done'}</span>
+                  </button>
                   <input
                     type="number"
                     value={set.reps ?? 0}

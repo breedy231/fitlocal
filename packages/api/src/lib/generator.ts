@@ -7,6 +7,7 @@ import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
 import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type TrainingMode } from 'fitlocal-shared';
 import type { ExerciseFilter } from './injury.js';
+import { PERFORMED_EXERCISE } from './performed-sets.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -225,6 +226,7 @@ function batchLastPerformed(exerciseIds: number[], db: DB): Map<number, string> 
     FROM workout_exercises we
     JOIN workouts w ON we.workout_id = w.id
     WHERE we.exercise_id IN (${sql.join(exerciseIds.map(id => sql`${id}`), sql`, `)})
+      AND ${PERFORMED_EXERCISE()}
     GROUP BY we.exercise_id
   `);
   const result = new Map<number, string>();

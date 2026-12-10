@@ -3,6 +3,7 @@ import { eq, like, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { computeProgression } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { PERFORMED_SET } from '../lib/performed-sets.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const createExerciseBody = {
@@ -51,6 +52,7 @@ export async function exerciseRoutes(app: FastifyInstance) {
           AND w.id != ${excludeId}
           AND s.is_warmup = 0
           AND s.reps > 0
+          AND ${PERFORMED_SET()}
         ORDER BY w.date DESC, s.id ASC
       `);
       if (rows.length === 0) return { sets: [] };

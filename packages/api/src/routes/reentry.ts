@@ -12,6 +12,7 @@ import type * as schemaTypes from '../schema/index.js';
 import { db } from '../db.js';
 import { getActiveRestriction } from '../lib/injury.js';
 import { localDate } from '../lib/session-window.js';
+import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
 
 /** Dates of workouts with at least one logged set on a strength exercise. */
 export function strengthWorkoutDates(database: BetterSQLite3Database<typeof schemaTypes> = db): string[] {
@@ -20,7 +21,7 @@ export function strengthWorkoutDates(database: BetterSQLite3Database<typeof sche
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN exercises e ON e.id = we.exercise_id
-     WHERE EXISTS (SELECT 1 FROM sets s WHERE s.workout_exercise_id = we.id)
+     WHERE ${PERFORMED_EXERCISE()}
   `);
   // Cardio and mobility are classified in JS with the shared patterns (CLAUDE.md).
   return [...new Set(rows

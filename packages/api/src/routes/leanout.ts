@@ -11,6 +11,7 @@ import { db } from '../db.js';
 import { epley1RMSql } from '../lib/strength.js';
 import { localDate } from '../lib/session-window.js';
 import { getTrainingMode } from '../lib/training-mode.js';
+import { PERFORMED_SET } from '../lib/performed-sets.js';
 
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
 
@@ -42,6 +43,7 @@ export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
       JOIN workouts w ON w.id = we.workout_id
       JOIN exercises e ON e.id = we.exercise_id
      WHERE s.is_warmup = 0 AND s.weight_kg > 0 AND s.reps > 0
+       AND ${PERFORMED_SET()}
        AND w.date > ${daysBefore(today, LIFT_BASELINE_DAYS)} AND w.date <= ${today}
      GROUP BY we.exercise_id, w.date
   `);

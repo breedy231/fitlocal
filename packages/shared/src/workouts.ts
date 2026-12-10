@@ -74,6 +74,8 @@ export interface Workout {
 export interface WorkoutListItem extends Workout {
   exerciseCount: number;
   setCount: number;
+  /** Sets actually performed (ticked done). 0 with setCount > 0 = planned, never lifted. */
+  completedSetCount?: number;
   /** present only when `detail=true` query param was passed. */
   exerciseNames?: string[];
 }

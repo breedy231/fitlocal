@@ -97,6 +97,8 @@ export function importObsidianWorkout(database: typeof db, text: string): Obsidi
               set.durationMin !== undefined ? Math.round(set.durationMin * 60) : null,
             distanceMeters:
               set.distanceMi !== undefined ? milesToMeters(set.distanceMi) : null,
+            // An import records work that was done (lib/performed-sets.ts).
+            completed: true,
           })
           .run();
         setsCreated++;

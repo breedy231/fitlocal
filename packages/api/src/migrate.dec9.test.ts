@@ -131,7 +131,7 @@ describe('volume_challenge_recompute_v1', () => {
         (date, kg, warmup = false) => {
           const w = Number(db.prepare('INSERT INTO workouts (date) VALUES (?)').run(date).lastInsertRowid);
           const we = Number(db.prepare('INSERT INTO workout_exercises (workout_id, exercise_id) VALUES (?, ?)').run(w, exId).lastInsertRowid);
-          db.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, ?, ?)').run(we, kg / 10, warmup ? 1 : 0);
+          db.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, ?, ?, 1)').run(we, kg / 10, warmup ? 1 : 0);
         },
         (month, type, target, done) => {
           db.prepare('INSERT INTO challenges (month, type, description, target_value, unit, completed, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?)')

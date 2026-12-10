@@ -71,7 +71,7 @@ function logWorkout(date: string, sets = 1, reps = 10, weightKg = 10, effort: nu
     sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(workoutId, liftId).lastInsertRowid,
   );
   for (let i = 0; i < sets; i++) {
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (?, ?, ?)').run(weId, reps, weightKg);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, ?, ?, 1)').run(weId, reps, weightKg);
   }
   return weId;
 }
@@ -95,8 +95,8 @@ describe('GET /weekly-goals (Mon-Sun week, Central)', () => {
     logWorkout('2099-12-07', 8); // Monday
     const sunday = logWorkout('2099-12-13', 6); // Sunday
     // Warm-ups and empty rows are not working sets.
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 5, 1)').run(sunday);
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (?, 0, 0)').run(sunday);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, 5, 1, 1)').run(sunday);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 0, 0, 1)').run(sunday);
 
     freeze('2099-12-14T03:00:00Z'); // 9 pm CST on Sunday Dec 13; UTC says Monday
     const goals = await get('/weekly-goals');
@@ -223,7 +223,7 @@ describe('GET /deload-check', () => {
 
   it('warm-up sets do not count as volume, and a Sunday belongs to the week that started the Monday before', async () => {
     const we = logWorkout('2099-06-01', 10);
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 100, 1)').run(we);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, 100, 1, 1)').run(we);
     logWorkout('2099-06-07', 5); // Sunday of the same week
     seedWeeks([['2099-06-08', 20], ['2099-06-15', 30]]);
     freeze('2099-06-17T18:00:00Z');
@@ -403,10 +403,10 @@ describe('GET /achievements', () => {
   it('volume milestones are in pounds and ignore warm-ups', async () => {
     // 45,000 kg of working volume = 99,208 lbs: just short of 100,000 lbs.
     const we = logWorkout('2099-03-01', 45, 10, 100);
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup) VALUES (?, 10, 100, 1)').run(we);
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, 100, 1, 1)').run(we);
     freeze('2099-03-02T18:00:00Z');
     expect(unlocked(await get('/achievements'))).not.toContain('volume_100k');
-    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg) VALUES (?, 10, 100)').run(we); // 46,000 kg = 101,413 lbs
+    sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 10, 100, 1)').run(we); // 46,000 kg = 101,413 lbs
     expect(unlocked(await get('/achievements'))).toContain('volume_100k');
   });
 

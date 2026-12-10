@@ -10,6 +10,7 @@ import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate, addDays } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
+import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {
@@ -232,6 +233,7 @@ export async function generateRoutes(app: FastifyInstance) {
           FROM workout_exercises we
           JOIN workouts w ON we.workout_id = w.id
           WHERE we.exercise_id IN (${sql.join(candidateIds.map(id => sql`${id}`), sql`, `)})
+            AND ${PERFORMED_EXERCISE()}
           GROUP BY we.exercise_id
         `)
       : [];

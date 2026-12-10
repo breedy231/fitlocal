@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { computeAllMuscleRecoveries } from '../lib/recovery.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate, addDays, mondayOf, mondayOfSql } from '../lib/session-window.js';
+import { PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
 
 // Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
 const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
@@ -39,8 +40,9 @@ export async function recoveryRoutes(app: FastifyInstance) {
         COUNT(s.id) as working_sets
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
-      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND s.is_warmup = 0 AND s.reps > 0
+      LEFT JOIN sets s ON s.workout_exercise_id = we.id AND s.is_warmup = 0 AND s.reps > 0 AND ${PERFORMED_SET()}
       WHERE w.date >= ${fourWeeksStr}
+        AND ${PERFORMED_WORKOUT()}
       GROUP BY week_start
       ORDER BY week_start
     `);
@@ -87,6 +89,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
         AND s.is_warmup = 0
         AND s.reps > 0
         AND s.weight_kg > 0
+        AND ${PERFORMED_SET()}
       GROUP BY w.id
       ORDER BY w.date ASC
     `);
@@ -153,6 +156,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id
       WHERE w.date >= date(${localDate()}, '-56 days')
+        AND ${PERFORMED_SET()}
       GROUP BY ${WEEK_START_SQL}
       ORDER BY week ASC
     `) as { week: string; weeklyVolume: number }[];

@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { api } from '$lib/api';
+  import { getApiBase, getAuthHeaders } from '$lib/api';
+  import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { goto } from '$app/navigation';
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
+  import { buildBacklogRequest, newBacklogKey, saveBacklog } from '$lib/workout/backlog';
 
   interface LocalSet {
     tempId: number;
@@ -15,8 +17,6 @@
     name: string;
     sets: LocalSet[];
   }
-
-  const KG_TO_LBS = 2.20462;
 
   let date = $state((() => { const _d = new Date(); return `${_d.getFullYear()}-${String(_d.getMonth()+1).padStart(2,'0')}-${String(_d.getDate()).padStart(2,'0')}`; })());
   let exercises: LocalExercise[] = $state([]);
@@ -51,41 +51,54 @@
     exercises = exercises.filter((_, i) => i !== exerciseIdx);
   }
 
+  // One key per form. If a save's reply is lost and Save is tapped again, the
+  // server recognises the key and returns the workout the first attempt stored.
+  let clientKey = newBacklogKey();
+
   async function saveWorkout() {
+    if (saving) return;
     if (exercises.length === 0) {
       showToast('Add at least one exercise', 'info');
       return;
     }
+    if (exercises.some((ex) => ex.sets.length === 0)) {
+      showToast('Every exercise needs at least one set', 'info');
+      return;
+    }
     saving = true;
     try {
-      // Create workout
-      const workout = await api<{ id: number }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({ date }),
+      // One request, one transaction on the server: the workout is saved whole
+      // or not at all. Back-logged sets are stored as done, and the workout is
+      // never "live" (no heart-rate window, no deploy hold), even dated today.
+      const result = await saveBacklog(buildBacklogRequest(date, clientKey, exercises), {
+        fetch: (input, init) => fetch(input, init),
+        apiBase: getApiBase(),
+        headers: getAuthHeaders(),
       });
-
-      // Add exercises and sets
-      for (let i = 0; i < exercises.length; i++) {
-        const ex = exercises[i];
-        const we = await api<{ id: number }>(`/workouts/${workout.id}/exercises`, {
-          method: 'POST',
-          body: JSON.stringify({ exerciseId: ex.exerciseId, displayOrder: i }),
-        });
-
-        for (const set of ex.sets) {
-          await api(`/workout-exercises/${we.id}/sets`, {
-            method: 'POST',
-            body: JSON.stringify({
-              reps: set.reps,
-              weightKg: set.weightLbs / KG_TO_LBS,
-            }),
-          });
-        }
+      switch (result.kind) {
+        case 'saved':
+        case 'duplicate':
+          invalidateAfterMutation('/workouts/backlog');
+          clientKey = newBacklogKey();
+          if (result.kind === 'duplicate') showToast('Already saved', 'info');
+          goto('/history');
+          break;
+        case 'conflict':
+          // An earlier tap did save it; the form was changed afterwards. Do not
+          // drop the change silently: open the saved workout so it can be edited.
+          invalidateAfterMutation('/workouts/backlog');
+          clientKey = newBacklogKey();
+          showToast('This workout was already saved before your last changes. Make them here.', 'info');
+          goto(`/history/${result.id}/edit`);
+          break;
+        case 'rejected':
+          // Tapping Save again unchanged can never work: say what is wrong.
+          showToast(result.message, 'error');
+          break;
+        case 'unconfirmed':
+          showToast('Could not confirm the save. Tap Save again. It will not make a duplicate.', 'error');
+          break;
       }
-
-      goto('/history');
-    } catch {
-      showToast('Failed to save workout', 'error');
     } finally {
       saving = false;
     }

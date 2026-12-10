@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { localDate, addDays, mondayOf, isCalendarDate } from '../lib/dates.js';
+import { PERFORMED_EXERCISE, PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
 
 interface AchievementDef {
   key: string;
@@ -12,12 +13,12 @@ interface AchievementDef {
 }
 
 function totalWorkouts(): number {
-  const r = db.all(sql`SELECT COUNT(*) as cnt FROM workouts`) as { cnt: number }[];
+  const r = db.all(sql`SELECT COUNT(*) as cnt FROM workouts w WHERE ${PERFORMED_WORKOUT()}`) as { cnt: number }[];
   return r[0]?.cnt || 0;
 }
 
 function totalSets(): number {
-  const r = db.all(sql`SELECT COUNT(*) as cnt FROM sets WHERE is_warmup = 0`) as { cnt: number }[];
+  const r = db.all(sql`SELECT COUNT(*) as cnt FROM sets s WHERE s.is_warmup = 0 AND ${PERFORMED_SET()}`) as { cnt: number }[];
   return r[0]?.cnt || 0;
 }
 
@@ -28,7 +29,7 @@ function totalSets(): number {
 // streak is not lost on Monday morning).
 function currentWeekStreak(today: string = localDate()): number {
   const dates = db.all(sql`
-    SELECT DISTINCT date FROM workouts
+    SELECT DISTINCT w.date FROM workouts w WHERE ${PERFORMED_WORKOUT()}
   `) as { date: string }[];
 
   const weeks = new Set<string>();
@@ -50,14 +51,14 @@ function currentWeekStreak(today: string = localDate()): number {
 function totalVolumeLbs(): number {
   const r = db.all(sql`
     SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier * 2.20462), 0) as total
-    FROM sets s WHERE s.is_warmup = 0
+    FROM sets s WHERE s.is_warmup = 0 AND ${PERFORMED_SET()}
   `) as { total: number }[];
   return r[0]?.total || 0;
 }
 
 function distinctExercisesUsed(): number {
   const r = db.all(sql`
-    SELECT COUNT(DISTINCT exercise_id) as cnt FROM workout_exercises
+    SELECT COUNT(DISTINCT we.exercise_id) as cnt FROM workout_exercises we WHERE ${PERFORMED_EXERCISE()}
   `) as { cnt: number }[];
   return r[0]?.cnt || 0;
 }
