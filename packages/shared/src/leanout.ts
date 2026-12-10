@@ -7,12 +7,16 @@
 // The bands below are a little wider than the 0.5-1% target, so day-to-day
 // water swings don't flip the status.
 
-import type { TrainingModeStatus } from './nutrition.js';
+import type { GoalMode, TrainingModeStatus } from './nutrition.js';
 
 /** Weekly change as % of body weight. Negative = losing. */
 export const LEANOUT_RATE_TOO_FAST_PCT = -1.25;
 export const LEANOUT_RATE_ON_TRACK_MAX_PCT = -0.4;
 export const LEANOUT_RATE_GAINING_PCT = 0.25;
+/** Goal 'cut' (1-1.5 lb a week) is judged on a faster pace. Same meaning as the lean-out bands above. */
+export const CUT_RATE_TOO_FAST_PCT = -1.25;
+export const CUT_RATE_ON_TRACK_MAX_PCT = -0.5;
+export const CUT_RATE_GAINING_PCT = 0.25;
 /** A main lift "drops" when its recent best estimated 1-rep max is this far below its baseline. */
 export const LIFT_DROP_PCT = -5;
 /** Recent window and baseline window for lifts, in days back from today. */
@@ -54,6 +58,8 @@ export interface LeanoutLift {
 export interface LeanoutStatus {
   today: string;
   mode: TrainingModeStatus;
+  /** Copy of mode.goal: which pace bands judged `weight.pace`. */
+  goal: GoalMode | null;
   weight: LeanoutWeight;
   waistCm: LeanoutMeasure;
   bodyFatPct: LeanoutMeasure;
@@ -85,13 +91,19 @@ function avg(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
+function paceBands(goal: GoalMode | null | undefined) {
+  return goal === 'cut'
+    ? { tooFast: CUT_RATE_TOO_FAST_PCT, onTrackMax: CUT_RATE_ON_TRACK_MAX_PCT, gaining: CUT_RATE_GAINING_PCT }
+    : { tooFast: LEANOUT_RATE_TOO_FAST_PCT, onTrackMax: LEANOUT_RATE_ON_TRACK_MAX_PCT, gaining: LEANOUT_RATE_GAINING_PCT };
+}
+
 /**
  * Weight pace from daily weigh-ins (any order). Compares the mean of the 7 days
  * ending at the latest weigh-in with the mean of the 7 days ending 14 days
  * earlier, so one heavy or light morning can't decide the pace. Each window
- * needs at least 2 weigh-ins.
+ * needs at least 2 weigh-ins. Goal 'cut' uses the cut bands; anything else the lean-out bands.
  */
-export function computeWeightPace(rows: MeasureRow[], today: string): LeanoutWeight {
+export function computeWeightPace(rows: MeasureRow[], today: string, goal?: GoalMode | null): LeanoutWeight {
   const sorted = [...rows].filter(r => r.value > 0).sort((a, b) => a.date.localeCompare(b.date));
   if (sorted.length === 0) return { latestKg: null, latestDate: null, weeklyRatePct: null, pace: 'not_enough_data' };
   const latest = sorted[sorted.length - 1];
@@ -110,9 +122,10 @@ export function computeWeightPace(rows: MeasureRow[], today: string): LeanoutWei
   const priorAvg = avg(prior);
   const rate = Math.round(((avg(recent) - priorAvg) / priorAvg / 2) * 100 * 100) / 100;
   let pace: WeightPace;
-  if (rate < LEANOUT_RATE_TOO_FAST_PCT) pace = 'too_fast';
-  else if (rate <= LEANOUT_RATE_ON_TRACK_MAX_PCT) pace = 'on_track';
-  else if (rate <= LEANOUT_RATE_GAINING_PCT) pace = 'too_slow';
+  const bands = paceBands(goal);
+  if (rate < bands.tooFast) pace = 'too_fast';
+  else if (rate <= bands.onTrackMax) pace = 'on_track';
+  else if (rate <= bands.gaining) pace = 'too_slow';
   else pace = 'gaining';
   return { ...base, weeklyRatePct: rate, pace };
 }
@@ -174,7 +187,7 @@ export function computeLeanoutStatus(input: {
   bodyFats: MeasureRow[];
   liftSessions: LiftSession[];
 }): LeanoutStatus {
-  const weight = computeWeightPace(input.weights, input.today);
+  const weight = computeWeightPace(input.weights, input.today, input.mode.goal);
   const lifts = computeLiftRetention(input.liftSessions, input.today);
   const onTrack = weight.pace === 'not_enough_data' || lifts.length === 0
     ? null
@@ -182,6 +195,7 @@ export function computeLeanoutStatus(input: {
   return {
     today: input.today,
     mode: input.mode,
+    goal: input.mode.goal,
     weight,
     waistCm: computeMeasureTrend(input.waists),
     bodyFatPct: computeMeasureTrend(input.bodyFats),

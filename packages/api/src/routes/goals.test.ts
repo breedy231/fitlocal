@@ -89,13 +89,30 @@ describe('goal mode (#132)', () => {
     expect(g.goalMode).toBe('leanout');
     expect(g.goalModeStartDate).toBe('2999-01-01');
     const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
-    expect(t).toEqual({ mode: 'normal', pending: { reason: 'starts_later', startDate: '2999-01-01' } });
+    expect(t).toEqual({ mode: 'normal', goal: 'leanout', pending: { reason: 'starts_later', startDate: '2999-01-01' } });
   });
 
   it('is on when the start date is cleared (no workouts, so no re-entry)', async () => {
     await put({ goalModeStartDate: null });
     const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
-    expect(t).toEqual({ mode: 'leanout', pending: null });
+    expect(t).toEqual({ mode: 'leanout', goal: 'leanout', pending: null });
+  });
+
+  it('saves goal cut, round-trips it, and trains like lean-out', async () => {
+    const g = await put({ goalMode: 'cut', goalModeStartDate: null });
+    expect(g.goalMode).toBe('cut');
+    const read = (await app.inject({ method: 'GET', url: '/goals' })).json();
+    expect(read.goalMode).toBe('cut');
+    const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
+    expect(t).toEqual({ mode: 'leanout', goal: 'cut', pending: null });
+    await put({ goalMode: null });
+  });
+
+  it('goal cut with a future start date is pending', async () => {
+    await put({ goalMode: 'cut', goalModeStartDate: '2999-01-01' });
+    const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
+    expect(t).toEqual({ mode: 'normal', goal: 'cut', pending: { reason: 'starts_later', startDate: '2999-01-01' } });
+    await put({ goalMode: null, goalModeStartDate: null });
   });
 
   it('rejects an unknown mode and a malformed date', async () => {
@@ -110,6 +127,7 @@ describe('goal mode (#132)', () => {
     expect(g.goalMode).toBeNull();
     const t = (await app.inject({ method: 'GET', url: '/goals/training-mode' })).json();
     expect(t.mode).toBe('normal');
+    expect(t.goal).toBeNull();
   });
 });
 
