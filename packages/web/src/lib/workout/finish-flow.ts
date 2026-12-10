@@ -13,6 +13,8 @@ export interface FinishDeps {
   request: (path: string, init: { method: string; body?: string }) => Promise<unknown>;
   saveSet: (set: SetData) => Promise<void>;
   markDirty: (set: SetData) => void;
+  /** Whether the set holds edits made on this device that the server hasn't confirmed. */
+  isDirty: (set: SetData) => boolean;
   /** Drop a deleted set's unsynced-edit mark. */
   forgetSet: (setId: number) => void;
   toastError: (message: string) => void;
@@ -66,16 +68,26 @@ export async function removeUnfinished(workout: LogWorkout, plan: FinishPlan, de
  * scripts/check-active-workout.sh can still see such a workout as active until
  * its 45-minute window passes (NIGHT_TODOS.md). Existing notes are kept.
  * Rejects on the first failed write.
+ *
+ * A set with no unsynced local edits is sent as just `{completed: true}`. The
+ * local copy can be stale: the Apple Watch Shortcut writes a cardio set's
+ * minutes and distance on the server after this page loaded, and sending the
+ * local reps and `distanceMeters: null` back would erase them.
  */
-export async function completeAndFinish(workout: LogWorkout, deps: Pick<FinishDeps, 'request' | 'saveSet' | 'markDirty'>, now: () => string = () => new Date().toISOString()): Promise<void> {
+export async function completeAndFinish(workout: LogWorkout, deps: Pick<FinishDeps, 'request' | 'saveSet' | 'markDirty' | 'isDirty'>, now: () => string = () => new Date().toISOString()): Promise<void> {
   for (const ex of workout.exercises) {
     const mobility = isMobilityExercise(ex);
     for (const set of ex.sets) {
       // Unticked stretch sets are left as stored (not ticked, not deleted).
       if (mobility && !set.completed) continue;
+      const edited = deps.isDirty(set);
       set.completed = true;
-      deps.markDirty(set);
-      await deps.saveSet(set);
+      if (edited) {
+        deps.markDirty(set);
+        await deps.saveSet(set);
+      } else {
+        await deps.request(`/sets/${set.id}`, { method: 'PATCH', body: JSON.stringify({ completed: true }) });
+      }
     }
   }
   await deps.request(`/workouts/${workout.id}`, {

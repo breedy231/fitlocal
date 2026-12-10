@@ -1,14 +1,14 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { generateWorkout, generateFromProgram, DAY_TYPE_MUSCLES, type ProgramExerciseInput } from '../lib/generator.js';
+import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, type ProgramExerciseInput } from '../lib/generator.js';
 import { computeProgressionBatch } from '../lib/progression.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
 import { CARDIO_PATTERN, MOBILITY_PATTERN } from 'fitlocal-shared';
 import { getActiveRestriction, buildExerciseFilter } from '../lib/injury.js';
 import { getTrainingMode } from '../lib/training-mode.js';
-import { localDate } from '../lib/session-window.js';
+import { localDate, addDays } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
@@ -52,6 +52,28 @@ function loadActiveProgramExercises(dayType: string): ProgramExerciseInput[] | n
   }));
 }
 
+const DEFICIT_WINDOW_DAYS = 7;
+const DEFICIT_MIN_DAYS = 3;
+
+// Average daily calorie deficit, as a fraction of maintenance, over the last
+// DEFICIT_WINDOW_DAYS complete local days. `today` (America/Chicago, from
+// localDate()) is never included: it is still being logged, so a morning
+// workout would read breakfast against a full day's maintenance. Only days
+// with a calorie value count; with fewer than DEFICIT_MIN_DAYS of them there
+// is not enough to call it a deficit and the result is null.
+function recentDeficitPct(today: string, maintenance: number): number | null {
+  const rows = db.all<{ date: string; calories: number }>(sql`
+    SELECT date, calories FROM health_snapshots
+    WHERE date >= ${addDays(today, -DEFICIT_WINDOW_DAYS)} AND date < ${today} AND calories > 0
+    ORDER BY date, id
+  `);
+  // The table has no unique index on date: a day's latest row wins.
+  const byDate = new Map(rows.map(r => [r.date, r.calories]));
+  if (byDate.size < DEFICIT_MIN_DAYS) return null;
+  const avgCalories = [...byDate.values()].reduce((a, b) => a + b, 0) / byDate.size;
+  return (maintenance - avgCalories) / maintenance;
+}
+
 function applyNutritionVolumeReduction(workout: ReturnType<typeof generateWorkout>, today: string): void {
   const goals = db.all<{ maintenance_calories: number | null }>(
     sql`SELECT maintenance_calories FROM user_goals LIMIT 1`
@@ -59,19 +81,17 @@ function applyNutritionVolumeReduction(workout: ReturnType<typeof generateWorkou
   const maintenance = goals.length > 0 && goals[0].maintenance_calories
     ? goals[0].maintenance_calories
     : (Number(process.env.MAINTENANCE_CALORIES) || 2200);
-  const snapshot = db.all<{ calories: number | null }>(
-    sql`SELECT calories FROM health_snapshots WHERE date = ${today} LIMIT 1`
-  );
-  if (snapshot.length > 0 && snapshot[0].calories && snapshot[0].calories > 0) {
-    const deficitPct = (maintenance - snapshot[0].calories) / maintenance;
-    // Graduated: no reduction below 10%, linear up to 20% reduction at 30%+ deficit
-    if (deficitPct > 0.10) {
-      const volumeMultiplier = 1.0 - Math.min((deficitPct - 0.10) / 0.20, 1.0) * 0.20;
-      for (const ex of workout.exercises) {
-        ex.suggestedSets = Math.max(2, Math.round(ex.suggestedSets * volumeMultiplier));
-      }
-      workout.volumeReductionPct = Math.round((1.0 - volumeMultiplier) * 100);
+  const deficitPct = recentDeficitPct(today, maintenance);
+  // Graduated: no reduction below 10%, linear up to 20% reduction at 30%+ deficit
+  if (deficitPct !== null && deficitPct > 0.10) {
+    const volumeMultiplier = 1.0 - Math.min((deficitPct - 0.10) / 0.20, 1.0) * 0.20;
+    for (const ex of workout.exercises) {
+      // Floor of 2 sets, but never more sets than planned: a one-set cardio
+      // block must not become two.
+      const floor = Math.min(2, ex.suggestedSets);
+      ex.suggestedSets = Math.max(floor, Math.round(ex.suggestedSets * volumeMultiplier));
     }
+    workout.volumeReductionPct = Math.round((1.0 - volumeMultiplier) * 100);
   }
 }
 
@@ -100,7 +120,7 @@ export async function generateRoutes(app: FastifyInstance) {
         if (injury) workout.injuryLabel = injury.label;
 
         // Lean-out takes volume trims from recovery/deload signals only, not
-        // from one day's calorie deficit: the deficit is the plan (#132).
+        // from the recent calorie deficit: the deficit is the plan (#132).
         if (trainingMode !== 'leanout') applyNutritionVolumeReduction(workout, today);
 
         return workout;
@@ -112,7 +132,7 @@ export async function generateRoutes(app: FastifyInstance) {
 
   // Replace a single exercise with an alternative of the same muscle group
   app.get<{
-    Querystring: { exerciseId: string; dayType?: string; equipment?: string; profileId?: string; excludeIds?: string };
+    Querystring: { exerciseId: string; dayType?: string; equipment?: string; profileId?: string; excludeIds?: string; duration?: string };
   }>('/generate-workout/replace', async (req, reply) => {
     const exerciseId = parseInt(req.query.exerciseId);
     const equipmentList = resolveEquipment(req.query.profileId, req.query.equipment || 'full');
@@ -222,6 +242,8 @@ export async function generateRoutes(app: FastifyInstance) {
       db
     );
 
+    const cardioDuration = cardioDurationSecFor(req.query.duration ? parseInt(req.query.duration) : undefined);
+
     const now = Date.now();
     const enriched = candidates.map(e => {
       const lastDate = lastDates.get(e.id);
@@ -231,20 +253,24 @@ export async function generateRoutes(app: FastifyInstance) {
       }
 
       const prog = progressionMap.get(e.id)!;
+      // Same shape the generator gives cardio (generator.ts buildExercise): one
+      // set, no weight or rep target, and the planned duration.
+      const altIsCardio = CARDIO_PATTERN.test(e.name);
 
       return {
         id: e.id,
         name: e.name,
-        suggestedSets: prog.sets,
-        suggestedReps: prog.reps,
-        suggestedWeightKg: prog.weightKg,
+        suggestedSets: altIsCardio ? 1 : prog.sets,
+        suggestedReps: altIsCardio ? 1 : prog.reps,
+        suggestedWeightKg: altIsCardio ? 0 : prog.weightKg,
         lastPerformedDaysAgo: Math.round(daysSince * 10) / 10,
         isFocus: false,
-        isCardio: false,
+        isCardio: altIsCardio,
         restSeconds: e.rest_seconds ?? 60,
-        progression: prog.directive,
-        ...(prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
-        repRange: { min: prog.repRange.min, max: prog.repRange.max },
+        progression: altIsCardio ? undefined : prog.directive,
+        ...(!altIsCardio && prog.layoffDays != null ? { layoffDays: prog.layoffDays } : {}),
+        repRange: altIsCardio ? undefined : { min: prog.repRange.min, max: prog.repRange.max },
+        ...(altIsCardio ? { suggestedDurationSec: cardioDuration } : {}),
         // The log page keeps this on the swapped-in exercise (the summary groups by it).
         primaryMuscles: parseStringList(e.primary_muscles),
         _daysSince: daysSince,

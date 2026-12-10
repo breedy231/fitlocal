@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { WorkoutDetail, WorkoutExercise, Set } from 'fitlocal-shared';
+  import { kgToLbs } from './weight-units';
   import { CARDIO_PATTERN, deriveWorkoutType, WORKOUT_THEMES, type WorkoutType } from 'fitlocal-shared';
 
   interface Props {
@@ -8,13 +9,7 @@
 
   let { workout }: Props = $props();
 
-  const KG_TO_LBS = 2.20462;
   const M_TO_MI = 1 / 1609.344;
-
-  function kgToLbs(kg: number | null): number {
-    if (!kg) return 0;
-    return Math.round((kg * KG_TO_LBS) / 2.5) * 2.5;
-  }
 
   function isCardio(ex: WorkoutExercise): boolean {
     return CARDIO_PATTERN.test(ex.exercise?.name ?? '');

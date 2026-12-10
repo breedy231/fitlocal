@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, desc, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { startedAtForNewWorkout, touchWorkoutEnd } from '../lib/session-window.js';
+import { startedAtForNewWorkout, touchWorkoutEnd, dropStaleEndedAt } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
 import { parseStringList } from '../lib/json-list.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
@@ -458,7 +458,11 @@ export async function workoutRoutes(app: FastifyInstance) {
     { schema: { params: idParams, body: updateWorkoutBody } },
     async (req, reply) => {
       const id = parseInt(req.params.id);
-      const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
+      // A stale endedAt stamp must not stretch an old workout's HR window.
+      const body = dropStaleEndedAt(id, req.body);
+      const result = Object.keys(body).length === 0
+        ? db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get()
+        : db.update(schema.workouts).set(body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;
     }
@@ -470,7 +474,11 @@ export async function workoutRoutes(app: FastifyInstance) {
     { schema: { params: idParams, body: updateWorkoutBody } },
     async (req, reply) => {
       const id = parseInt(req.params.id);
-      const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
+      // A stale endedAt stamp must not stretch an old workout's HR window.
+      const body = dropStaleEndedAt(id, req.body);
+      const result = Object.keys(body).length === 0
+        ? db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get()
+        : db.update(schema.workouts).set(body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;
     }

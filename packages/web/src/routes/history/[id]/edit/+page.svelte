@@ -6,6 +6,8 @@
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
+  import { kgToLbs } from '$lib/workout/weight-units';
+  import { editSetBody, setDistanceMiles } from '$lib/workout/edit-set-body';
 
   interface SetData {
     id: number;
@@ -17,6 +19,7 @@
     distanceMeters?: number | null;
     resistance?: number | null;
     dirty?: boolean;
+    distanceCleared?: boolean;
   }
 
   interface WorkoutExercise {
@@ -38,11 +41,6 @@
   }
 
   const KG_TO_LBS = 2.20462;
-
-  function kgToLbs(kg: number | null): number {
-    if (!kg) return 0;
-    return Math.round((kg * KG_TO_LBS) / 2.5) * 2.5;
-  }
 
   function lbsToKg(lbs: number): number {
     return lbs / KG_TO_LBS;
@@ -148,16 +146,10 @@
       for (const ex of workout.exercises) {
         for (const set of ex.sets) {
           if (set.dirty) {
-            await api(`/sets/${set.id}`, {
+            // heartbeat=0: a correction here must not move the workout's end time.
+            await api(`/sets/${set.id}?heartbeat=0`, {
               method: 'PATCH',
-              body: JSON.stringify({
-                reps: set.reps,
-                weightKg: set.weightKg,
-                rpe: set.rpe,
-                durationSeconds: set.durationSeconds,
-                distanceMeters: set.distanceMeters,
-                resistance: set.resistance,
-              }),
+              body: JSON.stringify(editSetBody(set)),
             });
           }
         }
@@ -258,8 +250,7 @@
                     type="number"
                     value={set.distanceMeters != null ? Math.round((set.distanceMeters / 1609.344) * 100) / 100 : ''}
                     onchange={(e) => {
-                      const mi = parseFloat(e.currentTarget.value);
-                      set.distanceMeters = isNaN(mi) ? null : Math.round(mi * 1609.344);
+                      setDistanceMiles(set, e.currentTarget.value);
                       set.dirty = true;
                     }}
                     class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"

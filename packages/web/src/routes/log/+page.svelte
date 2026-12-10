@@ -1,10 +1,9 @@
 <script lang="ts">
   import { cachedGet } from '$lib/api-cache.svelte';
+  import { recentWorkouts } from '$lib/workout/recent-workouts';
 
   const workoutCache = cachedGet<any[]>('/workouts');
-  let workouts = $derived(
-    [...(workoutCache.data ?? [])].reverse().slice(0, 5)
-  );
+  let workouts = $derived(recentWorkouts(workoutCache.data));
   let loading = $derived(workoutCache.loading);
 </script>
 

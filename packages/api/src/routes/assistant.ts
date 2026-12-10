@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { ASSISTANT_MAX_MESSAGE_CHARS } from 'fitlocal-shared';
 import { db } from '../db.js';
 import { assembleContext } from '../lib/assistant/context.js';
+import { dropLeadingAssistant } from '../lib/assistant/history.js';
 import {
   ASSISTANT_TOOLS,
   MUTATING_TOOLS,
@@ -172,10 +173,11 @@ export async function assistantRoutes(app: FastifyInstance) {
 
     // Load prior history (capped) — exclude the row we just inserted, then re-add it
     // as the final user turn so ordering is explicit.
-    const prior = db.all<{ role: string; content: string }>(sql`
+    // The capped window can open on an assistant turn; the API needs a user turn first.
+    const prior = dropLeadingAssistant(db.all<{ role: string; content: string }>(sql`
       SELECT role, content FROM assistant_messages
       WHERE conversation_id = ${conversationId} ORDER BY id DESC LIMIT ${HISTORY_LIMIT}
-    `).reverse();
+    `).reverse());
     const messages: Anthropic.MessageParam[] = prior.map((m) => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
       content: m.content,

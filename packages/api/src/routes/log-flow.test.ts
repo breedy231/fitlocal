@@ -483,7 +483,10 @@ describe('finish a workout', () => {
     expect(after.exercises.flatMap((e) => e.sets).every((s) => s.completed)).toBe(true);
     expect(uncompleted(w.id)).toBe(0);
     expect(after.notes).toBe('Completed');
-    expect(after.endedAt).toBe('2025-01-01T18:00:00.000Z');
+    // These workouts are back-dated (2025-01-xx, no started_at), so the finish
+    // stamp is not applied: only a workout live right now gets an end time
+    // (session-window.test.ts covers the live case).
+    expect(after.endedAt).toBeNull();
   });
 
   it('finishing keeps the reps and weight that were logged', async () => {

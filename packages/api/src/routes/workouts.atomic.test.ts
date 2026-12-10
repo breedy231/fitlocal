@@ -127,3 +127,17 @@ describe('POST /workouts/:id/exercises with sets', () => {
     expect(weCount(wid)).toBe(1);
   });
 });
+
+// The generate page's "+ Add cardio" button used to add an exercise with id 0.
+// Confirms what Start does with it: the whole start is refused, nothing is created.
+describe('POST /workouts/start with an exercise id that does not exist', () => {
+  it('fails as a whole (FK) and leaves no workout behind', async () => {
+    const before = (sqlite.prepare('SELECT COUNT(*) c FROM workouts').get() as { c: number }).c;
+    const res = await app.inject({
+      method: 'POST', url: '/workouts/start',
+      payload: { date: '2025-02-01', exercises: [{ exerciseId: 0, displayOrder: 0, sets: [{ reps: 45, weightKg: 0 }] }] },
+    });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect((sqlite.prepare('SELECT COUNT(*) c FROM workouts').get() as { c: number }).c).toBe(before);
+  });
+});
