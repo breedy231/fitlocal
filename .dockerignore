@@ -1,0 +1,45 @@
+# Keeps secrets, databases and local junk out of the Docker build context.
+# Without this file, `COPY packages/ ./packages/` and the context upload to
+# Fly's remote builder could pick up anything sitting in the checkout.
+#
+# The Dockerfile (packages/api/Dockerfile) copies only: package.json,
+# package-lock.json, packages/, litestream.yml and scripts/docker-entrypoint.sh.
+# Nothing below is needed by any of those.
+
+# Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+certs/
+
+# Databases and backups (real workout and health data)
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-litestream/
+**/fitlocal.db.CORRUPT.*
+db-backups/
+
+# Installed and built output: the image runs npm ci and the build itself
+**/node_modules/
+**/dist/
+**/build/
+**/.svelte-kit/
+
+# Git and tooling
+.git/
+.github/
+.claude/
+.playwright-mcp/
+.mcp.json
+
+# Screenshots (can show real data)
+**/screenshots/
+**/test-screenshots/
+/*.png
+/*.jpg
+
+.DS_Store
+**/__pycache__/

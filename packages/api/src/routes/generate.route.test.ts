@@ -332,18 +332,23 @@ describe('calorie-deficit volume trim', () => {
   // 8:30 pm CST on Dec 9. In UTC it is already Dec 10.
   const evening = '2099-12-10T02:30:00Z';
 
-  it("trims sets from today's (Central) intake, at most 20%, and never below 2 sets", async () => {
+  // The trim reads the 7 complete Central days before today and needs 3 of them.
+  const logPastDays = (calories: number) => {
+    for (const d of ['2099-12-06', '2099-12-07', '2099-12-08']) logCalories(d, calories);
+  };
+
+  it('trims sets from the recent (Central) daily average, at most 20%, and never below 2 sets', async () => {
     freeze(evening);
     const base = await generate('dayType=push&supersets=false');
     expect(base.volumeReductionPct).toBeUndefined();
 
     setGoals({ maintenance_calories: 10000 });
-    logCalories('2099-12-09', 6000); // 40% under maintenance
+    logPastDays(6000); // 40% under maintenance
     const trimmed = await generate('dayType=push&supersets=false');
     expect(trimmed.volumeReductionPct).toBe(20);
     expect(names(trimmed)).toEqual(names(base));
     for (const [i, e] of trimmed.exercises.entries()) {
-      expect(e.suggestedSets, e.name).toBe(Math.max(2, Math.round(base.exercises[i].suggestedSets * 0.8)));
+      expect(e.suggestedSets, e.name).toBe(Math.max(Math.min(2, base.exercises[i].suggestedSets), Math.round(base.exercises[i].suggestedSets * 0.8)));
     }
   });
 
@@ -358,7 +363,7 @@ describe('calorie-deficit volume trim', () => {
     freeze(evening);
     setGoals({ maintenance_calories: 10000 });
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined(); // nothing logged
-    logCalories('2099-12-09', 9200); // 8% under
+    logPastDays(9200); // 8% under
     expect((await generate('dayType=push')).volumeReductionPct).toBeUndefined();
     sqlite.prepare('UPDATE health_snapshots SET calories = 8000').run(); // 20% under
     expect((await generate('dayType=push')).volumeReductionPct).toBe(10);

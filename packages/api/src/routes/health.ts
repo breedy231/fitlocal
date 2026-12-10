@@ -236,7 +236,12 @@ export async function healthRoutes(app: FastifyInstance) {
     const fields = { hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm };
     const present = Object.entries(fields).filter(([, v]) => v != null).map(([k]) => k);
     const missing = Object.entries(fields).filter(([, v]) => v == null).map(([k]) => k);
-    req.log.info({ date, present, missing, raw: req.body }, `health/sync for ${date} — fields: ${present.join(', ') || 'none'}`);
+    // Field names and counts only: the values are health data and must not
+    // reach the logs (Fly retains and ships them).
+    req.log.info(
+      { date, present, missing, ignoredFields, receivedFieldCount: Object.keys(raw).length },
+      `health/sync for ${date} — fields: ${present.join(', ') || 'none'}`
+    );
 
     const existing = db.all<{ id: number }>(
       sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`
@@ -258,7 +263,7 @@ export async function healthRoutes(app: FastifyInstance) {
       const updated = db.all<Record<string, unknown>>(
         sql`SELECT * FROM health_snapshots WHERE date = ${date} LIMIT 1`
       );
-      req.log.info({ date, action: 'updated', result: updated[0] }, `health/sync updated existing row for ${date}`);
+      req.log.info({ date, action: 'updated', fields: present }, `health/sync updated existing row for ${date}`);
       return reply.status(200).send({ ...updated[0], ignoredFields });
     }
 
@@ -267,7 +272,7 @@ export async function healthRoutes(app: FastifyInstance) {
       .values({ date, hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm })
       .returning()
       .get();
-    req.log.info({ date, action: 'inserted', result }, `health/sync inserted new row for ${date}`);
+    req.log.info({ date, action: 'inserted', id: result.id, fields: present }, `health/sync inserted new row for ${date}`);
     return reply.status(201).send({ ...result, ignoredFields });
   });
 

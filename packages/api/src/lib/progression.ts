@@ -3,6 +3,7 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise } from './recovery.js';
 import { localDate } from './session-window.js';
+import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid } from 'fitlocal-shared';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -25,6 +26,8 @@ export interface ProgressionResult {
   isEstimate?: boolean;
   /** Set when the weight was lowered because of time off (whole days since last performed). */
   layoffDays?: number;
+  /** On an 'up' result: the last working weight, for callers that hold instead of progressing. */
+  heldWeightKg?: number;
 }
 
 // --- Return-from-layoff rule ---
@@ -77,9 +80,13 @@ function layoffResult(
   const days = daysSinceDate(lastDate, now);
   const factor = layoffFactor(days);
   if (factor === null) return null;
-  const weightKg = ASSISTED.test(exerciseName) ? lastWeight / factor : lastWeight * factor;
+  // On the 2.5 lb plate grid, and always a real step: lighter, or for an
+  // assisted machine more counterweight.
+  const weightKg = ASSISTED.test(exerciseName)
+    ? progressWeightKg(lastWeight, lastWeight / factor - lastWeight)
+    : deloadWeightKg(lastWeight, factor);
   return {
-    weightKg: round(weightKg),
+    weightKg,
     reps: repRange.min + Math.floor((repRange.max - repRange.min) / 2),
     sets,
     directive: 'deload',
@@ -214,7 +221,8 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   // PROGRESS: Hit top of range in 2+ of last 3 sessions
   if (hitCount >= 2 && repRange.jump > 0) {
     return {
-      weightKg: round(lastWeight + repRange.jump),
+      weightKg: progressWeightKg(lastWeight, repRange.jump),
+      heldWeightKg: lastWeight,
       reps: repRange.min,
       sets: defaultSets,
       directive: 'up',
@@ -225,7 +233,7 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
 
   // DELOAD: Missed bottom of range in 2+ of last 3 sessions
   if (missCount >= 2 && sessions.length >= 2) {
-    const deloadWeight = round(lastWeight * 0.9);
+    const deloadWeight = deloadWeightKg(lastWeight);
     return {
       weightKg: deloadWeight,
       reps: repRange.min + Math.floor((repRange.max - repRange.min) / 2),
@@ -258,7 +266,7 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   }
 
   return {
-    weightKg: round(lastWeight),
+    weightKg: lastWeight,
     reps: suggestedReps,
     sets: defaultSets,
     directive: 'hold',
@@ -339,9 +347,9 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
 
   const estimate = totalAdjusted / count;
 
-  // Apply 80% safety factor and round to nearest 1.25 kg
+  // Apply 80% safety factor and put it on the 2.5 lb plate grid
   const conservative = estimate * 0.8;
-  return Math.round(conservative / 1.25) * 1.25;
+  return snapKgToPlateGrid(conservative);
 }
 
 // --- Batch progression (avoids N+1) ---
@@ -435,12 +443,12 @@ export function computeProgressionBatch(
     const missCount = missedMin.filter(Boolean).length;
 
     if (hitCount >= 2 && repRange.jump > 0) {
-      results.set(ex.id, { weightKg: round(lastWeight + repRange.jump), reps: repRange.min, sets: defaultSets, directive: 'up', repRange, classification });
+      results.set(ex.id, { weightKg: progressWeightKg(lastWeight, repRange.jump), heldWeightKg: lastWeight, reps: repRange.min, sets: defaultSets, directive: 'up', repRange, classification });
       continue;
     }
 
     if (missCount >= 2 && sessions.length >= 2) {
-      results.set(ex.id, { weightKg: round(lastWeight * 0.9), reps: repRange.min + Math.floor((repRange.max - repRange.min) / 2), sets: defaultSets, directive: 'deload', repRange, classification });
+      results.set(ex.id, { weightKg: deloadWeightKg(lastWeight), reps: repRange.min + Math.floor((repRange.max - repRange.min) / 2), sets: defaultSets, directive: 'deload', repRange, classification });
       continue;
     }
 
@@ -453,14 +461,10 @@ export function computeProgressionBatch(
       continue;
     }
 
-    results.set(ex.id, { weightKg: round(lastWeight), reps: suggestedReps, sets: defaultSets, directive: 'hold', repRange, classification });
+    results.set(ex.id, { weightKg: lastWeight, reps: suggestedReps, sets: defaultSets, directive: 'hold', repRange, classification });
   }
 
   return results;
-}
-
-function round(kg: number): number {
-  return Math.round(kg * 100) / 100;
 }
 
 /** Whole days from date a to date b (both YYYY-MM-DD). */

@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, desc, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { startedAtForNewWorkout, touchWorkoutEnd } from '../lib/session-window.js';
+import { startedAtForNewWorkout, touchWorkoutEnd, dropStaleEndedAt } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
 import { parseStringList } from '../lib/json-list.js';
 import { isCalendarDate } from '../lib/dates.js';
@@ -468,7 +468,13 @@ export async function workoutRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const id = parseInt(req.params.id);
       if (req.body.date !== undefined && !isCalendarDate(req.body.date)) return reply.status(400).send(BAD_DATE);
-      const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
+      // Unknown keys are stripped by the schema; nothing left is a bad request.
+      if (Object.keys(req.body).length === 0) return reply.status(400).send({ error: 'Nothing to update' });
+      // A stale endedAt stamp must not stretch an old workout's HR window.
+      const body = dropStaleEndedAt(id, req.body);
+      const result = Object.keys(body).length === 0
+        ? db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get()
+        : db.update(schema.workouts).set(body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;
     }
@@ -481,7 +487,13 @@ export async function workoutRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const id = parseInt(req.params.id);
       if (req.body.date !== undefined && !isCalendarDate(req.body.date)) return reply.status(400).send(BAD_DATE);
-      const result = db.update(schema.workouts).set(req.body).where(eq(schema.workouts.id, id)).returning().get();
+      // Unknown keys are stripped by the schema; nothing left is a bad request.
+      if (Object.keys(req.body).length === 0) return reply.status(400).send({ error: 'Nothing to update' });
+      // A stale endedAt stamp must not stretch an old workout's HR window.
+      const body = dropStaleEndedAt(id, req.body);
+      const result = Object.keys(body).length === 0
+        ? db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get()
+        : db.update(schema.workouts).set(body).where(eq(schema.workouts.id, id)).returning().get();
       if (!result) return reply.status(404).send({ error: 'Not found' });
       return result;
     }

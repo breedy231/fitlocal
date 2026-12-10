@@ -106,10 +106,14 @@ def intake_line(n, today=None):
     age = days_ago(snap, today) if snap else None
     # The API's "today" is UTC, so in the evening here it calls the local day's
     # own snapshot stale. Trust the snapshot date over the flag.
+    # Either value can be missing on its own (protein logged, calories not):
+    # show a dash, not "None".
+    cal_txt = "–" if cur is None else cur
+    prot_txt = "–" if prot is None else f"{prot}g"
     if not n.get("isStale") or age == "today":
-        return f" Today so far: {cur} cal / {prot}g protein."
+        return f" Today so far: {cal_txt} cal / {prot_txt} protein."
     when = f"{snap} ({age})" if age else "an earlier day"
-    return f" Nothing logged today; last logged intake was {when}: {cur} cal / {prot}g protein."
+    return f" Nothing logged today; last logged intake was {when}: {cal_txt} cal / {prot_txt} protein."
 
 
 def git_sync(repo, filepath, message):

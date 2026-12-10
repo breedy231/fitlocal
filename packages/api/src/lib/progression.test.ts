@@ -10,6 +10,11 @@ import {
   LAYOFF_BANDS,
 } from './progression.js';
 import { createTestDb } from './test-helpers.js';
+import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid, LOG_KG_TO_LBS } from 'fitlocal-shared';
+
+/** A suggested weight as the log page reads it, in lbs. */
+const lbsOf = (kg: number) => kg * LOG_KG_TO_LBS;
+const onPlateGrid = (kg: number) => Math.abs(lbsOf(kg) / 2.5 - Math.round(lbsOf(kg) / 2.5)) < 1e-9;
 
 describe('classifyExercise', () => {
   it('classifies barbell bench press as barbell_compound', () => {
@@ -83,7 +88,10 @@ describe('computeProgression', () => {
     ]);
     const result = computeProgression(exId, 'Barbell Bench Press', ctx.db);
     expect(result.directive).toBe('up');
-    expect(result.weightKg).toBeCloseTo(102.5); // 100 + 2.5 jump
+    // 100 kg + 2.5 kg jump = 225.97 lb, put on the 2.5 lb plate grid: 225 lb.
+    expect(result.weightKg).toBe(progressWeightKg(100, 2.5));
+    expect(lbsOf(result.weightKg)).toBeCloseTo(225, 9);
+    expect(result.heldWeightKg).toBe(100);
     expect(result.reps).toBe(4); // resets to min
   });
 
@@ -135,7 +143,7 @@ describe('computeProgression', () => {
     expect(result.weightKg).toBeGreaterThan(101);
   });
 
-  it('estimateWeightForNewExercise rounds to nearest 1.25 kg', () => {
+  it('estimateWeightForNewExercise lands on the 2.5 lb plate grid', () => {
     const ctx2 = createTestDb();
     try {
       // Seed a sibling exercise with data so we can estimate
@@ -146,8 +154,8 @@ describe('computeProgression', () => {
       // Estimate for "Barbell Incline Bench Press" (same muscle group: chest)
       const estimate = estimateWeightForNewExercise('Dumbbell Incline Bench Press', ctx2.db);
       if (estimate > 0) {
-        // Must be divisible by 1.25
-        expect(estimate % 1.25).toBeCloseTo(0, 5);
+        // On the 2.5 lb plate grid
+        expect(onPlateGrid(estimate)).toBe(true);
       }
     } finally {
       ctx2.cleanup();
@@ -240,7 +248,9 @@ describe('return-from-layoff rule', () => {
       const single = computeProgression(exId, 'Dumbbell Row', ctx.db, NOW);
       const batch = computeProgressionBatch([{ id: exId, name: 'Dumbbell Row' }], ctx.db, NOW).get(exId)!;
       for (const r of [single, batch]) {
-        expect(r.weightKg).toBe(Math.round(15.88 * factor * 100) / 100);
+        expect(r.weightKg).toBe(deloadWeightKg(15.88, factor));
+        expect(onPlateGrid(r.weightKg)).toBe(true);
+        expect(r.weightKg).toBeLessThan(15.88);
         expect(r.reps).toBe(8);
         expect(r.directive).toBe('deload');
         expect(r.layoffDays).toBe(days);
@@ -254,7 +264,7 @@ describe('return-from-layoff rule', () => {
     const single = computeProgression(exId, 'Assisted Pull Up', ctx.db, NOW);
     const batch = computeProgressionBatch([{ id: exId, name: 'Assisted Pull Up' }], ctx.db, NOW).get(exId)!;
     for (const r of [single, batch]) {
-      expect(r.weightKg).toBe(Math.round((30 / 0.8) * 100) / 100);
+      expect(r.weightKg).toBe(snapKgToPlateGrid(30 / 0.8));
       expect(r.weightKg).toBeGreaterThan(30);
       expect(r.directive).toBe('deload');
       expect(r.layoffDays).toBe(60);
@@ -267,7 +277,7 @@ describe('return-from-layoff rule', () => {
     seed(exId, 37, [{ reps: 6, weightKg: 100 }, { reps: 6, weightKg: 100 }]);
     const r = computeProgression(exId, 'Barbell Bench Press', ctx.db, NOW);
     expect(r.directive).toBe('deload');
-    expect(r.weightKg).toBe(90);
+    expect(r.weightKg).toBe(deloadWeightKg(100, 0.9));
     expect(r.reps).toBe(5);
   });
 
@@ -275,7 +285,7 @@ describe('return-from-layoff rule', () => {
     const exId = ctx.seedExercise('Barbell Bench Press');
     seed(exId, 50, [{ reps: 2, weightKg: 100 }]);
     seed(exId, 57, [{ reps: 2, weightKg: 100 }]);
-    expect(computeProgression(exId, 'Barbell Bench Press', ctx.db, NOW).weightKg).toBe(80);
+    expect(computeProgression(exId, 'Barbell Bench Press', ctx.db, NOW).weightKg).toBe(deloadWeightKg(100, 0.8));
   });
 
   it('20 days off behaves exactly as before (no layoff fields)', () => {
@@ -284,7 +294,7 @@ describe('return-from-layoff rule', () => {
     seed(exId, 27, [{ reps: 6, weightKg: 100 }]);
     const r = computeProgression(exId, 'Barbell Bench Press', ctx.db, NOW);
     expect(r.directive).toBe('up');
-    expect(r.weightKg).toBe(102.5);
+    expect(r.weightKg).toBe(progressWeightKg(100, 2.5));
     expect(r.layoffDays).toBeUndefined();
   });
 
@@ -310,7 +320,7 @@ describe('return-from-layoff rule', () => {
     const exId = ctx.seedExercise('Pull Up');
     seed(exId, 100, [{ reps: 8, weightKg: 10 }]);
     const r = computeProgression(exId, 'Pull Up', ctx.db, NOW);
-    expect(r.weightKg).toBe(7);
+    expect(r.weightKg).toBe(deloadWeightKg(10, 0.7));
     expect(r.directive).toBe('deload');
   });
 
@@ -329,7 +339,48 @@ describe('return-from-layoff rule', () => {
     seed(curlId, 5, [{ reps: 8, weightKg: 12 }]);
     const m = computeProgressionBatch(
       [{ id: rowId, name: 'Dumbbell Row' }, { id: curlId, name: 'Dumbbell Curl' }], ctx.db, NOW);
-    expect(m.get(rowId)!.weightKg).toBe(14);
+    expect(m.get(rowId)!.weightKg).toBe(deloadWeightKg(20, 0.7));
     expect(m.get(curlId)).toMatchObject({ weightKg: 12, directive: 'hold' });
+  });
+});
+
+// Review regression: suggestions were stored as kg rounded to 2 decimals, so a
+// kg jump landed between plates (185 lb + 2.5 kg = 190.51 lb).
+describe('suggested weights sit on the 2.5 lb plate grid', () => {
+  let ctx: ReturnType<typeof createTestDb>;
+  beforeEach(() => { ctx = createTestDb(); });
+  afterEach(() => { ctx.sqlite.close(); });
+  const kg = (lbs: number) => lbs / LOG_KG_TO_LBS;
+  const NOW = new Date();
+
+  it("'up' from 185 lb is 190 lb, from 95 lb is 100 lb (single and batch)", () => {
+    for (const [name, start, expected] of [['Barbell Bench Press', 185, 190], ['Barbell Squat', 95, 100]] as const) {
+      const exId = ctx.seedExercise(name);
+      ctx.seedSessions(exId, [1, 7, 14].map((daysAgo) => ({ daysAgo, sets: [{ reps: 6, weightKg: kg(start) }, { reps: 6, weightKg: kg(start) }] })));
+      const single = computeProgression(exId, name, ctx.db, NOW);
+      const batch = computeProgressionBatch([{ id: exId, name }], ctx.db, NOW).get(exId)!;
+      for (const r of [single, batch]) {
+        expect(r.directive).toBe('up');
+        expect(lbsOf(r.weightKg)).toBeCloseTo(expected, 9);
+        expect(r.heldWeightKg).toBeCloseTo(kg(start), 9);
+      }
+    }
+  });
+
+  it("'deload' lands on the grid and below the last weight", () => {
+    const exId = ctx.seedExercise('Barbell Bench Press');
+    ctx.seedSessions(exId, [1, 7].map((daysAgo) => ({ daysAgo, sets: [{ reps: 2, weightKg: kg(185) }] })));
+    const r = computeProgression(exId, 'Barbell Bench Press', ctx.db, NOW);
+    expect(r.directive).toBe('deload');
+    expect(lbsOf(r.weightKg)).toBeCloseTo(167.5, 9); // 166.5 lb, on the grid
+  });
+
+  it("'hold' returns the last weight exactly, so a typed 12 lb is not rounded away", () => {
+    const exId = ctx.seedExercise('Lateral Raise');
+    ctx.seedSessions(exId, [{ daysAgo: 1, sets: [{ reps: 9, weightKg: kg(12) }] }]);
+    const r = computeProgression(exId, 'Lateral Raise', ctx.db, NOW);
+    expect(r.directive).toBe('hold');
+    expect(r.weightKg).toBe(kg(12));
+    expect(computeProgressionBatch([{ id: exId, name: 'Lateral Raise' }], ctx.db, NOW).get(exId)!.weightKg).toBe(kg(12));
   });
 });

@@ -8,6 +8,10 @@
   import ExerciseSearchSheet from '$lib/workout/ExerciseSearchSheet.svelte';
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
+  import { createLatestGuard } from '$lib/latest-request';
+  import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
+  import { kgToLbs } from '$lib/workout/weight-units';
+  import { planCardioMinutes, startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
     GeneratedWorkout,
@@ -132,25 +136,27 @@
     fullbody: 'Full Body',
   };
 
-  function kgToLbs(kg: number): string {
-    const lbs = kg * 2.20462;
-    return String(Math.round(lbs / 2.5) * 2.5);
-  }
 
   function formatDuration(sec: number): string {
     const min = Math.round(sec / 60);
     return `${min} min`;
   }
 
+  // Fast taps between day types (or profile / duration changes) overlap
+  // requests; only the latest one may fill in the workout.
+  const generateGuard = createLatestGuard();
+
   async function generate() {
+    const isCurrent = generateGuard.begin();
     loading = true;
     workout = null;
     try {
-      workout = await api<GeneratedWorkout>(`/generate-workout?dayType=${dayType}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`);
+      const generated = await api<GeneratedWorkout>(`/generate-workout?dayType=${dayType}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`);
+      if (isCurrent()) workout = generated;
     } catch (e: any) {
-      showToast(e.message || 'Failed to generate workout — is the server running?', 'error');
+      if (isCurrent()) showToast(e.message || 'Failed to generate workout — is the server running?', 'error');
     } finally {
-      loading = false;
+      if (isCurrent()) loading = false;
     }
   }
 
@@ -171,15 +177,7 @@
           date: now,
           notes: `${workout.dayType} day`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: workout.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(workout.exercises),
         }),
       });
 
@@ -188,6 +186,27 @@
       showToast(e.message || 'Failed to start workout', 'error');
     } finally {
       starting = false;
+    }
+  }
+
+  // "+ Add cardio": add a real cardio exercise from the catalog (an id the
+  // server knows), so Start can create it.
+  let addingCardio = $state(false);
+  async function addCardio() {
+    if (!workout || addingCardio) return;
+    addingCardio = true;
+    try {
+      const catalog = await api<{ id: number; name: string }[]>('/exercises');
+      const picked = pickCardioExercise(catalog, workout.exercises.map((e) => e.id));
+      if (!picked) {
+        showToast('No cardio exercise to add', 'error');
+        return;
+      }
+      workout.exercises = [...workout.exercises, cardioBlockToAdd(picked)];
+    } catch (e: any) {
+      showToast(e.message || 'Could not add cardio', 'error');
+    } finally {
+      addingCardio = false;
     }
   }
 
@@ -214,6 +233,9 @@
         `/generate-workout?dayType=${type}&profileId=${selectedProfileId}&supersets=${supersets}&duration=${duration}`
       );
 
+      // A generate() still in flight must not replace what is being started.
+      generateGuard.begin();
+      loading = false;
       // Show the exercises so the user can see what they're about to do
       dayType = type;
       lastDayType = type;
@@ -231,15 +253,7 @@
           date: now,
           notes: `${generated.dayType} day`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: generated.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(generated.exercises),
         }),
       });
 
@@ -259,7 +273,7 @@
     try {
       const excludeIds = workout.exercises.map(e => e.id).join(',');
       const result = await api<GenerateReplaceResponse>(
-        `/generate-workout/replace?exerciseId=${exerciseId}&dayType=${dayType}&profileId=${selectedProfileId}&excludeIds=${excludeIds}`
+        `/generate-workout/replace?exerciseId=${exerciseId}&dayType=${dayType}&profileId=${selectedProfileId}&excludeIds=${excludeIds}&duration=${duration}`
       );
       swapAlternatives = result.alternatives;
     } catch (e: any) {
@@ -437,14 +451,7 @@
           date: now,
           notes: `Routine: ${routineDetail.name}`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: resolvedExercises.map((ex, i) => ({
-            exerciseId: ex.exerciseId,
-            displayOrder: i,
-            sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-              reps: ex.suggestedReps ?? (parseInt(ex.targetReps) || 10),
-              weightKg: ex.suggestedWeightKg ?? 0,
-            })),
-          })),
+          exercises: startExercisesFromPlan(resolvedExercises, (reps) => parseInt(reps ?? '') || 10),
         }),
       });
 
@@ -462,13 +469,6 @@
       localStorage.setItem('fitlocal-duration', String(min));
     }
     if (dayType) generate();
-  }
-
-  function parseTargetReps(reps: string | null): number {
-    if (!reps) return 10;
-    if (/amrap/i.test(reps)) return 1;
-    const num = parseInt(reps);
-    return isNaN(num) ? 10 : num;
   }
 
   async function startProgramWorkout() {
@@ -503,14 +503,7 @@
           date: now,
           notes: `${activeProgram.program.name} — ${activeProgram.day.name}`,
           locationProfile: selectedProfile?.name ?? null,
-          exercises: resolvedExercises.map((ex, i) => ({
-            exerciseId: ex.exerciseId,
-            displayOrder: i,
-            sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-              reps: ex.suggestedReps ?? parseTargetReps(ex.targetReps),
-              weightKg: ex.suggestedWeightKg ?? 0,
-            })),
-          })),
+          exercises: startExercisesFromPlan(resolvedExercises),
         }),
       });
 
@@ -669,7 +662,11 @@
           </div>
           <p class="font-medium mb-1 pr-24">{ex.exerciseName}</p>
           <div class="text-sm text-neutral-400">
-            {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+            {#if planCardioMinutes(ex) !== null}
+              {planCardioMinutes(ex)} min
+            {:else}
+              {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+            {/if}
             {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
               @ {kgToLbs(ex.suggestedWeightKg)} lbs
             {/if}
@@ -685,7 +682,7 @@
           {#if ex.notes}
             <p class="text-xs text-neutral-500 mt-1">{ex.notes}</p>
           {/if}
-          {#if ex.repRange}
+          {#if ex.repRange && planCardioMinutes(ex) === null}
             <span class="text-xs text-neutral-600 ml-2">target: {ex.repRange.min}–{ex.repRange.max} reps</span>
           {/if}
         </div>
@@ -766,7 +763,11 @@
             </div>
             <p class="font-medium mb-1 pr-24">{ex.exerciseName}</p>
             <div class="text-sm text-neutral-400">
-              {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+              {#if planCardioMinutes(ex) !== null}
+                {planCardioMinutes(ex)} min
+              {:else}
+                {ex.targetSets || 3} &times; {ex.targetReps || '10'}
+              {/if}
               {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
                 @ {kgToLbs(ex.suggestedWeightKg)} lbs
               {/if}
@@ -777,7 +778,7 @@
             {#if !ex.exerciseId}
               <span class="text-xs text-amber-500/60 mt-1">Unmatched — will create new exercise</span>
             {/if}
-            {#if ex.repRange}
+            {#if ex.repRange && planCardioMinutes(ex) === null}
               <span class="text-xs text-neutral-600 mt-1">target: {ex.repRange.min}–{ex.repRange.max} reps</span>
             {/if}
           </div>
@@ -898,7 +899,7 @@
     {/if}
     {#if workout.volumeReductionPct}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-amber-500/40" style="background-color: #78350f30;">
-        <span class="text-sm font-medium text-amber-400">Volume reduced {workout.volumeReductionPct}% — calorie deficit</span>
+        <span class="text-sm font-medium text-amber-400">Volume reduced {workout.volumeReductionPct}% — 7-day average calorie deficit</span>
       </div>
     {:else if workout.isInCut}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-amber-500/30" style="background-color: #78350f20;">
@@ -916,14 +917,8 @@
           Cardio: ~{Math.round(estimatedCardioMin)} min — below 45 min target
         </span>
         <button
-          onclick={() => {
-            if (!workout) return;
-            workout.exercises = [...workout.exercises, {
-              id: 0, name: 'Treadmill', suggestedSets: 1, suggestedReps: 1,
-              suggestedWeightKg: 0, lastPerformedDaysAgo: 0, isFocus: false,
-              isCardio: true, suggestedDurationSec: 2700, restSeconds: 0,
-            }];
-          }}
+          onclick={addCardio}
+          disabled={addingCardio}
           class="ml-3 text-xs px-2 py-0.5 rounded-lg bg-yellow-500/20 text-yellow-300 hover:bg-yellow-500/30 transition-colors"
         >+ Add cardio</button>
       </div>
