@@ -95,7 +95,7 @@ data, so they need `FITLOCAL_API_KEY` and a route to `fitlocal-app.fly.dev`. Clo
 sessions have neither by default. If one of them can't reach real data, say so;
 don't guess at the user's workouts.
 
-**PPL rotation:** Push → Pull → Legs → repeat. The rotation is inferred from the `notes` field on recent workouts ("push day" / "pull day" / "legs day").
+**PPL rotation:** Push / Pull / Legs. The next day is the one done least recently, read from the `notes` field on recent workouts ("push day" / "pull day" / "legs day"), so days done out of order don't throw it off. Planned workouts with no ticked sets don't count.
 
 ## Key conventions
 

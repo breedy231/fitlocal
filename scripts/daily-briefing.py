@@ -192,14 +192,17 @@ def get(path, key, timeout=25, retries=1, expect=None):
 
 def infer_next_ppl_day(workouts_data):
     """
-    Scan the `notes` field of recent workouts (newest-first) for push/pull/legs.
-    Return the next day in the rotation. Default to 'push' if no match found.
+    Scan the `notes` field of recent workouts (newest-first) for push/pull/legs
+    and return the day done least recently. A day not seen at all comes first
+    (in rotation order). Picking "next after the last one" broke whenever the
+    days were done out of order (push, legs, pull -> it said legs, not push).
+    Default to 'push' if no match found.
     """
     if not workouts_data:
         return "push"
     # workouts are returned newest-first by default
-    last_day = None
-    for w in workouts_data:
+    recency = {}  # day -> position of its newest session (0 = most recent)
+    for pos, w in enumerate(workouts_data):
         # A generated workout that was never lifted (it has sets, none ticked
         # done) is a plan, not a session: it must not advance the rotation.
         # An API without completedSetCount (older deploy) skips nothing.
@@ -208,15 +211,15 @@ def infer_next_ppl_day(workouts_data):
             continue
         notes = (w.get("notes") or "").lower()
         for day in PPL_ROTATION:
-            if re.search(rf"\b{day}\b", notes):
-                last_day = day
+            if day not in recency and re.search(rf"\b{day}\b", notes):
+                recency[day] = pos
                 break
-        if last_day:
-            break
-    if last_day is None:
+    if not recency:
         return "push"
-    idx = PPL_ROTATION.index(last_day)
-    return PPL_ROTATION[(idx + 1) % len(PPL_ROTATION)]
+    unseen = [d for d in PPL_ROTATION if d not in recency]
+    if unseen:
+        return unseen[0]
+    return max(PPL_ROTATION, key=lambda d: recency[d])
 
 
 def round_to_nearest(value, increment):
@@ -318,6 +321,9 @@ def time_off(gap_days):
 CM_PER_IN = 2.54
 # Waist is a weekly measurement: nudge when the last one is older than this.
 WAIST_NUDGE_DAYS = 7
+# Cut v2 (specs 26-29), mirrors CUT_RUNS_PER_WEEK / INTAKE_MIN_LOGGED_DAYS in packages/shared.
+CUT_RUNS_PER_WEEK = 3
+CUT_MIN_LOGGED_DAYS = 21
 LEANOUT_PACE_TEXT = {
     "on_track": "on pace",
     "too_fast": "losing too fast, eat a bit more to protect muscle",
@@ -355,13 +361,16 @@ def build_leanout_block(status, today=None):
                     f"{p.get('totalWeeks')}).", None)
         return None, None
 
+    is_cut = status.get("goal") == "cut"
+    goal_label = "Cut" if is_cut else "Lean-out"
+    band = "goal -0.5 to -1.25%/week, about 1-1.5 lb" if is_cut else "goal -0.5 to -1%/week"
     bits, prompt_bits = [], []
     w = status.get("weight") or {}
     pace = w.get("pace") or "not_enough_data"
     if w.get("latestKg"):
         rate = w.get("weeklyRatePct")
         rate_s = f", {rate:+.2f}%/week" if rate is not None else ""
-        bits.append(f"weight {w['latestKg'] * LB_PER_KG:.1f} lb{rate_s} ({LEANOUT_PACE_TEXT.get(pace, pace)}; goal -0.5 to -1%/week)")
+        bits.append(f"weight {w['latestKg'] * LB_PER_KG:.1f} lb{rate_s} ({LEANOUT_PACE_TEXT.get(pace, pace)}; {band})")
         prompt_bits.append(f"weight trend {LEANOUT_PACE_TEXT.get(pace, pace)}" + (f" ({rate:+.2f}%/week)" if rate is not None else ""))
     else:
         bits.append("no recent weigh-ins")
@@ -388,9 +397,22 @@ def build_leanout_block(status, today=None):
             bits.append(f"{len(lifts)} main lifts holding")
             prompt_bits.append("main lifts holding")
 
+    if is_cut:
+        runs = status.get("runsThisWeek")
+        if runs is not None:
+            bits.append(f"runs this week {runs} of {CUT_RUNS_PER_WEEK}")
+            prompt_bits.append(f"{runs} of {CUT_RUNS_PER_WEEK} runs done this week")
+        intake = status.get("intake") or {}
+        if intake.get("estimatedMaintenance"):
+            bits.append(f"real maintenance about {intake['estimatedMaintenance']:.0f} cal, "
+                        f"suggested target {intake.get('suggestedTargetCalories') or '?'} cal")
+        elif intake.get("reason") == "not_enough_logged_days":
+            bits.append(f"log every meal: {intake.get('loggedDays', 0)} of {CUT_MIN_LOGGED_DAYS} days logged "
+                        "toward a real maintenance estimate")
+
     on = status.get("onTrack")
     verdict = "On track" if on is True else ("Off track" if on is False else "Too early to judge")
-    block = f"**Lean-out:** {verdict} — " + "; ".join(bits) + "."
+    block = f"**{goal_label}:** {verdict} — " + "; ".join(bits) + "."
 
     waist_date = (status.get("waistCm") or {}).get("latestDate")
     waist_age = None
@@ -401,9 +423,9 @@ def build_leanout_block(status, today=None):
         except ValueError:
             pass
     if waist_age is None or waist_age > WAIST_NUDGE_DAYS:
-        block += " Measure your waist this week (home screen, Lean-out card)."
+        block += f" Measure your waist this week (home screen, {goal_label} card)."
 
-    prompt_line = "Lean-out: " + (", ".join(prompt_bits) if prompt_bits else "no trend data yet") + "."
+    prompt_line = f"{goal_label}: " + (", ".join(prompt_bits) if prompt_bits else "no trend data yet") + "."
     return block, prompt_line
 
 
@@ -475,7 +497,7 @@ def rule_based_recommendation(rec, dl, layoff_days=None, injury=None, reentry=No
 
 
 def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=None, layoff_days=None, reentry=None,
-                          leanout_line=None):
+                          leanout_line=None, goal=None):
     """Coaching rec from the Claude API (claude-sonnet-5-5). Returns clean prose, or None
     to trigger the rule-based fallback. Any missing key, API error, or empty/junk
     response falls back — never raises."""
@@ -514,14 +536,21 @@ def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=No
         )
     elif layoff_days:
         weeks = max(1, round(layoff_days / 7))
+        # Per-lift layoff (the generator's layoffDays): some of today's lifts are
+        # new again, but he is training regularly. Don't turn the whole day, or the
+        # planned run, into a comeback session.
         layoff_line = (
-            f"- RETURN FROM LAYOFF: he has not trained these lifts for about {weeks} weeks "
-            f"({layoff_days} days). The planned weights are already reduced for this. The 100% "
-            "recovery numbers reflect time off, NOT readiness. Treat this as a re-entry session: "
-            f"conservative effort ({LAYOFF_RIR}), no added sets, weight or extra cardio beyond the "
-            "plan, and stop any set that brings on symptoms. Never say to push it.\n"
+            f"- Some of today's lifts haven't been done in up to about {weeks} weeks. Their planned "
+            f"weights are already reduced; take those lifts at {LAYOFF_RIR}. This is not a return from "
+            "a layoff: the rest of the session, including any planned run, goes as planned. Don't add "
+            "sets or weight beyond the plan.\n"
         )
-    if leanout_line:
+    if leanout_line and goal == "cut":
+        # Cut v2 (specs 26-29): lean-out training plus running, faster loss.
+        cut_goal = ("lose fat at about 1-1.5 lb a week while keeping muscle — keep lifting heavy and hold "
+                    "strength on the main lifts; running is back in, building toward 3 runs a week; "
+                    "don't add lifting volume to burn more calories")
+    elif leanout_line:
         # Lean-out (#132): lose fat, keep muscle. Strength is the thing to protect.
         cut_goal = ("lose fat while keeping muscle — keep lifting heavy and hold strength on the main lifts; "
                     "keep cardio to one low-impact block; never add volume or cardio to burn more calories")
@@ -788,7 +817,8 @@ def main():
     layoff_days = max((e.get("layoffDays") or 0 for e in (generate_data or {}).get("exercises", [])), default=0) or None
 
     claude_rec = claude_recommendation(rec, dl, tl, cut_line, injury, session_summary, layoff_days, reentry,
-                                       leanout_line=leanout_line)
+                                       leanout_line=leanout_line,
+                                       goal=(leanout_status or {}).get("goal"))
     rec_text = claude_rec or rule_based_recommendation(rec, dl, layoff_days, injury, reentry)
     rec_source = "Claude Sonnet 5.5" if claude_rec else "rule-based fallback"
 
