@@ -32,8 +32,11 @@ export interface BackfillClient {
   /** null when the workout no longer exists. */
   getWorkout(id: number): Promise<BackfillWorkout | null>;
   putSet(setId: number, completed: boolean): Promise<Reply>;
-  /** PUT /workouts/:id { endedAt } and nothing else. */
-  putWorkoutEnd(workoutId: number, endedAt: string | null): Promise<Reply>;
+  /**
+   * PUT /workouts/:id { startedAt, endedAt }. startedAt is sent unchanged so the
+   * server's stale-endedAt guard treats this as an explicit edit, not a heartbeat.
+   */
+  putWorkoutEnd(workoutId: number, startedAt: string | null, endedAt: string | null): Promise<Reply>;
 }
 
 export class BackfillStopped extends Error {
@@ -105,7 +108,7 @@ export async function applyChanges(
       return `started_at of workout ${c.workoutId} changed (${show(c.startedAt)} -> ${show(now.startedAt)}); it is not something this tool writes`;
     }
     if (now.endedAt !== c.endedAt) {
-      const reply = await withRetry(() => client.putWorkoutEnd(c.workoutId, c.endedAt), retry);
+      const reply = await withRetry(() => client.putWorkoutEnd(c.workoutId, c.startedAt, c.endedAt), retry);
       if (!reply.ok) return `could not put ended_at back on workout ${c.workoutId}: PUT /workouts/${c.workoutId} returned ${reply.status}. It must be ${show(c.endedAt)}`;
       stats.endRestored++;
       now = await client.getWorkout(c.workoutId);

@@ -3,6 +3,7 @@ import { parse } from 'csv-parse/sync';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { importObsidianWorkout } from '../lib/obsidian-import-db.js';
+import { isCalendarDate } from '../lib/dates.js';
 
 interface FitbodRow {
   Date: string;
@@ -43,9 +44,18 @@ export async function importRoutes(app: FastifyInstance) {
 
     // Group rows by date
     const byDate = new Map<string, FitbodRow[]>();
+    // Rows whose date is not a real YYYY-MM-DD day are left out and reported,
+    // never stored under a date no reader can match.
+    let rowsSkippedInvalidDate = 0;
+    const invalidDates = new Set<string>();
     for (const row of records) {
       if (shouldSkip(row)) continue;
-      const date = row.Date.split(' ')[0]; // take date part only
+      const date = (row.Date ?? '').split(' ')[0]; // take date part only
+      if (!isCalendarDate(date)) {
+        rowsSkippedInvalidDate++;
+        if (invalidDates.size < 20) invalidDates.add(date);
+        continue;
+      }
       if (!byDate.has(date)) byDate.set(date, []);
       byDate.get(date)!.push(row);
     }
@@ -133,6 +143,8 @@ export async function importRoutes(app: FastifyInstance) {
       workoutsCreated,
       workoutsSkipped,
       setsCreated,
+      rowsSkippedInvalidDate,
+      invalidDates: [...invalidDates], // distinct values, at most 20
     });
   });
 

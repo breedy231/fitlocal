@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
@@ -75,13 +76,6 @@
     return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   }
 
-  function parseTargetReps(reps: string | null): number {
-    if (!reps) return 10;
-    if (/amrap/i.test(reps)) return 1;
-    const num = parseInt(reps);
-    return isNaN(num) ? 10 : num;
-  }
-
   function todayIsoDate(): string {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -127,14 +121,7 @@
         body: JSON.stringify({
           date: todayIsoDate(),
           notes: `${activeProgram.program.name} — ${activeProgram.day.name}`,
-          exercises: resolvedExercises.map((ex, i) => ({
-            exerciseId: ex.exerciseId,
-            displayOrder: i,
-            sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-              reps: ex.suggestedReps ?? parseTargetReps(ex.targetReps),
-              weightKg: ex.suggestedWeightKg ?? 0,
-            })),
-          })),
+          exercises: startExercisesFromPlan(resolvedExercises),
         }),
       });
 
@@ -178,15 +165,7 @@
           date: todayIsoDate(),
           locationProfile: profile?.name ?? null,
           notes: `${generated.dayType} day`,
-          exercises: generated.exercises.map((ex, i) => ({
-            exerciseId: ex.id,
-            displayOrder: i,
-            supersetGroup: ex.supersetGroup ?? null,
-            sets: Array.from({ length: ex.suggestedSets }, () => ({
-              reps: ex.suggestedReps,
-              weightKg: ex.suggestedWeightKg,
-            })),
-          })),
+          exercises: startExercisesFromGenerated(generated.exercises),
         }),
       });
 

@@ -1,3 +1,4 @@
+import { deloadWeightKg } from 'fitlocal-shared';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   generateWorkout,
@@ -394,7 +395,7 @@ describe('return-from-layoff in generated workouts', () => {
     const bench = w.exercises.find(e => e.name === 'Barbell Bench Press')!;
     expect(bench).toBeDefined();
     expect(bench.progression).toBe('deload');
-    expect(bench.suggestedWeightKg).toBe(70);
+    expect(bench.suggestedWeightKg).toBe(deloadWeightKg(100, 0.7));
     expect(bench.layoffDays).toBeGreaterThanOrEqual(99);
     expect(w.exercises.some(e => e.progression === 'up' && e.name === 'Barbell Bench Press')).toBe(false);
   });
@@ -412,7 +413,7 @@ describe('return-from-layoff in generated workouts', () => {
       const w = generateFromProgram('push', input, ctx.db, { isInCut });
       const bench = w.exercises[0];
       expect(bench.progression).toBe('deload');
-      expect(bench.suggestedWeightKg).toBe(80);
+      expect(bench.suggestedWeightKg).toBe(deloadWeightKg(100, 0.8));
       expect(bench.layoffDays).toBeGreaterThanOrEqual(59);
       expect(bench.isFocus).toBe(false);
     }

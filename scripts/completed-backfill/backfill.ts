@@ -191,7 +191,7 @@ function makeClient(api: Api): BackfillClient {
     // ?heartbeat=0: ask the server not to treat this as live activity. Older
     // servers ignore it, which is why apply.ts still restores and verifies.
     putSet: (setId, completed) => request(api, 'PUT', `/sets/${setId}?heartbeat=0`, { completed }),
-    putWorkoutEnd: (workoutId, endedAt) => request(api, 'PUT', `/workouts/${workoutId}`, { endedAt }),
+    putWorkoutEnd: (workoutId, startedAt, endedAt) => request(api, 'PUT', `/workouts/${workoutId}`, { startedAt, endedAt }),
   };
 }
 

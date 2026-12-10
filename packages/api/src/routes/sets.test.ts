@@ -206,3 +206,88 @@ describe('validation & error shapes', () => {
     expect(res.body).not.toContain('secret internal detail');
   });
 });
+
+// The Apple Watch Shortcut writes a cardio set's measured fields (source =
+// 'apple_health'). The log page's copy of that set can predate the write, so a
+// save from it carries `distanceMeters: null`; that must not erase the distance.
+describe('sets measured by Apple Health', () => {
+  function seedAppleSet(): number {
+    const rw = new Database(TMP_DB);
+    try {
+      const row = rw
+        .prepare(
+          `INSERT INTO sets (workout_exercise_id, reps, duration_seconds, distance_meters, completed, source, external_id)
+           VALUES (1, 31, 1860, 4200, 1, 'apple_health', ?) RETURNING id`
+        )
+        .get(randomUUID()) as { id: number };
+      return row.id;
+    } finally {
+      rw.close();
+    }
+  }
+  const dbSet = (id: number) => {
+    const ro = new Database(TMP_DB, { readonly: true });
+    try {
+      return ro.prepare('SELECT reps, distance_meters AS distanceMeters, resistance, completed FROM sets WHERE id = ?').get(id);
+    } finally {
+      ro.close();
+    }
+  };
+
+  for (const method of ['PATCH', 'PUT'] as const) {
+    it(`${method} with distanceMeters: null keeps the Apple distance and applies the rest`, async () => {
+      const id = seedAppleSet();
+      const res = await app.inject({ method, url: `/sets/${id}`, payload: { resistance: 4, distanceMeters: null, completed: true } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().distanceMeters).toBe(4200);
+      expect(dbSet(id)).toEqual({ reps: 31, distanceMeters: 4200, resistance: 4, completed: 1 });
+    });
+  }
+
+  it('a body of only distanceMeters: null is a no-op that returns the set', async () => {
+    const id = seedAppleSet();
+    const res = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { distanceMeters: null } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().distanceMeters).toBe(4200);
+  });
+
+  it('{completed: true} alone (the finish flow for untouched sets) leaves reps and distance alone', async () => {
+    const id = seedAppleSet();
+    const res = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { completed: true } });
+    expect(res.statusCode).toBe(200);
+    expect(dbSet(id)).toEqual({ reps: 31, distanceMeters: 4200, resistance: null, completed: 1 });
+  });
+
+  // Review follow-up: with null ignored, a wrong Apple distance could never be
+  // removed. The history edit page sends clearDistance when the user empties the box.
+  it('clearDistance: true clears the Apple distance, on PATCH and PUT, and is not stored as a column', async () => {
+    for (const method of ['PATCH', 'PUT'] as const) {
+      const id = seedAppleSet();
+      const res = await app.inject({ method, url: `/sets/${id}`, payload: { reps: 31, distanceMeters: null, clearDistance: true } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().distanceMeters).toBeNull();
+      expect(res.json().clearDistance).toBeUndefined();
+      expect(dbSet(id)).toEqual({ reps: 31, distanceMeters: null, resistance: null, completed: 1 });
+    }
+  });
+
+  it('clearDistance alone is enough, and clearDistance: false changes nothing', async () => {
+    const id = seedAppleSet();
+    const kept = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { distanceMeters: null, clearDistance: false } });
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json().distanceMeters).toBe(4200);
+    const cleared = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { clearDistance: true } });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().distanceMeters).toBeNull();
+  });
+
+  it('an explicit new distance still overwrites, and a manual set can still be cleared with null', async () => {
+    const id = seedAppleSet();
+    const res = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { distanceMeters: 5000 } });
+    expect(res.json().distanceMeters).toBe(5000);
+
+    const manual = (await app.inject({ method: 'POST', url: '/sets', payload: { workoutExerciseId: 1, reps: 20, distanceMeters: 3000 } })).json();
+    const cleared = await app.inject({ method: 'PATCH', url: `/sets/${manual.id}`, payload: { distanceMeters: null } });
+    expect(cleared.json().distanceMeters).toBeNull();
+  });
+});

@@ -19,3 +19,4 @@ export * from './injury.js';
 export * from './weight-trend.js';
 export * from './reentry.js';
 export * from './leanout.js';
+export * from './assistant.js';

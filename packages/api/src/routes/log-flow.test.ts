@@ -93,7 +93,8 @@ interface WorkoutOut { id: number; notes: string | null; endedAt: string | null;
 let dateSeq = 0;
 /** A workout on its own past date, started the way the generate page starts one. */
 async function startWorkout(plan: { key: string; sets: number; supersetGroup?: number }[]): Promise<WorkoutOut> {
-  const date = `2025-01-${String(++dateSeq).padStart(2, '0')}`;
+  // Day N of 2025 as a real date (the 32nd workout is Feb 1, not "2025-01-32").
+  const date = new Date(Date.UTC(2025, 0, ++dateSeq)).toISOString().slice(0, 10);
   const res = await app.inject({
     method: 'POST', url: '/workouts/start',
     payload: {
@@ -483,7 +484,10 @@ describe('finish a workout', () => {
     expect(after.exercises.flatMap((e) => e.sets).every((s) => s.completed)).toBe(true);
     expect(uncompleted(w.id)).toBe(0);
     expect(after.notes).toBe('Completed');
-    expect(after.endedAt).toBe('2025-01-01T18:00:00.000Z');
+    // These workouts are back-dated (2025-01-xx, no started_at), so the finish
+    // stamp is not applied: only a workout live right now gets an end time
+    // (session-window.test.ts covers the live case).
+    expect(after.endedAt).toBeNull();
   });
 
   it('finishing keeps the reps and weight that were logged', async () => {

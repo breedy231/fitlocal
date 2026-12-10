@@ -109,9 +109,30 @@ npm run dev          # API (:3001) + Web (:5173) in parallel
 Or separately:
 
 ```bash
-npm run dev:api      # http://localhost:3001
-npm run dev:web      # http://localhost:5173
+npm run dev:api      # http://127.0.0.1:3001 (this machine only)
+npm run dev:web      # http://localhost:5173 (all interfaces)
 ```
+
+#### Testing on a phone (LAN or tailnet)
+
+The dev API has no auth, so it listens on `127.0.0.1` only. The web dev server
+listens on every interface and proxies `/api` to the API on this machine, so
+phone testing needs no extra setup:
+
+1. Run `npm run dev`.
+2. On the phone, open `http://<mac-lan-or-tailnet-address>:5173`.
+
+To call the dev API on `:3001` directly from another device (curl, an iOS
+Shortcut), opt in with `API_HOST`, in `.env` or inline:
+
+```bash
+API_HOST=0.0.0.0 npm run dev:api        # every interface
+API_HOST=<tailnet-ip> npm run dev:api   # only that address
+```
+
+Anyone who can reach that address can then read and change the dev database, so
+use it on a trusted network only. A browser page on another origin also needs
+that origin in `CORS_ORIGINS` (comma-separated).
 
 ### Seeding demo data
 
@@ -150,8 +171,12 @@ API).
 
 ```bash
 npm run build
-NODE_ENV=production node packages/api/dist/server.js   # serves API + static web on :3001
+FITLOCAL_API_KEY=$(openssl rand -hex 32) NODE_ENV=production \
+  node packages/api/dist/server.js   # serves API + static web on :3001
 ```
+
+Production refuses to start unless `FITLOCAL_API_KEY` is set and at least 32
+characters long.
 
 In production (`NODE_ENV=production`) all API routes are mounted under `/api`
 (e.g. `/api/workouts`). In dev there is **no** prefix (e.g. `/workouts`).
@@ -162,7 +187,9 @@ In production (`NODE_ENV=production`) all API routes are mounted under `/api`
 |----------|---------|
 | `DATABASE_PATH` | Path to the SQLite file (e.g. `/app/fitlocal.db` in the container) |
 | `PORT` | Server port (default `3001`) |
-| `FITLOCAL_API_KEY` | Bearer token for API auth. When set, requests must send `Authorization: Bearer <token>`. Unset in dev = no auth. |
+| `FITLOCAL_API_KEY` | Bearer token for API auth: requests must send `Authorization: Bearer <token>`. Required in production (32+ characters, or the server exits at boot). Ignored in dev, which has no auth. |
+| `API_HOST` | Dev only: interface the API listens on (default `127.0.0.1`). Production always uses `0.0.0.0`. See "Testing on a phone". |
+| `CORS_ORIGINS` | Comma-separated extra origins allowed to call the API cross-origin. Production allows none by default; dev always allows the Vite dev server. |
 | `NODE_ENV` | `production` enables the `/api` route prefix and static SPA serving |
 
 ### Deployment (Fly.io)

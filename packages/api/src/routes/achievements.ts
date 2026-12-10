@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { localDate, addDays, daysBetween } from '../lib/dates.js';
+import { localDate, addDays, mondayOf, isCalendarDate } from '../lib/dates.js';
 import { PERFORMED_EXERCISE, PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
 
 interface AchievementDef {
@@ -22,20 +22,28 @@ function totalSets(): number {
   return r[0]?.cnt || 0;
 }
 
-function currentStreak(): number {
+// Training streak in WEEKS, as the milestone labels say ("4-week training
+// streak"). A week is Monday to Sunday in the user's timezone and counts if it
+// has at least one workout. The streak is the run of consecutive such weeks
+// ending this week, or last week when this week has no workout yet (so a
+// streak is not lost on Monday morning).
+function currentWeekStreak(today: string = localDate()): number {
   const dates = db.all(sql`
-    SELECT DISTINCT w.date FROM workouts w WHERE ${PERFORMED_WORKOUT()} ORDER BY w.date DESC
+    SELECT DISTINCT w.date FROM workouts w WHERE ${PERFORMED_WORKOUT()}
   `) as { date: string }[];
 
-  let streak = 0;
-  let checkDate = localDate();
-
+  const weeks = new Set<string>();
   for (const row of dates) {
-    const wDate = row.date.slice(0, 10);
-    if (daysBetween(wDate, checkDate) <= 2) {
-      streak++;
-      checkDate = addDays(wDate, -1);
-    } else break;
+    const day = row.date.slice(0, 10);
+    if (isCalendarDate(day)) weeks.add(mondayOf(day)); // skip rows whose date is not a real day
+  }
+
+  const thisWeek = mondayOf(today);
+  let week = weeks.has(thisWeek) ? thisWeek : addDays(thisWeek, -7);
+  let streak = 0;
+  while (weeks.has(week)) {
+    streak++;
+    week = addDays(week, -7);
   }
   return streak;
 }
@@ -70,10 +78,10 @@ const DEFINITIONS: AchievementDef[] = [
   { key: 'workouts_1000', name: 'Legend', description: 'Complete 1,000 workouts', icon: '👑', check: () => totalWorkouts() >= 1000 },
 
   // Streak milestones
-  { key: 'streak_4', name: 'Week Warrior', description: '4-week training streak', icon: '📅', check: () => currentStreak() >= 4 },
-  { key: 'streak_8', name: 'Two Month Strong', description: '8-week training streak', icon: '🗓️', check: () => currentStreak() >= 8 },
-  { key: 'streak_16', name: 'Quarter Champion', description: '16-week training streak', icon: '🎯', check: () => currentStreak() >= 16 },
-  { key: 'streak_52', name: 'Year Round', description: '52-week training streak', icon: '🌟', check: () => currentStreak() >= 52 },
+  { key: 'streak_4', name: 'Week Warrior', description: '4-week training streak', icon: '📅', check: () => currentWeekStreak() >= 4 },
+  { key: 'streak_8', name: 'Two Month Strong', description: '8-week training streak', icon: '🗓️', check: () => currentWeekStreak() >= 8 },
+  { key: 'streak_16', name: 'Quarter Champion', description: '16-week training streak', icon: '🎯', check: () => currentWeekStreak() >= 16 },
+  { key: 'streak_52', name: 'Year Round', description: '52-week training streak', icon: '🌟', check: () => currentWeekStreak() >= 52 },
 
   // Volume milestones (lbs)
   { key: 'volume_100k', name: 'Heavy Lifter', description: 'Lift 100,000 total lbs', icon: '🪨', check: () => totalVolumeLbs() >= 100000 },

@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { KG_TO_LBS } from 'fitlocal-shared';
+import { KG_TO_LBS, kgToLbs } from 'fitlocal-shared';
 import { localDate, addDays } from '../lib/dates.js';
 import { PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
 
@@ -61,6 +61,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
   return null;
 }
 
+// Progress in the challenge's own unit: workouts, sets, or lbs for volume.
 function computeCurrentValue(type: ChallengeType, month: string): number {
   const startDate = `${month}-01`;
   const [y, m] = month.split('-').map(Number);
@@ -93,7 +94,11 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
       JOIN workouts w ON w.id = we.workout_id
       WHERE s.is_warmup = 0 AND ${PERFORMED_SET()} AND w.date >= ${startDate} AND w.date <= ${endDate}
     `) as { total: number }[];
-    return rows[0]?.total || 0;
+    // The DB holds kg; a volume challenge's target and unit are lbs, so the
+    // progress is converted here to be compared and shown in the same unit.
+    // Whole lbs, as the card shows them: the completion check must use the
+    // same number, or the card can read "9877 / 9877" while incomplete.
+    return Math.round(kgToLbs(rows[0]?.total || 0));
   }
 
   return 0;
@@ -182,7 +187,7 @@ export async function challengeRoutes(app: FastifyInstance) {
 
   // Challenge history (badges)
   app.get('/challenges/history', async () => {
-    const rows = db.select().from(schema.challenges).orderBy(schema.challenges.month);
+    const rows = db.select().from(schema.challenges).orderBy(schema.challenges.month).all();
     return { challenges: rows };
   });
 }

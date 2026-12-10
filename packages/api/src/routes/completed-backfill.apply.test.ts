@@ -42,7 +42,7 @@ function makeClient(over: Partial<BackfillClient> = {}): BackfillClient {
       return r.statusCode === 404 ? null : toBackfillWorkout(id, r.json());
     },
     putSet: async (id, completed) => reply(await app.inject({ method: 'PUT', url: `/sets/${id}?heartbeat=0`, payload: { completed } })),
-    putWorkoutEnd: async (id, endedAt) => reply(await app.inject({ method: 'PUT', url: `/workouts/${id}`, payload: { endedAt } })),
+    putWorkoutEnd: async (id, startedAt, endedAt) => reply(await app.inject({ method: 'PUT', url: `/workouts/${id}`, payload: { startedAt, endedAt } })),
     ...over,
   };
 }

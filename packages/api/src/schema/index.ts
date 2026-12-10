@@ -143,7 +143,8 @@ export const challenges = sqliteTable('challenges', {
 
 export const healthSnapshots = sqliteTable('health_snapshots', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  date: text('date').notNull(),
+  // One row per day: unique index idx_health_snapshots_date (migrate.ts).
+  date: text('date').notNull().unique('idx_health_snapshots_date'),
   restingHr: integer('resting_hr'),
   hrv: integer('hrv'),
   sleepHours: real('sleep_hours'),

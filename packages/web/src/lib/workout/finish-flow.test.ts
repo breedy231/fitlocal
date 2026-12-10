@@ -13,7 +13,7 @@ const exercise = (id: number, name: string, sets: SetData[]): LogExercise => ({ 
 const workoutOf = (exercises: LogExercise[], notes?: string): LogWorkout => ({ id: 7, date: '2026-01-02', notes, exercises });
 const plan = (w: LogWorkout) => planFinish(w.exercises.map((ex) => ({ id: ex.id, isCardio: isCardioExercise(ex), isMobility: isMobilityExercise(ex), sets: ex.sets })));
 
-function deps(failOn?: (path: string) => boolean) {
+function deps(failOn?: (path: string) => boolean, dirtyIds: number[] = []) {
   const calls: string[] = [];
   const forgotten: number[] = [];
   const errors: string[] = [];
@@ -27,6 +27,7 @@ function deps(failOn?: (path: string) => boolean) {
       if (failOn?.(`/sets/${s.id}`)) throw new Error('boom');
     }),
     markDirty: vi.fn(),
+    isDirty: (s) => dirtyIds.includes(s.id),
     forgetSet: (id) => { forgotten.push(id); },
     toastError: (m) => { errors.push(m); },
   };
@@ -139,12 +140,27 @@ describe('completeAndFinish', () => {
 
   it('marks every set completed and saves each one before stamping the workout (#73)', async () => {
     const w = workoutOf([exercise(1, 'Bench Press', [set(1, true), set(2)]), exercise(2, 'Treadmill', [set(3)])]);
-    const { d, calls } = deps();
+    const { d, calls } = deps(undefined, [1, 2, 3]);
     await completeAndFinish(w, d, now);
     expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true', 'SAVE 3 completed=true', 'PUT /workouts/7']);
     expect(w.exercises.flatMap((e) => e.sets).every((s) => s.completed)).toBe(true);
     expect(d.markDirty).toHaveBeenCalledTimes(3);
     expect(d.request).toHaveBeenCalledWith('/workouts/7', { method: 'PUT', body: JSON.stringify({ notes: 'Completed', endedAt: now() }) });
+  });
+
+  it('sends only {completed: true} for sets with no local edits, so stale local values cannot overwrite Apple Watch data', async () => {
+    // The Watch enriched set 3 on the server (reps = minutes, distance) after
+    // this page loaded: the local copy still holds the planned reps and no distance.
+    const cardio = { ...set(3), reps: 1, weightKg: null, distanceMeters: null };
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1, true), set(2)]), exercise(2, 'Treadmill', [cardio])]);
+    const { d, calls } = deps(undefined, [2]);
+    await completeAndFinish(w, d, now);
+    expect(calls).toEqual(['PATCH /sets/1', 'SAVE 2 completed=true', 'PATCH /sets/3', 'PUT /workouts/7']);
+    expect(d.request).toHaveBeenCalledWith('/sets/3', { method: 'PATCH', body: JSON.stringify({ completed: true }) });
+    expect(d.request).toHaveBeenCalledWith('/sets/1', { method: 'PATCH', body: JSON.stringify({ completed: true }) });
+    expect(d.saveSet).toHaveBeenCalledTimes(1);
+    expect(d.markDirty).toHaveBeenCalledTimes(1);
+    expect(w.exercises.flatMap((e) => e.sets).every((s) => s.completed)).toBe(true);
   });
 
   it('leaves unticked stretch sets as they are; ticked ones are still saved', async () => {
@@ -153,7 +169,7 @@ describe('completeAndFinish', () => {
       exercise(2, 'Hamstring Stretch', [set(2, true), set(3), set(4)]),
       exercise(3, 'Foam Roll Lats', [set(5)]),
     ]);
-    const { d, calls } = deps();
+    const { d, calls } = deps(undefined, [1, 2, 3, 4, 5]);
     await completeAndFinish(w, d, now);
     expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true', 'PUT /workouts/7']);
     expect(w.exercises[1].sets.map((s) => s.completed)).toEqual([true, false, false]);
@@ -184,17 +200,24 @@ describe('completeAndFinish', () => {
 
   it('a failed set save rejects and the workout is not stamped finished', async () => {
     const w = workoutOf([exercise(1, 'Bench Press', [set(1), set(2)])]);
-    const { d, calls } = deps((p) => p === '/sets/2');
+    const { d, calls } = deps((p) => p === '/sets/2', [1, 2]);
     await expect(completeAndFinish(w, d, now)).rejects.toThrow('boom');
     expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true']);
   });
 
   it('a failed final PUT rejects after every set saved, and nothing is rolled back', async () => {
     const w = workoutOf([exercise(1, 'Bench Press', [set(1), set(2)])]);
-    const { d, calls } = deps((p) => p === '/workouts/7');
+    const { d, calls } = deps((p) => p === '/workouts/7', [1, 2]);
     await expect(completeAndFinish(w, d, now)).rejects.toThrow('boom');
     expect(calls).toEqual(['SAVE 1 completed=true', 'SAVE 2 completed=true', 'PUT /workouts/7']);
     expect(w.exercises[0].sets.every((s) => s.completed)).toBe(true);
+  });
+
+  it('a failed completed-only write also rejects before the workout is stamped', async () => {
+    const w = workoutOf([exercise(1, 'Bench Press', [set(1), set(2)])]);
+    const { d, calls } = deps((p) => p === '/sets/2');
+    await expect(completeAndFinish(w, d, now)).rejects.toThrow('boom');
+    expect(calls).toEqual(['PATCH /sets/1', 'PATCH /sets/2']);
   });
 
   it('sends empty-string notes as "Completed"', async () => {
@@ -232,7 +255,7 @@ describe('Remove path: removeUnfinished then completeAndFinish', () => {
       exercise(1, 'Bench Press', [set(1, true), set(2)]),
       exercise(2, 'Quad Stretch', [set(3), set(4)]),
     ]);
-    const { d, calls } = deps();
+    const { d, calls } = deps(undefined, [1, 2, 3, 4, 5]);
     expect(await removeUnfinished(w, plan(w), d)).toBe(true);
     await completeAndFinish(w, d, () => '2026-01-02T18:00:00.000Z');
     expect(calls).toEqual(['DELETE /sets/2', 'SAVE 1 completed=true', 'PUT /workouts/7']);
@@ -245,7 +268,7 @@ describe('Remove path: removeUnfinished then completeAndFinish', () => {
       exercise(2, 'Row', [set(3), set(4)]),
       exercise(3, 'Treadmill', [set(5)]),
     ]);
-    const { d, calls } = deps();
+    const { d, calls } = deps(undefined, [1, 2, 3, 4, 5]);
     expect(await removeUnfinished(w, plan(w), d)).toBe(true);
     await completeAndFinish(w, d, () => '2026-01-02T18:00:00.000Z');
     expect(calls).toEqual([
