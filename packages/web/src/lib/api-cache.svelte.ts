@@ -134,12 +134,13 @@ function unique(values: string[]): string[] {
 /**
  * GET-cache prefixes a write to `path` makes stale.
  */
-function relatedPrefixes(path: string): string[] {
+export function relatedPrefixes(path: string): string[] {
   const prefixes: string[] = [];
 
   // Workout-related mutations bust workout, recovery, and report caches
   if (path.startsWith('/workouts') || path.startsWith('/sets') || path.startsWith('/workout-exercises')) {
-    prefixes.push('/workouts', '/recovery-summary', '/reports/');
+    // /leanout-status: runs this week and lift retention come from logged sets.
+    prefixes.push('/workouts', '/recovery-summary', '/reports/', '/leanout-status');
   }
 
   // Program advancement
@@ -154,12 +155,12 @@ function relatedPrefixes(path: string): string[] {
 
   // Health data changes
   if (path.startsWith('/health')) {
-    prefixes.push('/health', '/reports/');
+    prefixes.push('/health', '/reports/', '/leanout-status');
   }
 
   // Goals changes
   if (path.startsWith('/goals')) {
-    prefixes.push('/goals', '/reports/');
+    prefixes.push('/goals', '/reports/', '/leanout-status');
   }
 
   return prefixes;

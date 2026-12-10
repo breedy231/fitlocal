@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
-import { KG_TO_LBS, weeklyWeightRateLbs } from 'fitlocal-shared';
+import { GOAL_MODES, KG_TO_LBS, weeklyWeightRateLbs, type GoalMode } from 'fitlocal-shared';
 import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 
@@ -18,7 +18,7 @@ const updateGoalsBody = {
     cutStartDate: { type: ['string', 'null'] },
     cutEndDate: { type: ['string', 'null'] },
     maxHr: { type: ['number', 'null'] },
-    goalMode: { type: ['string', 'null'], enum: ['leanout', null] },
+    goalMode: { type: ['string', 'null'], enum: [...GOAL_MODES, null] },
     goalModeStartDate: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
   },
 } as const;
@@ -71,7 +71,7 @@ export async function goalRoutes(app: FastifyInstance) {
       cutStartDate?: string | null;
       cutEndDate?: string | null;
       maxHr?: number | null;
-      goalMode?: 'leanout' | null;
+      goalMode?: GoalMode | null;
       goalModeStartDate?: string | null;
     };
   }>('/goals', { schema: { body: updateGoalsBody } }, async (req) => {

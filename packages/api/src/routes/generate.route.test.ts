@@ -48,6 +48,8 @@ interface Generated {
   volumeReductionPct?: number;
   injuryLabel?: string;
   injuryRemoved?: string[];
+  runsThisWeek?: number;
+  runsTarget?: number;
   exercises: {
     id: number;
     name: string;
@@ -380,6 +382,16 @@ describe('calorie-deficit volume trim', () => {
     expect(w.volumeReductionPct).toBeUndefined();
     // Low-impact cardio only.
     expect(w.exercises.filter(e => e.isCardio).map(e => e.name)).toEqual(['Treadmill Walk']);
+  });
+
+  it('goal cut trains as lean-out but puts the run back in, and reports the weekly run count', async () => {
+    freeze(evening);
+    setGoals({ maintenance_calories: 10000, goal_mode: 'cut' });
+    const w = await generate('dayType=push');
+    expect(w.trainingMode).toBe('leanout');
+    expect(w.exercises.filter(e => e.isCardio).map(e => e.name)).toEqual(['Running']);
+    expect(w.runsThisWeek).toBe(0);
+    expect(w.runsTarget).toBe(3);
   });
 
   it('a cut window is decided by the Central date: it is still on at 8:30 pm on its last day', async () => {

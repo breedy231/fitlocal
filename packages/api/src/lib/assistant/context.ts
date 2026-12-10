@@ -87,8 +87,11 @@ export function assembleContext(): string {
     if (goals.cut_start_date && goals.cut_end_date) {
       lines.push(`Cut window: ${goals.cut_start_date} → ${goals.cut_end_date}`);
     }
+    const goalFrom = goals.goal_mode_start_date ? `, from ${goals.goal_mode_start_date}` : '';
     if (goals.goal_mode === 'leanout') {
-      lines.push(`Goal mode: lean-out (lose fat, keep muscle: keep loads heavy, limited cardio)${goals.goal_mode_start_date ? `, from ${goals.goal_mode_start_date}` : ''}`);
+      lines.push(`Goal mode: lean-out (lose fat, keep muscle: keep loads heavy, limited cardio)${goalFrom}`);
+    } else if (goals.goal_mode === 'cut') {
+      lines.push(`Goal mode: cut (lose 1-1.5 lb/week, keep lifts heavy, running allowed)${goalFrom}`);
     }
   } else {
     lines.push('No goals configured.');

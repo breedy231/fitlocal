@@ -5,9 +5,10 @@ import { getMusclesForExercise, getGlobalRecoveryModifier } from './recovery.js'
 import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult } from './progression.js';
 import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
-import { CARDIO_PATTERN, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type TrainingMode } from 'fitlocal-shared';
+import { CARDIO_PATTERN, CUT_RUNS_PER_WEEK, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type GoalMode, type TrainingMode } from 'fitlocal-shared';
 import type { ExerciseFilter } from './injury.js';
 import { PERFORMED_EXERCISE } from './performed-sets.js';
+import { countRunsThisWeek } from './runs.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -200,6 +201,9 @@ export interface GeneratedWorkout {
   programDriven?: boolean;
   injuryLabel?: string;
   injuryRemoved?: string[];
+  /** Goal 'cut' only: days this week (Mon..today) with a run, and the weekly target. */
+  runsThisWeek?: number;
+  runsTarget?: number;
   exercises: GeneratedExercise[];
 }
 
@@ -330,6 +334,8 @@ export interface GenerateOptions {
   /** Legacy flag, same as trainingMode: 'cut'. */
   isInCut?: boolean;
   trainingMode?: TrainingMode;
+  /** The goal that is set (from getTrainingMode). Only 'cut' with trainingMode 'leanout' changes anything: runs return to the cardio slot. */
+  goal?: GoalMode | null;
   exerciseFilter?: ExerciseFilter;
   /** The user's calendar date, for lean-out's once-a-week increase rule. Defaults to today in Chicago. */
   today?: string;
@@ -337,6 +343,17 @@ export interface GenerateOptions {
 
 /** Days between weight increases on one lift in lean-out mode (#132). */
 export const LEANOUT_INCREASE_INTERVAL_DAYS = 7;
+
+/** Goal 'cut' on top of the lean-out training mode: the weekly run count; null for every other combination. */
+function cutRunsThisWeek(db: DB, mode: TrainingMode, options: GenerateOptions | undefined): number | null {
+  if (mode !== 'leanout' || options?.goal !== 'cut') return null;
+  return countRunsThisWeek(db, options?.today ?? localDate());
+}
+
+/** The run-count fields of a generated workout (goal 'cut' only; nothing otherwise). */
+function runFields(runsSoFar: number | null): Pick<GeneratedWorkout, 'runsThisWeek' | 'runsTarget'> {
+  return runsSoFar == null ? {} : { runsThisWeek: runsSoFar, runsTarget: CUT_RUNS_PER_WEEK };
+}
 
 function resolveMode(options?: GenerateOptions): TrainingMode {
   return options?.trainingMode ?? (options?.isInCut ? 'cut' : 'normal');
@@ -474,7 +491,13 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
   const coreSelected = scoredCore.slice(0, profile.coreCount);
   // Lean-out: low-impact cardio only (calf/shin constraint), if the location has any.
   const lowImpactCardio = scoredCardio.filter(e => !HIGH_IMPACT_CARDIO_PATTERN.test(e.name));
-  const cardioPool = mode === 'leanout' && lowImpactCardio.length > 0 ? lowImpactCardio : scoredCardio;
+  let cardioPool = mode === 'leanout' && lowImpactCardio.length > 0 ? lowImpactCardio : scoredCardio;
+  // Goal 'cut': until this week's runs reach the target, the run goes back in.
+  const runsSoFar = cutRunsThisWeek(db, mode, options);
+  if (runsSoFar != null && runsSoFar < CUT_RUNS_PER_WEEK) {
+    const running = scoredCardio.filter(e => HIGH_IMPACT_CARDIO_PATTERN.test(e.name));
+    if (running.length > 0) cardioPool = running;
+  }
   const cardioSelected = cardioPool.slice(0, cutCardioCount);
 
   const globalModifier = getGlobalRecoveryModifier(db);
@@ -554,7 +577,10 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
     assignSupersets(exercises);
   }
 
-  return { dayType, globalModifier, isInCut, trainingMode: mode, exercises };
+  return {
+    dayType, globalModifier, isInCut, trainingMode: mode, exercises,
+    ...runFields(runsSoFar),
+  };
 }
 
 export interface ProgramExerciseInput {
@@ -575,6 +601,8 @@ export function generateFromProgram(
   const suppressProgression = globalModifier < 0.85;
   const mode = resolveMode(options);
   const isInCut = mode === 'cut';
+  // The program is followed as written, so goal 'cut' only adds the run count for the UI.
+  const runsSoFar = cutRunsThisWeek(db, mode, options);
 
   // Look up exercises by ID, compute progression for weight suggestions
   const exerciseIds = programExercises
@@ -670,6 +698,7 @@ export function generateFromProgram(
 
   return {
     dayType, globalModifier, isInCut, trainingMode: mode, programDriven: true, exercises,
+    ...runFields(runsSoFar),
     ...(injuryRemoved.length > 0 ? { injuryRemoved } : {}),
   };
 }

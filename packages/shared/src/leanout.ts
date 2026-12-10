@@ -7,12 +7,19 @@
 // The bands below are a little wider than the 0.5-1% target, so day-to-day
 // water swings don't flip the status.
 
-import type { TrainingModeStatus } from './nutrition.js';
+import type { GoalMode, TrainingModeStatus } from './nutrition.js';
+import { KG_TO_LBS } from './units.js';
 
 /** Weekly change as % of body weight. Negative = losing. */
 export const LEANOUT_RATE_TOO_FAST_PCT = -1.25;
 export const LEANOUT_RATE_ON_TRACK_MAX_PCT = -0.4;
 export const LEANOUT_RATE_GAINING_PCT = 0.25;
+/** Goal 'cut' (1-1.5 lb a week) is judged on a faster pace. Same meaning as the lean-out bands above. */
+export const CUT_RATE_TOO_FAST_PCT = -1.25;
+export const CUT_RATE_ON_TRACK_MAX_PCT = -0.5;
+export const CUT_RATE_GAINING_PCT = 0.25;
+/** Goal 'cut': runs a week the generator aims for (spec 28). */
+export const CUT_RUNS_PER_WEEK = 3;
 /** A main lift "drops" when its recent best estimated 1-rep max is this far below its baseline. */
 export const LIFT_DROP_PCT = -5;
 /** Recent window and baseline window for lifts, in days back from today. */
@@ -22,6 +29,20 @@ export const LIFT_BASELINE_DAYS = 42;
 export const WEIGHT_STALE_DAYS = 7;
 /** Waist / body-fat change is measured against a reading at least this much older. */
 export const MEASURE_MIN_SPAN_DAYS = 21;
+/** Maintenance estimate (spec 27): window, in days, ending yesterday. */
+export const INTAKE_WINDOW_DAYS = 28;
+/** A day with fewer calories than this is treated as not logged. */
+export const INTAKE_MIN_LOGGED_KCAL = 1200;
+/** Logged days needed in the window before the estimate is trusted. */
+export const INTAKE_MIN_LOGGED_DAYS = 21;
+/** Weigh-ins needed at each end (first 7 and last 7 days of the window). */
+export const INTAKE_MIN_WEIGH_INS = 2;
+/** Energy in a pound of body weight change, kcal. */
+const KCAL_PER_LB = 3500;
+/** Floor for the suggested daily target, kcal. */
+const SUGGESTED_TARGET_FLOOR_KCAL = 1700;
+/** Deficit the suggested target aims for, kcal under maintenance. */
+const SUGGESTED_DEFICIT_KCAL = 600;
 
 export type WeightPace = 'on_track' | 'too_fast' | 'too_slow' | 'gaining' | 'not_enough_data';
 export type LiftStatus = 'holding' | 'dropping';
@@ -51,10 +72,40 @@ export interface LeanoutLift {
   status: LiftStatus;
 }
 
+/** One day of logged intake and weight, from health_snapshots. */
+export interface IntakeDay {
+  date: string;
+  calories: number | null;
+  bodyWeightKg: number | null;
+}
+
+export type MaintenanceReason = 'not_enough_logged_days' | 'not_enough_weigh_ins';
+
+export interface MaintenanceEstimate {
+  windowDays: number;
+  loggedDays: number;
+  /** Mean calories over logged days; null when none. */
+  avgLoggedCalories: number | null;
+  /** Mean weight of the last 7 days minus the first 7 days of the window, lb; null when an end has too few weigh-ins. */
+  weightChangeLb: number | null;
+  /** kcal/day, nearest 10. Null unless the data can be trusted (see `reason`). */
+  estimatedMaintenance: number | null;
+  /** kcal/day, nearest 50, never below 1,700. Null with estimatedMaintenance. */
+  suggestedTargetCalories: number | null;
+  /** Why the estimate is null; null when it is set. */
+  reason: MaintenanceReason | null;
+}
+
 export interface LeanoutStatus {
   today: string;
   mode: TrainingModeStatus;
+  /** Copy of mode.goal: which pace bands judged `weight.pace`. */
+  goal: GoalMode | null;
   weight: LeanoutWeight;
+  /** Real maintenance from logged intake and the weight trend. Advice only; no stored target changes. */
+  intake: MaintenanceEstimate;
+  /** Goal 'cut' only: days this week (Mon..today) with a run; null for any other goal. */
+  runsThisWeek: number | null;
   waistCm: LeanoutMeasure;
   bodyFatPct: LeanoutMeasure;
   /** Main lifts with data in both windows. */
@@ -85,13 +136,19 @@ function avg(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
+function paceBands(goal: GoalMode | null | undefined) {
+  return goal === 'cut'
+    ? { tooFast: CUT_RATE_TOO_FAST_PCT, onTrackMax: CUT_RATE_ON_TRACK_MAX_PCT, gaining: CUT_RATE_GAINING_PCT }
+    : { tooFast: LEANOUT_RATE_TOO_FAST_PCT, onTrackMax: LEANOUT_RATE_ON_TRACK_MAX_PCT, gaining: LEANOUT_RATE_GAINING_PCT };
+}
+
 /**
  * Weight pace from daily weigh-ins (any order). Compares the mean of the 7 days
  * ending at the latest weigh-in with the mean of the 7 days ending 14 days
  * earlier, so one heavy or light morning can't decide the pace. Each window
- * needs at least 2 weigh-ins.
+ * needs at least 2 weigh-ins. Goal 'cut' uses the cut bands; anything else the lean-out bands.
  */
-export function computeWeightPace(rows: MeasureRow[], today: string): LeanoutWeight {
+export function computeWeightPace(rows: MeasureRow[], today: string, goal?: GoalMode | null): LeanoutWeight {
   const sorted = [...rows].filter(r => r.value > 0).sort((a, b) => a.date.localeCompare(b.date));
   if (sorted.length === 0) return { latestKg: null, latestDate: null, weeklyRatePct: null, pace: 'not_enough_data' };
   const latest = sorted[sorted.length - 1];
@@ -110,9 +167,10 @@ export function computeWeightPace(rows: MeasureRow[], today: string): LeanoutWei
   const priorAvg = avg(prior);
   const rate = Math.round(((avg(recent) - priorAvg) / priorAvg / 2) * 100 * 100) / 100;
   let pace: WeightPace;
-  if (rate < LEANOUT_RATE_TOO_FAST_PCT) pace = 'too_fast';
-  else if (rate <= LEANOUT_RATE_ON_TRACK_MAX_PCT) pace = 'on_track';
-  else if (rate <= LEANOUT_RATE_GAINING_PCT) pace = 'too_slow';
+  const bands = paceBands(goal);
+  if (rate < bands.tooFast) pace = 'too_fast';
+  else if (rate <= bands.onTrackMax) pace = 'on_track';
+  else if (rate <= bands.gaining) pace = 'too_slow';
   else pace = 'gaining';
   return { ...base, weeklyRatePct: rate, pace };
 }
@@ -166,6 +224,59 @@ export function computeLiftRetention(sessions: LiftSession[], today: string, max
     });
 }
 
+/**
+ * Maintenance calories from what was logged and what the scale did, over the
+ * INTAKE_WINDOW_DAYS before `today` (today is excluded: its log is partial).
+ * maintenance = average logged intake - (weight change in lb * 3500 / days
+ * between the midpoints of the first and last 7 days). Null (with a reason) when
+ * logging is too thin to trust: fewer than 21 logged days, or fewer than 2
+ * weigh-ins at either end. Rows may come in any order.
+ */
+export function estimateMaintenance(days: IntakeDay[], today: string): MaintenanceEstimate {
+  const t = dayNumber(today);
+  const inWindow = days.filter(d => {
+    const ago = t - dayNumber(d.date);
+    return ago >= 1 && ago <= INTAKE_WINDOW_DAYS;
+  });
+
+  const logged = inWindow.filter(d => d.calories != null && d.calories >= INTAKE_MIN_LOGGED_KCAL);
+  const avgLogged = logged.length ? avg(logged.map(d => d.calories!)) : null;
+  const base = {
+    windowDays: INTAKE_WINDOW_DAYS,
+    loggedDays: logged.length,
+    avgLoggedCalories: avgLogged == null ? null : Math.round(avgLogged),
+  };
+  const nulls = { estimatedMaintenance: null, suggestedTargetCalories: null };
+
+  // Last 7 days of the window: 1-7 days ago. First 7: 22-28 days ago.
+  const weighIns = (minAgo: number, maxAgo: number) => inWindow
+    .filter(d => d.bodyWeightKg != null && d.bodyWeightKg > 0
+      && t - dayNumber(d.date) >= minAgo && t - dayNumber(d.date) <= maxAgo)
+    .map(d => d.bodyWeightKg!);
+  const lastWeights = weighIns(1, 7);
+  const firstWeights = weighIns(INTAKE_WINDOW_DAYS - 6, INTAKE_WINDOW_DAYS);
+  const weightsOk = lastWeights.length >= INTAKE_MIN_WEIGH_INS && firstWeights.length >= INTAKE_MIN_WEIGH_INS;
+  const weightChangeLb = weightsOk ? (avg(lastWeights) - avg(firstWeights)) * KG_TO_LBS : null;
+  // Shown rounded to 0.1 lb (+ 0 avoids -0); the estimate below uses the unrounded value.
+  // Kept even when logged days are too few, so the UI can still show the weight change.
+  const shownChange = weightChangeLb == null ? null : Math.round(weightChangeLb * 10) / 10 + 0;
+
+  if (avgLogged == null || logged.length < INTAKE_MIN_LOGGED_DAYS) {
+    return { ...base, weightChangeLb: shownChange, ...nulls, reason: 'not_enough_logged_days' };
+  }
+  if (weightChangeLb == null) {
+    return { ...base, weightChangeLb: null, ...nulls, reason: 'not_enough_weigh_ins' };
+  }
+
+  // Midpoints of the two 7-day ends: 4 days ago (days 1-7) and 25 days ago (days 22-28).
+  const lastMid = 4;
+  const firstMid = INTAKE_WINDOW_DAYS - 3;
+  const spanDays = firstMid - lastMid; // 21
+  const maintenance = Math.round((avgLogged - (weightChangeLb * KCAL_PER_LB) / spanDays) / 10) * 10;
+  const target = Math.max(SUGGESTED_TARGET_FLOOR_KCAL, Math.round((maintenance - SUGGESTED_DEFICIT_KCAL) / 50) * 50);
+  return { ...base, weightChangeLb: shownChange, estimatedMaintenance: maintenance, suggestedTargetCalories: target, reason: null };
+}
+
 export function computeLeanoutStatus(input: {
   today: string;
   mode: TrainingModeStatus;
@@ -173,8 +284,12 @@ export function computeLeanoutStatus(input: {
   waists: MeasureRow[];
   bodyFats: MeasureRow[];
   liftSessions: LiftSession[];
+  /** Daily intake and weight for the maintenance estimate; omitted = no data. */
+  intakeDays?: IntakeDay[];
+  /** Runs this week, computed by the caller (it needs the database); omit unless the goal is 'cut'. */
+  runsThisWeek?: number | null;
 }): LeanoutStatus {
-  const weight = computeWeightPace(input.weights, input.today);
+  const weight = computeWeightPace(input.weights, input.today, input.mode.goal);
   const lifts = computeLiftRetention(input.liftSessions, input.today);
   const onTrack = weight.pace === 'not_enough_data' || lifts.length === 0
     ? null
@@ -182,7 +297,10 @@ export function computeLeanoutStatus(input: {
   return {
     today: input.today,
     mode: input.mode,
+    goal: input.mode.goal,
     weight,
+    intake: estimateMaintenance(input.intakeDays ?? [], input.today),
+    runsThisWeek: input.runsThisWeek ?? null,
     waistCm: computeMeasureTrend(input.waists),
     bodyFatPct: computeMeasureTrend(input.bodyFats),
     lifts,

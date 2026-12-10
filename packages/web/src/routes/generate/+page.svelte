@@ -22,6 +22,7 @@
     EquipmentProfile,
   } from 'fitlocal-shared';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
+  import { cutBannerText } from '$lib/cut-card';
   import { onMount } from 'svelte';
 
   let detailExerciseId: number | null = $state(null);
@@ -907,7 +908,7 @@
       </div>
     {:else if workout.trainingMode === 'leanout'}
       <div class="mb-3 rounded-xl px-4 py-2.5 border border-emerald-500/30" style="background-color: #064e3b30;">
-        <span class="text-sm font-medium text-emerald-400">Lean-out — keep weights heavy, one weight increase per lift per week</span>
+        <span class="text-sm font-medium text-emerald-400">{cutBannerText(workout) ?? 'Lean-out — keep weights heavy, one weight increase per lift per week'}</span>
       </div>
     {/if}
 

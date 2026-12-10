@@ -10,14 +10,23 @@ export interface UserGoals {
   targetWeightKg: number | null;
   cutStartDate: string | null;
   cutEndDate: string | null;
-  /** 'leanout' = lose fat, keep muscle (#132). Null = no goal mode; the legacy cut dates still apply. */
+  /**
+   * 'leanout' = lose fat, keep muscle (#132). 'cut' = the same training, judged on a
+   * faster weight pace, with running allowed. Null = no goal mode; the legacy cut dates still apply.
+   */
   goalMode: GoalMode | null;
   /** First day the goal mode applies (YYYY-MM-DD). Null = applies now. */
   goalModeStartDate: string | null;
   maxHr?: number | null;
 }
 
-export type GoalMode = 'leanout';
+export const GOAL_MODES = ['leanout', 'cut'] as const;
+
+/**
+ * The goal the user set. Not the same thing as TrainingMode: goal 'cut' trains
+ * as mode 'leanout'. Only the legacy dated window produces mode 'cut'.
+ */
+export type GoalMode = (typeof GOAL_MODES)[number];
 
 /**
  * How the generator trains today, after every rule is applied:
@@ -30,7 +39,9 @@ export type TrainingMode = 'normal' | 'cut' | 'leanout';
 /** GET /goals/training-mode */
 export interface TrainingModeStatus {
   mode: TrainingMode;
-  /** Lean-out is set but not on yet. */
+  /** The goal mode that is set, whether on or pending; null when none. */
+  goal: GoalMode | null;
+  /** A goal mode is set but not on yet. */
   pending: null | { reason: 'starts_later'; startDate: string } | { reason: 'reentry'; week: number; totalWeeks: number };
 }
 

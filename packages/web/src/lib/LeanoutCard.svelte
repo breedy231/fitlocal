@@ -3,10 +3,12 @@
   import { api } from '$lib/api';
   import { showToast } from '$lib/toast';
   import Expandable from '$lib/Expandable.svelte';
-  import { KG_TO_LBS, cmToInches, type LeanoutStatus, type WeightPace } from 'fitlocal-shared';
+  import { KG_TO_LBS, cmToInches, type LeanoutStatus, type UserGoals } from 'fitlocal-shared';
+  import { cardTitle, paceLabelFor, paceGoalHint, runsLine, intakeBlock, weeklyRateLb } from '$lib/cut-card';
 
-  // Lean-out progress (#132). Shown only once lean-out mode is set in Settings.
+  // Lean-out / cut progress (#132, spec 29). Shown only once a goal mode is set in Settings.
   const statusCache = cachedGet<LeanoutStatus>('/leanout-status');
+  const goalsCache = cachedGet<UserGoals>('/goals');
   const status = $derived(statusCache.data);
   const visible = $derived(!!status && (status.mode.mode === 'leanout' || status.mode.pending != null));
 
@@ -14,13 +16,12 @@
   let waistIn = $state('');
   let saving = $state(false);
 
-  const paceLabel: Record<WeightPace, { label: string; color: string }> = {
-    on_track: { label: 'On pace', color: '#22c55e' },
-    too_fast: { label: 'Losing too fast', color: '#ef4444' },
-    too_slow: { label: 'Weight flat', color: '#f59e0b' },
-    gaining: { label: 'Gaining', color: '#f59e0b' },
-    not_enough_data: { label: 'Not enough weigh-ins', color: '#737373' },
-  };
+  const isCut = $derived(status?.goal === 'cut');
+  const rateLb = $derived(status && isCut ? weeklyRateLb(status.weight) : null);
+  const pace = $derived(status ? paceLabelFor(status.goal, status.weight.pace) : null);
+  const runs = $derived(status ? runsLine(status) : null);
+  // No intake block while a cut is only pending.
+  const intake = $derived(status && isCut && status.mode.mode === 'leanout' ? intakeBlock(status.intake, goalsCache.data?.targetCalories ?? null) : null);
 
   const header = $derived.by(() => {
     if (!status) return null;
@@ -63,7 +64,7 @@
   <div class="rounded-xl p-4" style="background-color: #1a1a1a;">
     <button class="w-full min-h-[44px]" onclick={() => (expanded = !expanded)}>
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-medium text-neutral-400 uppercase tracking-wide">Lean-out</h3>
+        <h3 class="text-sm font-medium text-neutral-400 uppercase tracking-wide">{cardTitle(status.goal)}</h3>
         <div class="flex items-center gap-2">
           <span class="text-xs" style="color: {header.color};">{header.label}</span>
           <span class="text-neutral-500 text-xs">{expanded ? '▲' : '▼'}</span>
@@ -80,11 +81,27 @@
               {(status.weight.latestKg * KG_TO_LBS).toFixed(1)} lb
             {/if}
             {#if status.weight.weeklyRatePct != null}
-              <span class="text-neutral-400">· {signed(status.weight.weeklyRatePct, 2)}%/wk</span>
+              <span class="text-neutral-400">· {rateLb != null ? `${signed(rateLb)} lb/wk (${signed(status.weight.weeklyRatePct, 2)}%)` : `${signed(status.weight.weeklyRatePct, 2)}%/wk`}</span>
             {/if}
-            <span class="block text-xs" style="color: {paceLabel[status.weight.pace].color};">{paceLabel[status.weight.pace].label} (goal −0.5 to −1%/wk)</span>
+            {#if pace}
+              <span class="block text-xs" style="color: {pace.color};">{pace.label} ({paceGoalHint(status.goal)})</span>
+            {/if}
           </span>
         </div>
+
+        {#if runs}
+          <p class="text-neutral-300">{runs}</p>
+        {/if}
+
+        {#if intake}
+          <div>
+            <span class="text-neutral-400">Intake</span>
+            <p class="text-xs text-neutral-300 mt-1">{intake.headline}</p>
+            {#if intake.detail}
+              <p class="text-xs text-neutral-500 mt-0.5">{intake.detail}</p>
+            {/if}
+          </div>
+        {/if}
 
         <div class="flex justify-between">
           <span class="text-neutral-400">Waist</span>
