@@ -1,16 +1,49 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import { getApiBase, getAuthHeaders } from '$lib/api';
+  import { ASSISTANT_MAX_MESSAGE_CHARS } from 'fitlocal-shared';
 
   interface ToolChip { name: string; summary: string; }
   interface Msg { role: 'user' | 'assistant'; content: string; tools?: ToolChip[]; }
 
   const DRAFT_KEY = 'fitlocal_assistant_draft';
+  // { id, text } of the last message handed to the server. Sending the same
+  // text again reuses the id, and the server answers a repeated id from the
+  // stored turn instead of running the model (and its tools) twice.
+  const SENT_KEY = 'fitlocal_assistant_last_sent';
+  const MAX = ASSISTANT_MAX_MESSAGE_CHARS;
+
+  // crypto.randomUUID needs HTTPS; phone testing over plain http has only this.
+  function newMessageId(): string {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function messageIdFor(text: string): string {
+    try {
+      const last = JSON.parse(localStorage.getItem(SENT_KEY) ?? 'null');
+      if (last && last.text === text && typeof last.id === 'string') return last.id;
+    } catch { /* unreadable: start a new id */ }
+    const id = newMessageId();
+    localStorage.setItem(SENT_KEY, JSON.stringify({ id, text }));
+    return id;
+  }
 
   let messages = $state<Msg[]>([]);
   let input = $state('');
   let conversationId = $state<string | null>(null);
   let streaming = $state(false);
+  // Text of a message that was sent but that the server has not accepted yet.
+  // It stays the saved draft until then, so a failed send can't lose it.
+  let pendingText = '';
+  let sendError = $state('');
+
+  class HttpError extends Error {
+    status: number;
+    constructor(status: number) {
+      super(`HTTP ${status}`);
+      this.status = status;
+    }
+  }
   let loadingHistory = $state(true);
   let scroller: HTMLDivElement | null = null;
 
@@ -38,7 +71,9 @@
 
   // iOS PWA swipe-kill does not fire beforeunload — persist the draft on hide.
   function persistDraft() {
-    if (input.trim()) localStorage.setItem(DRAFT_KEY, input);
+    // An unconfirmed message stays in the draft even once new text is typed.
+    const draft = pendingText && input.trim() ? `${pendingText}\n${input}` : input.trim() ? input : pendingText;
+    if (draft) localStorage.setItem(DRAFT_KEY, draft);
     else localStorage.removeItem(DRAFT_KEY);
   }
   function onVisibility() {
@@ -56,14 +91,26 @@
     messages = [];
     conversationId = null;
     input = '';
+    sendError = '';
     localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(SENT_KEY);
   }
 
   async function send() {
     const text = input.trim();
     if (!text || streaming) return;
+    // A restored draft can be over the limit (maxlength only stops typing).
+    if (text.length > MAX) {
+      sendError = `Too long: ${text.length} of ${MAX} characters. Shorten it and send again.`;
+      return;
+    }
+    sendError = '';
+    const clientMessageId = messageIdFor(text);
+    // Clear the box now, but keep the text as the saved draft until the server
+    // accepts it (see pendingText).
     input = '';
-    localStorage.removeItem(DRAFT_KEY);
+    pendingText = text;
+    persistDraft();
     messages = [...messages, { role: 'user', content: text }];
     const assistantIdx = messages.length;
     messages = [...messages, { role: 'assistant', content: '', tools: [] }];
@@ -74,9 +121,12 @@
       const res = await fetch(`${getApiBase()}/assistant/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ message: text, conversationId }),
+        body: JSON.stringify({ message: text, conversationId, clientMessageId }),
       });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok || !res.body) throw new HttpError(res.status);
+      // Accepted: the server stores the message as its last step before the 200.
+      pendingText = '';
+      persistDraft();
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -100,6 +150,8 @@
             messages = messages;
           } else if (evt.type === 'done') {
             conversationId = evt.conversationId;
+            // Turn finished: the same words sent later are a new message.
+            localStorage.removeItem(SENT_KEY);
           } else if (evt.type === 'error') {
             cur.content += `\n\n⚠️ ${evt.message}`;
             messages = messages;
@@ -108,8 +160,28 @@
         }
       }
     } catch (err) {
-      messages[assistantIdx].content += `\n\n⚠️ ${err instanceof Error ? err.message : 'Connection lost'}`;
-      messages = messages;
+      if (pendingText) {
+        // No 200 came back. Take the bubbles back out and put the text back in
+        // the box (ahead of anything typed since).
+        messages = messages.slice(0, assistantIdx - 1);
+        const typedSince = input.trim();
+        input = typedSince ? `${pendingText}\n${input}` : pendingText;
+        pendingText = '';
+        persistDraft();
+        if (err instanceof HttpError) {
+          // The server answered with an error, and it stores nothing in that case.
+          sendError = `Not sent (HTTP ${err.status}). Your message is back in the box.`;
+        } else {
+          // The connection dropped: it may or may not have arrived. Unchanged
+          // text is re-sent under the same id, so the server won't act twice.
+          sendError = typedSince
+            ? 'Connection lost, so this may not have been sent. Your message is back in the box, ahead of what you typed since.'
+            : 'Connection lost, so this may not have been sent. Your message is back in the box. Sending it again is safe: it will not be logged twice.';
+        }
+      } else {
+        messages[assistantIdx].content += `\n\n⚠️ ${err instanceof Error ? err.message : 'Connection lost'}`;
+        messages = messages;
+      }
     } finally {
       streaming = false;
       scrollToBottom();
@@ -179,10 +251,14 @@
     class="border-t border-neutral-800 px-3 py-2 shrink-0"
     style="background-color: #1a1a1a; padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));"
   >
+    {#if sendError}
+      <p class="px-1 pb-2 text-xs text-amber-400" role="alert">{sendError}</p>
+    {/if}
     <div class="flex items-end gap-2">
       <textarea
         bind:value={input}
         onkeydown={onKeydown}
+        maxlength={MAX}
         rows="1"
         placeholder="Message your coach…"
         class="flex-1 resize-none rounded-2xl bg-neutral-900 text-neutral-100 placeholder-neutral-600 px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-green-500 max-h-32"

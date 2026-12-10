@@ -386,6 +386,19 @@ sqlite.exec(`
   CREATE INDEX IF NOT EXISTS idx_asst_msgs_conv ON assistant_messages(conversation_id);
 `);
 
+// Assistant re-send safety: the web app gives every chat message an id, and a
+// re-send of the same id is answered from the stored turn instead of running
+// the model (and its tools) a second time. Null for rows from before this.
+try {
+  sqlite.exec('ALTER TABLE assistant_messages ADD COLUMN client_message_id TEXT');
+} catch (e) {
+  if (!String((e as Error).message).includes('duplicate column name')) throw e;
+}
+sqlite.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_asst_msgs_client_id
+    ON assistant_messages(client_message_id) WHERE client_message_id IS NOT NULL;
+`);
+
 // Backfill legacy cardio distance stranded in weight_kg (GitHub #63).
 // Before the dedicated distance_meters column existed, the cardio UI overloaded
 // weight_kg to store distance. The only rows that actually hold a real distance

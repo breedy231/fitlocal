@@ -13,8 +13,13 @@ type RoutePlugin = (app: FastifyInstance) => Promise<void>;
 export interface ApiOptions {
   /** '/api' in production, '' in dev. */
   prefix: string;
-  /** Bearer token every API route requires. Unset = open (dev). */
+  /**
+   * Bearer token every API route requires. Only dev may leave it unset, and
+   * must then say so with `allowOpen`: a missing key alone never opens the API.
+   */
   apiKey?: string;
+  /** Explicit opt-out of auth (dev only). Ignored when `apiKey` is set. */
+  allowOpen?: boolean;
   /** Handler for GET <prefix>/health, the one public API route. */
   health: RouteHandlerMethod;
   routes: RoutePlugin[];
@@ -30,8 +35,14 @@ function isAuthorized(header: string | undefined, expected: Buffer): boolean {
 
 export async function registerApi(
   app: FastifyInstance,
-  { prefix, apiKey, health, routes }: ApiOptions
+  { prefix, apiKey, allowOpen = false, health, routes }: ApiOptions
 ) {
+  // Fail closed. The old `if (apiKey)` registered no hook when the key was
+  // missing, so a lost secret silently served every route without auth.
+  if (!apiKey && !allowOpen) {
+    throw new Error('registerApi: apiKey is required (pass allowOpen: true only in dev)');
+  }
+
   // Public on purpose: Fly's HTTP health check (fly.toml) polls it without a
   // token. Registered outside the authenticated scope below.
   app.get(`${prefix}/health`, health);
