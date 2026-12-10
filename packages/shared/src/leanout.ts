@@ -104,6 +104,8 @@ export interface LeanoutStatus {
   weight: LeanoutWeight;
   /** Real maintenance from logged intake and the weight trend. Advice only; no stored target changes. */
   intake: MaintenanceEstimate;
+  /** Goal 'cut' only: days this week (Mon..today) with a run; null for any other goal. */
+  runsThisWeek: number | null;
   waistCm: LeanoutMeasure;
   bodyFatPct: LeanoutMeasure;
   /** Main lifts with data in both windows. */
@@ -284,6 +286,8 @@ export function computeLeanoutStatus(input: {
   liftSessions: LiftSession[];
   /** Daily intake and weight for the maintenance estimate; omitted = no data. */
   intakeDays?: IntakeDay[];
+  /** Runs this week, computed by the caller (it needs the database); omit unless the goal is 'cut'. */
+  runsThisWeek?: number | null;
 }): LeanoutStatus {
   const weight = computeWeightPace(input.weights, input.today, input.mode.goal);
   const lifts = computeLiftRetention(input.liftSessions, input.today);
@@ -296,6 +300,7 @@ export function computeLeanoutStatus(input: {
     goal: input.mode.goal,
     weight,
     intake: estimateMaintenance(input.intakeDays ?? [], input.today),
+    runsThisWeek: input.runsThisWeek ?? null,
     waistCm: computeMeasureTrend(input.waists),
     bodyFatPct: computeMeasureTrend(input.bodyFats),
     lifts,

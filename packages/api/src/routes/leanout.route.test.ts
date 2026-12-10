@@ -61,3 +61,38 @@ describe('GET /leanout-status intake', () => {
     });
   });
 });
+
+describe('GET /leanout-status runsThisWeek (spec 29)', () => {
+  it('null while no goal mode is set', async () => {
+    expect((await status()).runsThisWeek).toBeNull();
+  });
+
+  it('null for a lean-out goal, even with a run logged', async () => {
+    dbRef.run(sql`INSERT INTO user_goals (goal_mode) VALUES ('leanout')`);
+    expect((await status()).runsThisWeek).toBeNull();
+  });
+
+  it('goal cut: counts this week\'s runs (a performed run today counts, an unticked one does not)', async () => {
+    dbRef.run(sql`UPDATE user_goals SET goal_mode = 'cut'`);
+    expect((await status()).runsThisWeek).toBe(0);
+    expect((await status()).goal).toBe('cut');
+
+    const today = localDate();
+    dbRef.run(sql`INSERT INTO exercises (name) VALUES ('Running - Treadmill')`);
+    dbRef.run(sql`INSERT INTO workouts (date) VALUES (${today})`);
+    dbRef.run(sql`INSERT INTO workout_exercises (workout_id, exercise_id, display_order)
+                  VALUES ((SELECT MAX(id) FROM workouts), (SELECT id FROM exercises WHERE name = 'Running - Treadmill'), 0)`);
+    dbRef.run(sql`INSERT INTO sets (workout_exercise_id, completed) VALUES ((SELECT MAX(id) FROM workout_exercises), 0)`);
+    expect((await status()).runsThisWeek).toBe(0);
+    dbRef.run(sql`UPDATE sets SET completed = 1`);
+    expect((await status()).runsThisWeek).toBe(1);
+  });
+
+  it('goal cut that has not started yet: null (the card shows only its start date)', async () => {
+    dbRef.run(sql`UPDATE user_goals SET goal_mode_start_date = '2999-01-01'`);
+    const body = await status();
+    expect(body.goal).toBe('cut');
+    expect(body.mode.pending).toEqual({ reason: 'starts_later', startDate: '2999-01-01' });
+    expect(body.runsThisWeek).toBeNull();
+  });
+});

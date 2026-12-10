@@ -37,6 +37,9 @@ export interface GeneratedWorkout {
   injuryLabel?: string;
   /** Program-day exercises dropped by the injury restriction. */
   injuryRemoved?: string[];
+  /** Goal 'cut' only: days this week (Mon..today) with a run, and the weekly target (spec 28). */
+  runsThisWeek?: number;
+  runsTarget?: number;
   exercises: GeneratedExercise[];
 }
 

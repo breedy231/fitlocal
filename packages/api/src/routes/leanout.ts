@@ -11,6 +11,7 @@ import { db } from '../db.js';
 import { epley1RMSql } from '../lib/strength.js';
 import { localDate } from '../lib/session-window.js';
 import { getTrainingMode } from '../lib/training-mode.js';
+import { countRunsThisWeek } from '../lib/runs.js';
 import { PERFORMED_SET } from '../lib/performed-sets.js';
 
 const E1RM_SQL = sql.raw(epley1RMSql('s.weight_kg', 's.reps'));
@@ -55,14 +56,17 @@ export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
     .filter(r => r.e1rm != null && !CARDIO_PATTERN.test(r.name) && !MOBILITY_PATTERN.test(r.name))
     .map(r => ({ exerciseId: r.exercise_id, name: r.name, date: r.date, e1rmKg: r.e1rm! }));
 
+  const mode = getTrainingMode(db, today);
   return computeLeanoutStatus({
     today,
-    mode: getTrainingMode(db, today),
+    mode,
     weights,
     waists,
     bodyFats,
     liftSessions,
     intakeDays,
+    // Only while a cut is on: the card hides the run line for a pending cut.
+    runsThisWeek: mode.goal === 'cut' && mode.mode === 'leanout' ? countRunsThisWeek(db, today) : null,
   });
 }
 

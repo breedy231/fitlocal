@@ -269,3 +269,12 @@ describe('estimateMaintenance', () => {
     });
   });
 });
+
+describe('computeLeanoutStatus runsThisWeek', () => {
+  const base = { today: TODAY, weights: [], waists: [], bodyFats: [], liftSessions: [] };
+  it('passes the caller\'s count through, null when omitted', () => {
+    const mode = { mode: 'leanout' as const, goal: 'cut' as const, pending: null };
+    expect(computeLeanoutStatus({ ...base, mode, runsThisWeek: 2 }).runsThisWeek).toBe(2);
+    expect(computeLeanoutStatus({ ...base, mode }).runsThisWeek).toBeNull();
+  });
+});

@@ -6,6 +6,7 @@
   import { showToast } from '$lib/toast';
   import { onMount } from 'svelte';
   import type { UserGoals, EquipmentProfile, TrainingModeStatus } from 'fitlocal-shared';
+  import { GOAL_CHOICES, choiceFromGoal, goalModePayload, goalModeStatusText, type GoalChoice } from '$lib/goal-mode';
   import InjuryCard from '$lib/InjuryCard.svelte';
 
   const KG_TO_LBS = 2.20462;
@@ -15,9 +16,10 @@
   const goalsCache = cachedGet<UserGoals>('/goals');
   const trainingModeCache = cachedGet<TrainingModeStatus>('/goals/training-mode');
 
-  // Lean-out goal mode (#132): lose fat, keep muscle. Can be set ahead of time
-  // with a start date; it stays off while a re-entry plan is running.
-  let leanoutOn = $state(false);
+  // Goal mode (#132, spec 29): Off / Lean-out / Cut. Lean-out loses fat and keeps
+  // muscle; Cut trains the same but aims for 1-1.5 lb a week and allows running.
+  // Can be set ahead of time with a start date; stays off while a re-entry plan runs.
+  let goalChoice = $state<GoalChoice>('off');
   let leanoutStart = $state('');
   let leanoutLoaded = $state(false);
   let leanoutSaving = $state(false);
@@ -26,38 +28,24 @@
     const g = goalsCache.data;
     if (g && !leanoutLoaded) {
       leanoutLoaded = true;
-      leanoutOn = g.goalMode === 'leanout';
+      goalChoice = choiceFromGoal(g.goalMode);
       leanoutStart = g.goalModeStartDate ?? '';
     }
   });
 
-  const leanoutStatus = $derived.by(() => {
-    const t = trainingModeCache.data;
-    if (!t || goalsCache.data?.goalMode !== 'leanout') return null;
-    if (t.mode === 'leanout') return 'On now';
-    if (t.pending?.reason === 'starts_later') {
-      return `Starts ${new Date(t.pending.startDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
-    }
-    if (t.pending?.reason === 'reentry') {
-      return `Waiting for re-entry to finish (week ${t.pending.week} of ${t.pending.totalWeeks})`;
-    }
-    return null;
-  });
+  const leanoutStatus = $derived(goalModeStatusText(goalsCache.data?.goalMode, trainingModeCache.data ?? null));
 
-  async function saveLeanout(on: boolean) {
+  async function saveLeanout() {
     leanoutSaving = true;
     try {
+      const choice = goalChoice;
       await api('/goals', {
         method: 'PUT',
-        body: JSON.stringify({
-          goalMode: on ? 'leanout' : null,
-          goalModeStartDate: on && leanoutStart ? leanoutStart : null,
-        }),
+        body: JSON.stringify(goalModePayload(choice, leanoutStart)),
       });
-      leanoutOn = on;
-      if (!on) leanoutStart = '';
-      invalidateAfterMutation('/goals');
-      showToast(on ? 'Lean-out mode saved' : 'Lean-out mode off', 'success');
+      if (choice === 'off') leanoutStart = '';
+      invalidateAfterMutation('/goals'); // also clears /leanout-status (relatedPrefixes)
+      showToast(choice === 'off' ? 'Goal mode off' : choice === 'cut' ? 'Cut mode saved' : 'Lean-out mode saved', 'success');
     } catch (err: any) {
       showToast(err.message || 'Failed to save', 'error');
     } finally {
@@ -536,40 +524,47 @@
   <div class="space-y-4">
     <InjuryCard />
 
-    <!-- Lean-out goal mode -->
+    <!-- Goal mode: Off / Lean-out / Cut -->
     <div class="rounded-xl p-4" style="background-color: #1a1a1a;">
-      <h2 class="font-medium mb-1">Lean-out Mode</h2>
-      <p class="text-sm text-neutral-400 mb-4">Lose fat and keep muscle. Weights stay heavy, each lift goes up at most once a week, cardio is one low-impact block, and sets are only cut for poor recovery, not for calories. Re-entry and the injury filter still come first.</p>
+      <h2 class="font-medium mb-1">Goal Mode</h2>
+      {#if goalChoice === 'cut'}
+        <p class="text-sm text-neutral-400 mb-4">Lose 1-1.5 lb a week. Lifts train exactly like lean-out: weights stay heavy, each lift goes up at most once a week, and sets are only cut for poor recovery, not for calories. Running is allowed: the workout aims for 3 runs a week. Re-entry and the injury filter still come first.</p>
+      {:else}
+        <p class="text-sm text-neutral-400 mb-4">Lean-out: lose fat and keep muscle. Weights stay heavy, each lift goes up at most once a week, cardio is one low-impact block, and sets are only cut for poor recovery, not for calories. Re-entry and the injury filter still come first. Cut is the same training for a faster loss, with running.</p>
+      {/if}
 
       <div class="space-y-3">
-        <div>
-          <label for="leanout-start" class="text-xs text-neutral-500 block mb-1">Start date (blank = now)</label>
-          <input
-            id="leanout-start"
-            type="date"
-            bind:value={leanoutStart}
-            class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none min-h-[44px]"
-          />
+        <div class="grid grid-cols-3 gap-2" role="group" aria-label="Goal mode">
+          {#each GOAL_CHOICES as choice (choice.value)}
+            <button
+              aria-pressed={goalChoice === choice.value}
+              onclick={() => (goalChoice = choice.value)}
+              disabled={leanoutSaving}
+              class="py-3 rounded-lg text-sm font-medium min-h-[44px] disabled:opacity-50 {goalChoice === choice.value ? 'bg-green-600 text-white' : 'bg-neutral-800 text-neutral-300'}"
+            >{choice.label}</button>
+          {/each}
         </div>
+        {#if goalChoice !== 'off'}
+          <div>
+            <label for="leanout-start" class="text-xs text-neutral-500 block mb-1">Start date (blank = now)</label>
+            <input
+              id="leanout-start"
+              type="date"
+              bind:value={leanoutStart}
+              class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none min-h-[44px]"
+            />
+          </div>
+        {/if}
         {#if leanoutStatus}
           <p class="text-sm text-emerald-400">{leanoutStatus}</p>
         {/if}
         <button
-          onclick={() => saveLeanout(true)}
-          disabled={leanoutSaving}
+          onclick={saveLeanout}
+          disabled={leanoutSaving || !leanoutLoaded}
           class="w-full py-3 px-4 rounded-lg bg-green-600 text-white font-medium text-sm min-h-[48px] disabled:opacity-50"
         >
-          {leanoutSaving ? 'Saving...' : leanoutOn ? 'Save Lean-out' : 'Turn On Lean-out'}
+          {leanoutSaving ? 'Saving...' : 'Save goal mode'}
         </button>
-        {#if leanoutOn}
-          <button
-            onclick={() => saveLeanout(false)}
-            disabled={leanoutSaving}
-            class="w-full py-3 px-4 rounded-lg bg-neutral-800 text-red-400 font-medium text-sm min-h-[48px] disabled:opacity-50"
-          >
-            Turn off lean-out
-          </button>
-        {/if}
       </div>
     </div>
 
