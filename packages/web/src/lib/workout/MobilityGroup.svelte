@@ -7,10 +7,11 @@
   interface Props {
     exercises: E[];
     item: Snippet<[E]>;
+    /** Expanded or not. Bindable so the page can open it after a stretch is added. */
+    open?: boolean;
   }
 
-  let { exercises, item }: Props = $props();
-  let open = $state(false);
+  let { exercises, item, open = $bindable(false) }: Props = $props();
 </script>
 
 {#if exercises.length > 0}

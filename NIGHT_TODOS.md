@@ -1,7 +1,6 @@
 - packages/api/src/lib/exercise-name-match.ts:34-40 plural replaces (/rows/g, /presses/g...) have no word boundary; they also rewrite substrings.
 - packages/api/src/lib/generator.ts:236: a never-done exercise defaults daysSince to 7 (a scoring choice) while routes/generate.ts swap alternatives use 999; consider aligning.
 - packages/api/src/routes/exercises.ts:69 /exercises/search caps at 20 rows in SQL; the Add Exercise sheet now drops mobility moves client-side (spec 18), so a broad query can show fewer than 20 rows. Add an optional exclude/limit param if it bites.
-- packages/web/src/lib/workout/MobilityGroup.svelte:14: a stretch added through Add Exercise (query like "foam roll") lands inside the collapsed section with only a toast; consider opening it on add.
 - packages/api/src/lib/progression.ts:127-133 doesn't filter completed or mobility by name; unticked stretch sets stored since spec 22 would only matter if a stretch name ever reached progression.
 - packages/api/src/lib/generator.ts:195 GeneratedWorkout duplicates packages/shared/src/generation.ts:27 (spec 28 had to add runsThisWeek/runsTarget to both); make the generator use the shared type.
 - packages/web/src/lib/LeanoutCard.svelte, routes/settings/+page.svelte: the cut branch and the 3-way control have no component-level test (web vitest runs in node, no component test library); only the pure helpers in lib/cut-card.ts and lib/goal-mode.ts are tested.

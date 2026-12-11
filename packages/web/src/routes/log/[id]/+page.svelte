@@ -2,7 +2,7 @@
   import { page } from '$app/stores';
   import { api, OfflineError } from '$lib/api';
   import { goto } from '$app/navigation';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import ExerciseDetail from '$lib/ExerciseDetail.svelte';
   import PlateCalculator from '$lib/PlateCalculator.svelte';
   import { cachedGet } from '$lib/api-cache.svelte';
@@ -30,6 +30,7 @@
   import ExerciseGroups from '$lib/workout/ExerciseGroups.svelte';
   import MobilityGroup from '$lib/workout/MobilityGroup.svelte';
   import { splitMobility, isMobilityExercise } from '$lib/workout/mobility-groups';
+  import { opensStretchSection, scrollBehaviorFor } from '$lib/workout/stretch-reveal';
   import { isNewPR, planRest, nextSupersetPartner } from '$lib/workout/rest-plan';
   import { isCardioExercise as isCardio, isAllComplete, groupExercises, computeSummary, workoutMuscles, loadStretches } from '$lib/workout/workout-summary';
 
@@ -109,6 +110,17 @@
   // Logged stretch / foam-roll moves go in their own collapsed section; the lifts are grouped for superset display.
   let exerciseSplit = $derived(workout ? splitMobility((workout as Workout).exercises) : { mobility: [], working: [] });
   let exerciseGroups = $derived(groupExercises(exerciseSplit.working));
+  let stretchSectionOpen = $state(false);
+
+  // After a stretch is added or swapped in: open its section and scroll to its card.
+  // The card only renders once the section opens, so wait for the DOM update before scrolling.
+  async function revealIfStretch(added: { id: number; exercise?: { name: string } | null }) {
+    if (!opensStretchSection(added)) return;
+    stretchSectionOpen = true;
+    await tick();
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollToExercise(added.id, 'center', 0, scrollBehaviorFor(reduced));
+  }
 
   async function beginStretchPhase(phase: 'warmup' | 'cooldown') {
     const stretchList = await loadStretches(workoutMuscles(workout?.exercises ?? []), (path) => api<StretchData[]>(path));
@@ -207,9 +219,9 @@
     markDirty(set);
   }
 
-  function scrollToExercise(id: number, block: ScrollLogicalPosition, delayMs: number) {
+  function scrollToExercise(id: number, block: ScrollLogicalPosition, delayMs: number, behavior: ScrollBehavior = 'smooth') {
     setTimeout(() => {
-      document.getElementById(`exercise-${id}`)?.scrollIntoView({ behavior: 'smooth', block });
+      document.getElementById(`exercise-${id}`)?.scrollIntoView({ behavior, block });
     }, delayMs);
   }
 
@@ -282,6 +294,7 @@
       workout.exercises = [...workout.exercises]; // trigger reactivity
       closeInlineSwap();
       showToast('Exercise swapped', 'info');
+      revealIfStretch(workout.exercises[idx]);
     } catch (e) {
       // OfflineError: api() already told the user why
       if (!(e instanceof OfflineError)) showToast('Failed to swap exercise', 'error');
@@ -301,6 +314,7 @@
       workout.exercises = [...workout.exercises, added];
       addingExercise = false;
       showToast(`Added ${exerciseName}`, 'info');
+      revealIfStretch(added);
     } catch (e) {
       if (!(e instanceof OfflineError)) showToast('Failed to add exercise', 'error');
     }
@@ -466,7 +480,7 @@
       <span class="text-sm text-neutral-500">{new Date(workout.date + 'T12:00:00').toLocaleDateString()}</span>
     </div>
 
-    <MobilityGroup exercises={exerciseSplit.mobility}>
+    <MobilityGroup exercises={exerciseSplit.mobility} bind:open={stretchSectionOpen}>
       {#snippet item(ex: WorkoutExercise)}{@render exerciseItem(ex)}{/snippet}
     </MobilityGroup>
 
