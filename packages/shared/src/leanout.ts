@@ -14,10 +14,16 @@ import { KG_TO_LBS } from './units.js';
 export const LEANOUT_RATE_TOO_FAST_PCT = -1.25;
 export const LEANOUT_RATE_ON_TRACK_MAX_PCT = -0.4;
 export const LEANOUT_RATE_GAINING_PCT = 0.25;
-/** Goal 'cut' (1-1.5 lb a week) is judged on a faster pace. Same meaning as the lean-out bands above. */
-export const CUT_RATE_TOO_FAST_PCT = -1.25;
-export const CUT_RATE_ON_TRACK_MAX_PCT = -0.5;
-export const CUT_RATE_GAINING_PCT = 0.25;
+/**
+ * Goal 'cut' (target 1-1.5 lb a week) is judged in lb a week, not % of body
+ * weight, so the bands mean the same at any weight. Negative = losing. Wider
+ * than the target so water swings don't flip the status. The rate is rounded to
+ * 0.1 lb before it is compared, so -0.75 rounds to -0.8 (on track) and -2.05 to
+ * -2.1 (too fast).
+ */
+export const CUT_RATE_TOO_FAST_LB = -2.0;
+export const CUT_RATE_ON_TRACK_MAX_LB = -0.75;
+export const CUT_RATE_GAINING_LB = 0.5;
 /** Goal 'cut': runs a week the generator aims for (spec 28). */
 export const CUT_RUNS_PER_WEEK = 3;
 /** A main lift "drops" when its recent best estimated 1-rep max is this far below its baseline. */
@@ -52,6 +58,8 @@ export interface LeanoutWeight {
   latestDate: string | null;
   /** 7-day average now vs 7-day average two weeks earlier, per week, as % of body weight. */
   weeklyRatePct: number | null;
+  /** Same change in lb per week (rounded to 0.1, never -0). Goal 'cut' is judged on this. */
+  weeklyRateLb: number | null;
   pace: WeightPace;
 }
 
@@ -136,25 +144,30 @@ function avg(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
-function paceBands(goal: GoalMode | null | undefined) {
-  return goal === 'cut'
-    ? { tooFast: CUT_RATE_TOO_FAST_PCT, onTrackMax: CUT_RATE_ON_TRACK_MAX_PCT, gaining: CUT_RATE_GAINING_PCT }
-    : { tooFast: LEANOUT_RATE_TOO_FAST_PCT, onTrackMax: LEANOUT_RATE_ON_TRACK_MAX_PCT, gaining: LEANOUT_RATE_GAINING_PCT };
+/**
+ * Rounds a lb/week rate to 0.1, halves away from zero (so -0.75 and +0.75 round
+ * alike; plain Math.round sends -0.75 to -0.7). The 1e-9 absorbs float noise from
+ * the kg round trip. `+ 0` turns a rounded -0 into 0.
+ */
+function roundLb(x: number): number {
+  return (Math.sign(x) * Math.round(Math.abs(x) * 10 + 1e-9)) / 10 + 0;
 }
 
 /**
  * Weight pace from daily weigh-ins (any order). Compares the mean of the 7 days
  * ending at the latest weigh-in with the mean of the 7 days ending 14 days
  * earlier, so one heavy or light morning can't decide the pace. Each window
- * needs at least 2 weigh-ins. Goal 'cut' uses the cut bands; anything else the lean-out bands.
+ * needs at least 2 weigh-ins. Goal 'cut' judges the rounded lb/week rate against
+ * the lb bands; anything else judges the rounded % rate against the lean-out bands.
  */
 export function computeWeightPace(rows: MeasureRow[], today: string, goal?: GoalMode | null): LeanoutWeight {
   const sorted = [...rows].filter(r => r.value > 0).sort((a, b) => a.date.localeCompare(b.date));
-  if (sorted.length === 0) return { latestKg: null, latestDate: null, weeklyRatePct: null, pace: 'not_enough_data' };
+  const none = { weeklyRatePct: null, weeklyRateLb: null, pace: 'not_enough_data' as const };
+  if (sorted.length === 0) return { latestKg: null, latestDate: null, ...none };
   const latest = sorted[sorted.length - 1];
   const base = { latestKg: latest.value, latestDate: latest.date };
   const end = dayNumber(latest.date);
-  if (dayNumber(today) - end > WEIGHT_STALE_DAYS) return { ...base, weeklyRatePct: null, pace: 'not_enough_data' };
+  if (dayNumber(today) - end > WEIGHT_STALE_DAYS) return { ...base, ...none };
 
   const window = (endDay: number) => sorted.filter(r => {
     const d = dayNumber(r.date);
@@ -162,17 +175,21 @@ export function computeWeightPace(rows: MeasureRow[], today: string, goal?: Goal
   }).map(r => r.value);
   const recent = window(end);
   const prior = window(end - 14);
-  if (recent.length < 2 || prior.length < 2) return { ...base, weeklyRatePct: null, pace: 'not_enough_data' };
+  if (recent.length < 2 || prior.length < 2) return { ...base, ...none };
 
   const priorAvg = avg(prior);
-  const rate = Math.round(((avg(recent) - priorAvg) / priorAvg / 2) * 100 * 100) / 100;
+  const changeKg = avg(recent) - priorAvg; // over two weeks
+  const ratePct = Math.round(((changeKg / priorAvg / 2) * 100) * 100) / 100;
+  const rateLb = roundLb((changeKg * KG_TO_LBS) / 2);
+  const [rate, tooFast, onTrackMax, gaining] = goal === 'cut'
+    ? [rateLb, CUT_RATE_TOO_FAST_LB, CUT_RATE_ON_TRACK_MAX_LB, CUT_RATE_GAINING_LB]
+    : [ratePct, LEANOUT_RATE_TOO_FAST_PCT, LEANOUT_RATE_ON_TRACK_MAX_PCT, LEANOUT_RATE_GAINING_PCT];
   let pace: WeightPace;
-  const bands = paceBands(goal);
-  if (rate < bands.tooFast) pace = 'too_fast';
-  else if (rate <= bands.onTrackMax) pace = 'on_track';
-  else if (rate <= bands.gaining) pace = 'too_slow';
+  if (rate < tooFast) pace = 'too_fast';
+  else if (rate <= onTrackMax) pace = 'on_track';
+  else if (rate <= gaining) pace = 'too_slow';
   else pace = 'gaining';
-  return { ...base, weeklyRatePct: rate, pace };
+  return { ...base, weeklyRatePct: ratePct, weeklyRateLb: rateLb, pace };
 }
 
 /** Latest reading, and its change vs the newest reading at least MEASURE_MIN_SPAN_DAYS older. */

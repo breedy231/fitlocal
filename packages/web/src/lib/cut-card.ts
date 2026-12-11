@@ -39,9 +39,14 @@ const runsWording = (done: number, target: number) => `Runs this week: ${done} o
 
 /**
  * Weekly weight change in lb for a cut, so it reads in the same unit as the
- * 1-1.5 lb goal: the % rate applied to the latest weight. Null when unknown.
+ * 1-1.5 lb goal. Uses the API's `weeklyRateLb` (the number the pace was judged
+ * on); falls back to the % rate applied to the latest weight when an older API
+ * doesn't send it. Null when unknown.
  */
-export function weeklyRateLb(weight: Pick<LeanoutWeight, 'latestKg' | 'weeklyRatePct'>): number | null {
+export function weeklyRateLb(
+  weight: Pick<LeanoutWeight, 'latestKg' | 'weeklyRatePct'> & Partial<Pick<LeanoutWeight, 'weeklyRateLb'>>,
+): number | null {
+  if (weight.weeklyRateLb != null) return weight.weeklyRateLb;
   if (weight.latestKg == null || weight.weeklyRatePct == null) return null;
   // `+ 0` turns a rounded -0 into 0 so the card never shows "-0.0".
   return Math.round(((weight.latestKg * weight.weeklyRatePct) / 100) * KG_TO_LBS * 10) / 10 + 0;

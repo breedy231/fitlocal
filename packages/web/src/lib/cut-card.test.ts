@@ -43,6 +43,14 @@ describe('weeklyRateLb', () => {
     expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: -0.8 })).toBe(-1.6);
     expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: 0.3 })).toBe(0.6);
   });
+  it('uses the API value when present, even when the % rate would say otherwise', () => {
+    expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: -0.8, weeklyRateLb: -1.2 })).toBe(-1.2);
+    expect(weeklyRateLb({ latestKg: null, weeklyRatePct: null, weeklyRateLb: -1.2 })).toBe(-1.2);
+    expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: -0.8, weeklyRateLb: 0 })).toBe(0);
+  });
+  it('falls back to the % rate when the API value is null or missing', () => {
+    expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: -0.8, weeklyRateLb: null })).toBe(-1.6);
+  });
   it('null when either input is missing; never -0', () => {
     expect(weeklyRateLb({ latestKg: null, weeklyRatePct: -0.8 })).toBeNull();
     expect(weeklyRateLb({ latestKg: 90, weeklyRatePct: null })).toBeNull();
