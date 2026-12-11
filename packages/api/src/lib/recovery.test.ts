@@ -267,15 +267,26 @@ describe('getMusclesForExercise: reverse flies and hyphens', () => {
     expect(getMusclesForExercise(name)).toEqual(expected);
   });
 
-  // KNOWN GAP (found in review, not in the spec's tables): the chest guard treats any
-  // "reverse" before fly/pec/crossover as rear-delt work, so reverse-GRIP chest flies
-  // now file as []. They were ['chest'] before spec 20. it.fails flips to a failure
-  // once the pattern is narrowed; then change these to plain it.each rows.
-  it.fails.each<[string, string[]]>([
+  // Reverse-GRIP chest flies are chest only; the chest guard skips "reverse"
+  // but not "reverse grip".
+  it.each<[string, string[]]>([
+    ['Reverse  Grip Dumbbell Fly', ['chest']],
+    ['Reverse-Grip Pec Deck', ['chest']],
     ['Reverse Grip Dumbbell Fly', ['chest']],
     ['Reverse Grip Pec Deck', ['chest']],
     ['Reverse Grip Cable Crossover', ['chest']],
-  ])('known gap: %s -> %j', (name, expected) => {
+    ['Reverse-Grip Dumbbell Fly', ['chest']],
+    ['Reverse Grip Cable Fly', ['chest']],
+  ])('reverse grip: %s -> %j', (name, expected) => {
+    expect(getMusclesForExercise(name)).toEqual(expected);
+  });
+
+  // Rear-delt moves stay shoulders only, never chest.
+  it.each<[string, string[]]>([
+    ['Reverse Fly', ['shoulders']],
+    ['Reverse Pec Deck', ['shoulders']],
+    ['Rear Delt Fly', ['shoulders']],
+  ])('rear delt: %s -> %j', (name, expected) => {
     expect(getMusclesForExercise(name)).toEqual(expected);
   });
 });
