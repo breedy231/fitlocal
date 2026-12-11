@@ -6,6 +6,7 @@ import {
   computeLeanoutStatus,
   estimateMaintenance,
   INTAKE_WINDOW_DAYS,
+  KG_TO_LBS,
   type IntakeDay,
   type MeasureRow,
   type LiftSession,
@@ -22,6 +23,22 @@ function day(offset: number): string {
 /** Daily weigh-ins for the last `days` days, losing `kgPerWeek`. Made-up numbers. */
 function weighIns(start: number, kgPerWeek: number, days = 21): MeasureRow[] {
   return Array.from({ length: days }, (_, i) => ({ date: day(days - 1 - i), value: start + (kgPerWeek / 7) * i }));
+}
+
+/** Same, but start weight and weekly change are in lb (rows are stored in kg). */
+function weighInsLb(startLb: number, lbPerWeek: number, days = 21): MeasureRow[] {
+  return weighIns(startLb / KG_TO_LBS, lbPerWeek / KG_TO_LBS, days);
+}
+
+/**
+ * Two weigh-ins in the recent window (`recentLb`) and two in the prior window
+ * (`priorLb`), so the weekly change is exactly (recentLb - priorLb) / 2 lb.
+ */
+function twoWindows(recentLb: number, priorLb: number): MeasureRow[] {
+  return [
+    { date: day(0), value: recentLb / KG_TO_LBS }, { date: day(1), value: recentLb / KG_TO_LBS },
+    { date: day(14), value: priorLb / KG_TO_LBS }, { date: day(15), value: priorLb / KG_TO_LBS },
+  ];
 }
 
 describe('computeWeightPace', () => {
@@ -47,41 +64,104 @@ describe('computeWeightPace', () => {
     expect(computeWeightPace([{ date: day(0), value: 100 }, { date: day(1), value: 100 }], TODAY).pace).toBe('not_enough_data');
     const old = weighIns(100, -0.7).filter(r => r.date <= day(10)); // nothing in the last 10 days
     expect(computeWeightPace(old, TODAY).pace).toBe('not_enough_data');
-    expect(computeWeightPace([], TODAY)).toEqual({ latestKg: null, latestDate: null, weeklyRatePct: null, pace: 'not_enough_data' });
+    expect(computeWeightPace([], TODAY)).toEqual({ latestKg: null, latestDate: null, weeklyRatePct: null, weeklyRateLb: null, pace: 'not_enough_data' });
   });
 });
 
-describe('computeWeightPace with goal cut (spec 26)', () => {
-  it('uses cut bands: too fast, on track, too slow, gaining', () => {
-    expect(computeWeightPace(weighIns(100, -1.5), TODAY, 'cut').pace).toBe('too_fast');
-    expect(computeWeightPace(weighIns(100, -0.8), TODAY, 'cut').pace).toBe('on_track');
-    expect(computeWeightPace(weighIns(100, -0.3), TODAY, 'cut').pace).toBe('too_slow');
-    expect(computeWeightPace(weighIns(100, 0.5), TODAY, 'cut').pace).toBe('gaining');
+describe('computeWeightPace with goal cut (spec 30: bands in lb/week)', () => {
+  // Same lb change a week gives the same pace at any body weight.
+  describe.each([150, 220])('at %i lb', startLb => {
+    const pace = (lbPerWeek: number) => computeWeightPace(weighInsLb(startLb, lbPerWeek), TODAY, 'cut').pace;
+
+    it('too fast: losing more than 2 lb a week', () => {
+      expect(pace(-3)).toBe('too_fast');
+      expect(pace(-2.5)).toBe('too_fast');
+    });
+    it('on track: losing 0.75 to 2 lb a week', () => {
+      expect(pace(-2)).toBe('on_track');
+      expect(pace(-1.5)).toBe('on_track');
+      expect(pace(-1)).toBe('on_track');
+      expect(pace(-0.8)).toBe('on_track');
+    });
+    it('too slow: from losing under 0.75 lb up to gaining 0.5 lb', () => {
+      expect(pace(-0.5)).toBe('too_slow');
+      expect(pace(0)).toBe('too_slow');
+      expect(pace(0.5)).toBe('too_slow');
+    });
+    it('gaining: more than 0.5 lb up a week', () => {
+      expect(pace(0.6)).toBe('gaining');
+      expect(pace(2)).toBe('gaining');
+    });
   });
 
-  it('-0.45%/week: on track for lean-out, too slow for a cut', () => {
-    const rows = weighIns(100, -0.45);
+  it('band edges, judged on the rounded lb rate (0.1 lb steps)', () => {
+    const paceOf = (recentLb: number, priorLb: number) => computeWeightPace(twoWindows(recentLb, priorLb), TODAY, 'cut');
+    // prior 200 lb; weekly change = (recent - 200) / 2
+    expect(paceOf(196, 200)).toMatchObject({ weeklyRateLb: -2, pace: 'on_track' }); // -2.0 lb: inclusive
+    expect(paceOf(195.8, 200)).toMatchObject({ weeklyRateLb: -2.1, pace: 'too_fast' }); // -2.1 lb
+    expect(paceOf(198.4, 200)).toMatchObject({ weeklyRateLb: -0.8, pace: 'on_track' }); // -0.8 lb
+    expect(paceOf(198.6, 200)).toMatchObject({ weeklyRateLb: -0.7, pace: 'too_slow' }); // -0.7 lb
+    expect(paceOf(201, 200)).toMatchObject({ weeklyRateLb: 0.5, pace: 'too_slow' }); // +0.5 lb: inclusive
+    expect(paceOf(201.2, 200)).toMatchObject({ weeklyRateLb: 0.6, pace: 'gaining' }); // +0.6 lb
+  });
+
+  it('exact band edges: -0.75 is on track, -2.05 is too fast (halves round away from zero)', () => {
+    const paceOf = (recentLb: number, priorLb: number) => computeWeightPace(twoWindows(recentLb, priorLb), TODAY, 'cut');
+    expect(paceOf(198.5, 200)).toMatchObject({ weeklyRateLb: -0.8, pace: 'on_track' }); // -0.75
+    expect(paceOf(195.9, 200)).toMatchObject({ weeklyRateLb: -2.1, pace: 'too_fast' }); // -2.05
+    expect(paceOf(201, 200)).toMatchObject({ weeklyRateLb: 0.5, pace: 'too_slow' }); // +0.5
+    // Same edges at another body weight.
+    expect(paceOf(148.5, 150)).toMatchObject({ weeklyRateLb: -0.8, pace: 'on_track' });
+    expect(paceOf(146, 150)).toMatchObject({ weeklyRateLb: -2, pace: 'on_track' });
+    expect(paceOf(145.8, 150)).toMatchObject({ weeklyRateLb: -2.1, pace: 'too_fast' });
+    expect(paceOf(221, 220)).toMatchObject({ weeklyRateLb: 0.5, pace: 'too_slow' });
+    expect(paceOf(216, 220)).toMatchObject({ weeklyRateLb: -2, pace: 'on_track' });
+    expect(paceOf(215.8, 220)).toMatchObject({ weeklyRateLb: -2.1, pace: 'too_fast' });
+  });
+
+  it('a rate that rounds onto an edge is judged at the edge', () => {
+    // -2.04 lb a week rounds to -2.0: on track, not too fast.
+    expect(computeWeightPace(twoWindows(195.92, 200), TODAY, 'cut')).toMatchObject({ weeklyRateLb: -2, pace: 'on_track' });
+    // +0.54 lb a week rounds to +0.5: still too slow, not gaining.
+    expect(computeWeightPace(twoWindows(201.08, 200), TODAY, 'cut')).toMatchObject({ weeklyRateLb: 0.5, pace: 'too_slow' });
+  });
+
+  it('-0.6 lb/week: on track for lean-out at 140 lb (-0.43%), too slow for a cut', () => {
+    const rows = weighInsLb(140, -0.6);
     expect(computeWeightPace(rows, TODAY, 'leanout').pace).toBe('on_track');
     expect(computeWeightPace(rows, TODAY, 'cut').pace).toBe('too_slow');
   });
 
-  it('band edges: -1.25 and -0.5 are inclusive of on track, +0.25 of too slow', () => {
-    // Two weigh-ins in the recent window (value v) and two in the prior window
-    // (100), so the weekly rate is exactly (v - 100) / 2 percent.
-    const edge = (v: number): MeasureRow[] => [
-      { date: day(0), value: v }, { date: day(1), value: v },
-      { date: day(14), value: 100 }, { date: day(15), value: 100 },
-    ];
-    expect(computeWeightPace(edge(97.5), TODAY, 'cut').pace).toBe('on_track'); // -1.25
-    expect(computeWeightPace(edge(97.4), TODAY, 'cut').pace).toBe('too_fast'); // -1.3
-    expect(computeWeightPace(edge(99), TODAY, 'cut').pace).toBe('on_track'); // -0.5
-    expect(computeWeightPace(edge(99.2), TODAY, 'cut').pace).toBe('too_slow'); // -0.4
-    expect(computeWeightPace(edge(100.5), TODAY, 'cut').pace).toBe('too_slow'); // +0.25
-    expect(computeWeightPace(edge(100.6), TODAY, 'cut').pace).toBe('gaining'); // +0.3
+  it('keeps weeklyRatePct and adds weeklyRateLb', () => {
+    const w = computeWeightPace(weighInsLb(200, -1.5), TODAY, 'cut');
+    expect(w.weeklyRateLb).toBe(-1.5);
+    expect(w.weeklyRatePct).toBeCloseTo(-0.75, 2);
   });
 
   it('not enough data stays not_enough_data', () => {
     expect(computeWeightPace([], TODAY, 'cut').pace).toBe('not_enough_data');
+    expect(computeWeightPace([], TODAY, 'cut').weeklyRateLb).toBeNull();
+  });
+});
+
+describe('weeklyRateLb on every goal', () => {
+  it('is set for lean-out and no goal too, rounded to 0.1 lb', () => {
+    const rows = weighInsLb(200, -1.26);
+    expect(computeWeightPace(rows, TODAY, 'leanout').weeklyRateLb).toBe(-1.3);
+    expect(computeWeightPace(rows, TODAY).weeklyRateLb).toBe(-1.3);
+    expect(computeWeightPace(rows, TODAY, null).weeklyRateLb).toBe(-1.3);
+  });
+
+  it('never -0', () => {
+    const w = computeWeightPace(weighInsLb(200, -0.01), TODAY, 'cut');
+    expect(Object.is(w.weeklyRateLb, 0)).toBe(true);
+    expect(Object.is(computeWeightPace(weighInsLb(200, 0), TODAY, 'leanout').weeklyRateLb, 0)).toBe(true);
+  });
+
+  it('null when the pace is not_enough_data (too few weigh-ins, or stale)', () => {
+    expect(computeWeightPace([{ date: day(0), value: 90 }], TODAY, 'leanout').weeklyRateLb).toBeNull();
+    const old = weighIns(100, -0.7).filter(r => r.date <= day(10));
+    expect(computeWeightPace(old, TODAY, 'cut').weeklyRateLb).toBeNull();
   });
 });
 
@@ -141,7 +221,8 @@ describe('computeLeanoutStatus', () => {
 
   it('copies the goal from the mode and judges pace by it', () => {
     const cutMode = { mode: 'leanout' as const, goal: 'cut' as const, pending: null };
-    const input = { today: TODAY, waists: [], bodyFats: [], liftSessions: lifts, weights: weighIns(100, -0.45) };
+    // 140 lb losing 0.6 lb a week (-0.43%): lean-out on track, cut too slow.
+    const input = { today: TODAY, waists: [], bodyFats: [], liftSessions: lifts, weights: weighInsLb(140, -0.6) };
     const asCut = computeLeanoutStatus({ ...input, mode: cutMode });
     expect(asCut.goal).toBe('cut');
     expect(asCut.weight.pace).toBe('too_slow');

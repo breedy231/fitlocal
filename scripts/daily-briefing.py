@@ -363,15 +363,21 @@ def build_leanout_block(status, today=None):
 
     is_cut = status.get("goal") == "cut"
     goal_label = "Cut" if is_cut else "Lean-out"
-    band = "goal -0.5 to -1.25%/week, about 1-1.5 lb" if is_cut else "goal -0.5 to -1%/week"
+    band = "goal 1-1.5 lb/week" if is_cut else "goal -0.5 to -1%/week"
     bits, prompt_bits = [], []
     w = status.get("weight") or {}
     pace = w.get("pace") or "not_enough_data"
     if w.get("latestKg"):
-        rate = w.get("weeklyRatePct")
-        rate_s = f", {rate:+.2f}%/week" if rate is not None else ""
+        if is_cut:
+            # A cut is judged in lb; never show a % next to the lb goal.
+            rate_text = f"{w['weeklyRateLb']:+.1f} lb/week" if w.get("weeklyRateLb") is not None else None
+        elif w.get("weeklyRatePct") is not None:
+            rate_text = f"{w['weeklyRatePct']:+.2f}%/week"
+        else:
+            rate_text = None
+        rate_s = f", {rate_text}" if rate_text else ""
         bits.append(f"weight {w['latestKg'] * LB_PER_KG:.1f} lb{rate_s} ({LEANOUT_PACE_TEXT.get(pace, pace)}; {band})")
-        prompt_bits.append(f"weight trend {LEANOUT_PACE_TEXT.get(pace, pace)}" + (f" ({rate:+.2f}%/week)" if rate is not None else ""))
+        prompt_bits.append(f"weight trend {LEANOUT_PACE_TEXT.get(pace, pace)}" + (f" ({rate_text})" if rate_text else ""))
     else:
         bits.append("no recent weigh-ins")
 
