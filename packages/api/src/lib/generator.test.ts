@@ -431,3 +431,62 @@ describe('return-from-layoff in generated workouts', () => {
     expect(bench.layoffDays).toBeUndefined();
   });
 });
+
+// Spec 33: the response shape is part of the contract with the web app (the
+// `GeneratedWorkout` type in fitlocal-shared). These pin the exact top-level and
+// per-exercise key sets, so a refactor of the types can't silently change the JSON.
+describe('generator response shape (spec 33)', () => {
+  let ctx: ReturnType<typeof createTestDb>;
+
+  beforeEach(() => {
+    ctx = createTestDb();
+    seedExerciseLibrary(ctx);
+  });
+  afterEach(() => ctx.cleanup());
+
+  const keys = (o: object) => Object.keys(o).sort();
+  const REQUIRED_EXERCISE_KEYS = [
+    'id', 'isCardio', 'isFocus', 'lastPerformedDaysAgo', 'name', 'restSeconds',
+    'suggestedReps', 'suggestedSets', 'suggestedWeightKg',
+  ];
+  const OPTIONAL_EXERCISE_KEYS = ['layoffDays', 'progression', 'repRange', 'suggestedDurationSec', 'supersetGroup'];
+
+  // Key names only; value types are checked by tsc against the shared GeneratedWorkout type.
+  function expectExerciseShape(e: object) {
+    const k = keys(e);
+    for (const req of REQUIRED_EXERCISE_KEYS) expect(k).toContain(req);
+    for (const key of k) expect([...REQUIRED_EXERCISE_KEYS, ...OPTIONAL_EXERCISE_KEYS]).toContain(key);
+  }
+
+  it('generateWorkout: top-level keys, trainingMode always set', () => {
+    const w = generateWorkout('push', null, ctx.db, { supersets: false });
+    expect(keys(w)).toEqual(['dayType', 'exercises', 'globalModifier', 'isInCut', 'trainingMode']);
+    expect(w.trainingMode).toBe('normal');
+    expect(w.exercises.length).toBeGreaterThan(0);
+    w.exercises.forEach(expectExerciseShape);
+  });
+
+  it('generateWorkout: legacy isInCut reports trainingMode cut', () => {
+    const w = generateWorkout('push', null, ctx.db, { supersets: false, isInCut: true });
+    expect(w.trainingMode).toBe('cut');
+    expect(keys(w)).toEqual(['dayType', 'exercises', 'globalModifier', 'isInCut', 'trainingMode']);
+  });
+
+  it('goal cut adds exactly runsThisWeek and runsTarget', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const w = generateWorkout('push', null, ctx.db, { supersets: false, trainingMode: 'leanout', goal: 'cut', today });
+    expect(keys(w)).toEqual(['dayType', 'exercises', 'globalModifier', 'isInCut', 'runsTarget', 'runsThisWeek', 'trainingMode']);
+    expect(typeof w.runsThisWeek).toBe('number');
+    expect(typeof w.runsTarget).toBe('number');
+  });
+
+  it('generateFromProgram: top-level keys, trainingMode always set', () => {
+    const benchId = (ctx.sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get('Barbell Bench Press') as any).id;
+    const w = generateFromProgram('push', [
+      { exerciseId: benchId, exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '8', restSeconds: 90 },
+    ], ctx.db);
+    expect(keys(w)).toEqual(['dayType', 'exercises', 'globalModifier', 'isInCut', 'programDriven', 'trainingMode']);
+    expect(w.trainingMode).toBe('normal');
+    w.exercises.forEach(expectExerciseShape);
+  });
+});

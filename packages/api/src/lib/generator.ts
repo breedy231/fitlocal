@@ -5,12 +5,19 @@ import { getMusclesForExercise, getGlobalRecoveryModifier } from './recovery.js'
 import { computeProgressionBatch, recentWeightIncreaseIds, type ProgressionDirective, type ProgressionResult } from './progression.js';
 import { localDate } from './session-window.js';
 import { matchesEquipment, normalizeAvailableEquipment } from './equipment-match.js';
-import { CARDIO_PATTERN, CUT_RUNS_PER_WEEK, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type GoalMode, type TrainingMode } from 'fitlocal-shared';
+import { CARDIO_PATTERN, CUT_RUNS_PER_WEEK, HIGH_IMPACT_CARDIO_PATTERN, MOBILITY_PATTERN, type GeneratedExercise, type GeneratedWorkout, type GoalMode, type TrainingMode } from 'fitlocal-shared';
 import type { ExerciseFilter } from './injury.js';
 import { PERFORMED_EXERCISE } from './performed-sets.js';
 import { countRunsThisWeek } from './runs.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
+
+/**
+ * What the generators return: the shared GeneratedWorkout, with `trainingMode`
+ * required. The shared type keeps it optional for cached responses from older
+ * servers, but this server always sets it, and this keeps tsc checking that.
+ */
+type GeneratorWorkout = GeneratedWorkout & { trainingMode: TrainingMode };
 
 export const DAY_TYPE_MUSCLES: Record<string, string[]> = {
   upper: ['chest', 'shoulders', 'triceps', 'back', 'biceps'],
@@ -173,38 +180,6 @@ interface ExerciseRow {
   name: string;
   rest_seconds: number | null;
   equipment: string | null;
-}
-
-export interface GeneratedExercise {
-  id: number;
-  name: string;
-  suggestedSets: number;
-  suggestedReps: number;
-  suggestedWeightKg: number;
-  lastPerformedDaysAgo: number;
-  isFocus: boolean;
-  isCardio: boolean;
-  suggestedDurationSec?: number;
-  restSeconds: number;
-  progression?: ProgressionDirective;
-  layoffDays?: number;
-  repRange?: { min: number; max: number };
-  supersetGroup?: number;
-}
-
-export interface GeneratedWorkout {
-  dayType: string;
-  globalModifier: number;
-  isInCut: boolean;
-  trainingMode: TrainingMode;
-  volumeReductionPct?: number;
-  programDriven?: boolean;
-  injuryLabel?: string;
-  injuryRemoved?: string[];
-  /** Goal 'cut' only: days this week (Mon..today) with a run, and the weekly target. */
-  runsThisWeek?: number;
-  runsTarget?: number;
-  exercises: GeneratedExercise[];
 }
 
 // Antagonist muscle pairs for superset matching
@@ -405,7 +380,7 @@ function applyModeToProgression(
   return { suggestedSets, suggestedWeightKg, directive };
 }
 
-export function generateWorkout(dayType: string, equipment: string[] | null, db: DB, options?: GenerateOptions & { durationMinutes?: number }): GeneratedWorkout {
+export function generateWorkout(dayType: string, equipment: string[] | null, db: DB, options?: GenerateOptions & { durationMinutes?: number }): GeneratorWorkout {
   const targetMuscles = DAY_TYPE_MUSCLES[dayType];
   if (!targetMuscles) {
     throw new Error(`Unknown day type: ${dayType}. Use upper, lower, or fullbody.`);
@@ -596,7 +571,7 @@ export function generateFromProgram(
   programExercises: ProgramExerciseInput[],
   db: DB,
   options?: GenerateOptions,
-): GeneratedWorkout {
+): GeneratorWorkout {
   const globalModifier = getGlobalRecoveryModifier(db);
   const suppressProgression = globalModifier < 0.85;
   const mode = resolveMode(options);
