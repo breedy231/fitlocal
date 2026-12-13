@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '$lib/api';
-  import { toLocalDateStr } from '$lib/dates';
+  import { mondayOfStr, toLocalDateStr } from '$lib/dates';
   import { cachedGet } from '$lib/api-cache.svelte';
   import BarChart from '$lib/BarChart.svelte';
   import LineChart from '$lib/LineChart.svelte';
@@ -61,10 +61,7 @@
     const weeks = new Map<string, HealthSnapshot[]>();
     for (const s of data) {
       // Group by ISO week start (Monday)
-      const d = new Date(s.date + 'T12:00:00');
-      const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      const weekStart = new Date(d.setDate(diff)).toISOString().slice(0, 10);
+      const weekStart = mondayOfStr(s.date);
       if (!weeks.has(weekStart)) weeks.set(weekStart, []);
       weeks.get(weekStart)!.push(s);
     }

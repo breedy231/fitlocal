@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '$lib/api';
-  import { toLocalDateStr } from '$lib/dates';
+  import { addDaysStr, toLocalDateStr } from '$lib/dates';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
@@ -137,9 +137,7 @@
     }
     if (!cutEndDate && cutStartDate) {
       // Default to 12 weeks from start
-      const end = new Date(cutStartDate + 'T12:00:00');
-      end.setDate(end.getDate() + 84);
-      cutEndDate = end.toISOString().slice(0, 10);
+      cutEndDate = addDaysStr(cutStartDate, 84);
     }
   }
 
