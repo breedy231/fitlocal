@@ -13,8 +13,14 @@ can break or fake a match.
 ## Scope
 
 In:
-- Add `\b` on both sides of each of the seven patterns,
-  e.g. `/\brows\b/g`. Keep the order and the replacements.
+- Add `\b` on both sides of six of the seven patterns (`rows`, `presses`,
+  `curls`, `squats`, `raises`, `deadlifts`), e.g. `/\brows\b/g`. Keep the
+  order and the replacements.
+- `extensions` stays a suffix match with no `\b` (Brendan, 2026-12-13):
+  "Hyperextensions" must still become "hyperextension", as
+  `exercise-name-match.test.ts` "singularizes inside a longer word" expects.
+  That test stays unchanged. Add a comment on the pattern saying why it
+  differs from the other six.
 - Tests in `packages/api/src/lib/exercise-name-match.test.ts`:
   - unchanged results for every plural already tested ("Squats", "Lateral
     Raises", "Deadlifts", "Bicep Curls", "Leg Extensions", "Overhead Presses",
@@ -24,7 +30,8 @@ In:
     "row/curl");
   - a longer word that merely contains one is left alone (use made-up words
     such as "Zrows Test" staying "zrows test", and "Compresses" staying
-    "compresses").
+    "compresses"). Do not use a word ending in
+    "extensions" for this case.
 - Delete the NIGHT_TODOS.md line that starts
   `- packages/api/src/lib/exercise-name-match.ts:34-40`.
 
