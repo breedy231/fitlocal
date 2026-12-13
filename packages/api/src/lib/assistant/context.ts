@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
 import { kgToLbs, metersToMiles } from 'fitlocal-shared';
 import { PERFORMED_SET, PERFORMED_WORKOUT } from '../performed-sets.js';
+import { localDate } from '../dates.js';
 
 // Drizzle's sql template binds an array as a single param, so an `IN (list)`
 // clause must be built from individual placeholders.
@@ -13,8 +14,7 @@ const inList = (ids: number[]) => sql.join(ids.map((id) => sql`${id}`), sql`, `)
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function assembleContext(): string {
-  const _d = new Date();
-  const today = `${_d.getFullYear()}-${String(_d.getMonth() + 1).padStart(2, '0')}-${String(_d.getDate()).padStart(2, '0')}`;
+  const today = localDate();
 
   const goals = db.get<{
     maintenance_calories: number | null;

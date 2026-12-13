@@ -8,12 +8,9 @@ import { db } from '../../db.js';
 import { kgToLbs, lbsToKg, CARDIO_PATTERN } from 'fitlocal-shared';
 import { getMusclesForExercise } from '../recovery.js';
 import { PERFORMED_SET } from '../performed-sets.js';
+import { localDate } from '../dates.js';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
-const todayLocal = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 // Tool definitions sent to the model. Keep this list stable (order + content)
 // so prompt caching of the tools block stays valid across turns.
@@ -67,7 +64,7 @@ function logBodyWeight(lbs: number): string {
   if (typeof lbs !== 'number' || !isFinite(lbs) || lbs <= 0) {
     return 'Error: a positive weight in pounds is required.';
   }
-  const date = todayLocal();
+  const date = localDate();
   const kg = Math.round(lbsToKg(lbs) * 100) / 100;
   // Idempotent upsert by today's date — same logic as POST /health/sync.
   const existing = db.all<{ id: number }>(
