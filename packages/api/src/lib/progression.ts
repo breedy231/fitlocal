@@ -4,12 +4,12 @@ import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise } from './recovery.js';
 import { localDate } from './session-window.js';
 import { PERFORMED_SET } from './performed-sets.js';
-import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid } from 'fitlocal-shared';
+import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid, type ProgressionDirective } from 'fitlocal-shared';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
 export type ExerciseClass = 'barbell_compound' | 'dumbbell_compound' | 'accessory' | 'bodyweight' | 'cardio';
-export type ProgressionDirective = 'up' | 'deload' | 'hold';
+export type { ProgressionDirective };
 
 export interface RepRange {
   min: number;

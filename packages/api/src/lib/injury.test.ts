@@ -36,6 +36,11 @@ describe('restrictionReasons — PT rules (overhead + free-weight push)', () => 
     ['Floor Press', []],
     ['Dumbbell Kickbacks', ['dumbbell']],
     ['Close-Grip Bench Press', ['barbell', 'flat-bench']],
+    // "Reverse grip" is a hand position, not a reverse fly: still chest work
+    ['Reverse Grip Dumbbell Fly', ['dumbbell']],
+    ['Reverse-Grip Barbell Bench Press', ['barbell']],
+    ['Reverse Grip Bench Press', ['barbell']],
+    ['Reverse-Grip Dumbbell Fly', ['dumbbell']],
   ])('removes %s', (name, equipment) => {
     expect(removed(name, equipment)).toBe(true);
   });
@@ -54,6 +59,9 @@ describe('restrictionReasons — PT rules (overhead + free-weight push)', () => 
     ['Lat Pulldown', ['cable']],
     ['Pull Up', []],
     ['Dumbbell Bent Over Reverse Fly', ['dumbbell']],
+    ['Reverse Pec Deck', ['machine']],
+    ['Rear Delt Fly', ['dumbbell']],
+    ['Reverse Cable Crossover', ['cable']],
     ['Dumbbell Rear Delt Raise', ['dumbbell']],
     ['Barbell Row', ['barbell']],
     ['Barbell Back Squat', ['barbell']],

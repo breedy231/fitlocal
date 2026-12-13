@@ -10,7 +10,7 @@ import { idParams } from '../lib/http.js';
 // UI never moves sets between exercises). Fields are nullable because the
 // client sends null to clear a value.
 const setFields = {
-  reps: { type: ['integer', 'null'] },
+  reps: { type: ['integer', 'null'], minimum: 0 },
   weightKg: { type: ['number', 'null'] },
   isWarmup: { type: ['boolean', 'null'] },
   rpe: { type: ['number', 'null'] },

@@ -25,8 +25,9 @@ const OVERHEAD = /overhead|shoulder.?press|military|\bohp\b|arnold|push.?press|j
 // so leg press / calf press / glute kickback never match.
 const PUSH_MOVE = /press|bench|fly|flye|crossover|push.?up|skull.?crusher|tricep.*extension|kickback|dip(?!\s*belt)/i;
 const PUSH_MUSCLES = new Set(['chest', 'shoulders', 'triceps']);
-// Fly variants that train the upper back, not the chest.
-const NOT_PUSH = /rear|reverse|back.?fly/i;
+// Fly variants that train the upper back, not the chest. "Reverse grip" is a
+// hand position (a chest exercise), so it is not a reverse fly.
+const NOT_PUSH = /rear|reverse(?![\s-]+grip)|back.?fly/i;
 
 const FREE_WEIGHT_TAGS = new Set(['barbell', 'dumbbell', 'kettlebell', 'plate', 'ez-bar']);
 // Catalog equipment tags are incomplete ("Skullcrusher", "Floor Press" carry

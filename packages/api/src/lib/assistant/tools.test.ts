@@ -1,23 +1,24 @@
 // Hermetic tests for the assistant tool executors. The executors use the
 // module-level `db` singleton, so we point DATABASE_PATH at a throwaway file
 // BEFORE importing db.js, build the tables we need, seed, then import tools.js.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
 import type DatabaseType from 'better-sqlite3';
+import { localDate } from '../dates.js';
+
+// The server runs in UTC; pin it so the "tomorrow after 7pm Central" bug
+// reproduces on any machine (a Chicago laptop would hide it).
+process.env.TZ = 'UTC';
 
 const TMP_DB = path.join(os.tmpdir(), `fitlocal-tools-${randomUUID()}.db`);
 
 let sqlite: DatabaseType.Database;
 let tools: typeof import('./tools.js');
-
-function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+let context: typeof import('./context.js');
 
 beforeAll(async () => {
   // db.ts creates indexes on these tables at import time, so they must exist
@@ -36,7 +37,13 @@ beforeAll(async () => {
       reps INTEGER, weight_kg REAL, duration_seconds INTEGER, distance_meters REAL, completed INTEGER DEFAULT 0
     );
     CREATE TABLE health_snapshots (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, body_weight_kg REAL
+      id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, body_weight_kg REAL,
+      hrv REAL, sleep_hours REAL, calories INTEGER, protein_g REAL
+    );
+    CREATE TABLE user_goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, maintenance_calories INTEGER, target_calories INTEGER,
+      target_protein_g REAL, target_weight_kg REAL, cut_start_date TEXT, cut_end_date TEXT,
+      goal_mode TEXT, goal_mode_start_date TEXT
     );
   `);
 
@@ -60,6 +67,11 @@ beforeAll(async () => {
   const dbmod = await import('../../db.js');
   sqlite = dbmod.sqlite;
   tools = await import('./tools.js');
+  context = await import('./context.js');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -73,15 +85,34 @@ describe('log_body_weight', () => {
   it('upserts today\'s weight as kg and is idempotent', () => {
     const out = tools.executeAssistantTool('log_body_weight', { lbs: 181 });
     expect(out).toContain('181');
-    const row = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').get(today()) as { body_weight_kg: number };
+    const row = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').get(localDate()) as { body_weight_kg: number };
     expect(row.body_weight_kg).toBeCloseTo(82.1, 1); // 181 * 0.45359237
 
     // Second call overwrites, does not insert a duplicate row.
     tools.executeAssistantTool('log_body_weight', { lbs: 179 });
-    const count = sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots WHERE date = ?').get(today()) as { c: number };
+    const count = sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots WHERE date = ?').get(localDate()) as { c: number };
     expect(count.c).toBe(1);
-    const updated = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').get(today()) as { body_weight_kg: number };
+    const updated = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').get(localDate()) as { body_weight_kg: number };
     expect(updated.body_weight_kg).toBeCloseTo(81.2, 1); // 179 * 0.45359237
+  });
+
+  it('dates the row by the Central day, not the UTC day (8:30 pm CST)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T02:30:00Z')); // Dec 9, 8:30 pm CST
+    expect(tools.executeAssistantTool('log_body_weight', { lbs: 181 })).toContain('2026-12-09');
+    tools.executeAssistantTool('log_body_weight', { lbs: 179 });
+    const rows = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').all('2026-12-09') as { body_weight_kg: number }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].body_weight_kg).toBeCloseTo(81.2, 1); // 179 lbs: the second call updated it
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots WHERE date = ?').get('2026-12-10')).toEqual({ c: 0 });
+  });
+
+  it('dates the row by the Central day in summer (11:30 pm CDT)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-02T04:30:00Z')); // Jul 1, 11:30 pm CDT
+    tools.executeAssistantTool('log_body_weight', { lbs: 181 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots WHERE date = ?').get('2026-07-01')).toEqual({ c: 1 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots WHERE date = ?').get('2026-07-02')).toEqual({ c: 0 });
   });
 
   it('rejects invalid input', () => {
@@ -120,5 +151,13 @@ describe('get_swap_suggestions', () => {
 describe('executeAssistantTool', () => {
   it('returns an error string for an unknown tool', () => {
     expect(tools.executeAssistantTool('frobnicate', {})).toMatch(/unknown tool/);
+  });
+});
+
+describe('assembleContext', () => {
+  it('names the Central date as today at 8:30 pm CST', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T02:30:00Z'));
+    expect(context.assembleContext()).toContain('Current date: 2026-12-09');
   });
 });

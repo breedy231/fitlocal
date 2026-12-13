@@ -53,7 +53,7 @@ const startWorkoutBody = {
               additionalProperties: false,
               required: ['reps', 'weightKg'],
               properties: {
-                reps: { type: 'integer' },
+                reps: { type: 'integer', minimum: 0 },
                 weightKg: { type: 'number' },
                 isWarmup: { type: ['boolean', 'null'] },
               },
@@ -98,7 +98,7 @@ const addWorkoutExerciseBody = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          reps: { type: ['integer', 'null'] },
+          reps: { type: ['integer', 'null'], minimum: 0 },
           weightKg: { type: ['number', 'null'] },
         },
       },
@@ -132,7 +132,7 @@ const createSetForExerciseBody = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    reps: { type: ['integer', 'null'] },
+    reps: { type: ['integer', 'null'], minimum: 0 },
     weightKg: { type: ['number', 'null'] },
     isWarmup: { type: ['boolean', 'null'] },
     multiplier: { type: ['number', 'null'] },

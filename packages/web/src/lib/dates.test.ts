@@ -2,7 +2,7 @@
 // It must follow the device's timezone, not UTC: on a Central evening the UTC
 // date is already tomorrow.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { toLocalDateStr } from './dates';
+import { addDaysStr, mondayOfStr, toLocalDateStr } from './dates';
 
 const ORIGINAL_TZ = process.env.TZ;
 
@@ -41,5 +41,58 @@ describe('toLocalDateStr', () => {
   it('follows whatever timezone the device is in', () => {
     process.env.TZ = 'Asia/Tokyo';
     expect(toLocalDateStr(new Date('2026-12-09T16:00:00Z'))).toBe('2026-12-10');
+  });
+});
+
+// Calendar-day arithmetic on YYYY-MM-DD strings must not depend on the zone the
+// device is in, so every case runs in Chicago (the phone) and in Auckland
+// (UTC+12/13, the far side of the date line).
+describe.each(['America/Chicago', 'Pacific/Auckland'])('date-string math in %s', (tz) => {
+  beforeEach(() => {
+    process.env.TZ = tz;
+  });
+  afterEach(() => {
+    if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = ORIGINAL_TZ;
+  });
+
+  describe('addDaysStr', () => {
+    it.each([
+      ['2026-12-10', 1, '2026-12-11'],
+      ['2026-12-10', 0, '2026-12-10'],
+      ['2026-01-31', 1, '2026-02-01'], // month rollover
+      ['2026-12-31', 1, '2027-01-01'], // year rollover
+      ['2026-01-01', -1, '2025-12-31'], // backwards across a year
+      ['2026-03-01', -1, '2026-02-28'], // 2026 is not a leap year
+      ['2028-02-28', 1, '2028-02-29'], // leap day
+      ['2028-02-29', 1, '2028-03-01'],
+      ['2026-02-23', 84, '2026-05-18'], // across the March 8 2026 US clock change
+      ['2026-03-30', 84, '2026-06-22'], // across the April 5 2026 NZ clock change
+      ['2026-12-14', 84, '2027-03-08'],
+    ])('%s + %i days is %s', (date, days, expected) => {
+      expect(addDaysStr(date, days)).toBe(expected);
+    });
+
+    it.each(['', 'garbage', '2026-1-5', '12/10/2026', '2026-12-10T12:00:00'])('returns %j unchanged', (input) => {
+      expect(addDaysStr(input, 7)).toBe(input);
+    });
+  });
+
+  describe('mondayOfStr', () => {
+    it.each([
+      ['2026-12-14', '2026-12-14'], // a Monday is its own week start
+      ['2026-12-09', '2026-12-07'], // a Wednesday
+      ['2026-12-13', '2026-12-07'], // a Sunday belongs to the week before
+      ['2026-12-31', '2026-12-28'], // New Year week, Thursday
+      ['2027-01-03', '2026-12-28'], // New Year week, Sunday
+      ['2026-01-01', '2025-12-29'], // Jan 1 on a Thursday
+      ['2026-03-08', '2026-03-02'], // the US clock-change Sunday
+    ])('%s is in the week of %s', (date, expected) => {
+      expect(mondayOfStr(date)).toBe(expected);
+    });
+
+    it.each(['', 'garbage', '2026-1-5'])('returns %j unchanged', (input) => {
+      expect(mondayOfStr(input)).toBe(input);
+    });
   });
 });

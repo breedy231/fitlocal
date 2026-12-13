@@ -52,6 +52,12 @@ export function parseMASPdf(pdfBuffer: Buffer): ParsedProgram {
     try { unlinkSync(tmpPath); } catch { /* ignore */ }
   }
 
+  return parseMASText(text);
+}
+
+// Pure half of the parser: `pdftotext` output in, program out. Split from
+// parseMASPdf so it can be tested without the pdftotext binary.
+export function parseMASText(text: string): ParsedProgram {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
 
   // Extract metadata
