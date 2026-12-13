@@ -5,3 +5,5 @@
 - packages/api/src/lib/progression.ts:12 declares ProgressionDirective, a copy of packages/shared/src/exercises.ts:5; import the shared one.
 - packages/api/src/lib/injury.ts:29 NOT_PUSH treats "Reverse Grip Dumbbell Fly" (chest) as non-push because of its bare `reverse`, the same bug spec 31 fixed in recovery.ts; narrow it to `reverse(?![\s-]+grip)` and add an injury test.
 - packages/api/src/lib/hr-samples.ts:23 coerceBpm('1.2.3') returns 1 (regex `-?[\d.]+` accepts malformed numbers); a bogus string can become a stored 1 bpm. Pinned with it.fails in hr-samples.test.ts.
+- packages/api/src/lib/pdf-parser.ts:33 parseRestSeconds ignores the unit, so a rest of "2 min" is stored as 2 seconds; pinned with it.fails in pdf-parser.test.ts.
+- packages/api/src/lib/pdf-parser.ts:156 when a PDF has no Exercise/Sets/Reps headers the Day N fallback starts each table AT the "Day N" line, and the row loop breaks on that line, so no days are parsed; pinned with it.fails in pdf-parser.test.ts.
