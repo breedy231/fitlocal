@@ -7,3 +7,5 @@
 - packages/api/src/lib/hr-samples.ts:23 coerceBpm('1.2.3') returns 1 (regex `-?[\d.]+` accepts malformed numbers); a bogus string can become a stored 1 bpm. Pinned with it.fails in hr-samples.test.ts.
 - packages/api/src/lib/pdf-parser.ts:33 parseRestSeconds ignores the unit, so a rest of "2 min" is stored as 2 seconds; pinned with it.fails in pdf-parser.test.ts.
 - packages/api/src/lib/pdf-parser.ts:156 when a PDF has no Exercise/Sets/Reps headers the Day N fallback starts each table AT the "Day N" line, and the row loop breaks on that line, so no days are parsed; pinned with it.fails in pdf-parser.test.ts.
+- packages/web/src/lib/api-cache.svelte.ts:80 `promise.finally(() => inflight.delete(path))` has no catch, so every failed fetch leaves an unhandled rejection (console noise in the browser; fails a Vitest run). Append `.catch(() => {})` or use `.then(clean, clean)`.
+- packages/web/src/lib/api-cache.svelte.ts:77 doFetch joins an in-flight request for the path, so invalidateCache during an in-flight GET re-uses the pre-write response and caches it for the full TTL; pinned with it.fails in api-cache.test.ts.

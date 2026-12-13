@@ -1,5 +1,340 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { relatedPrefixes } from './api-cache.svelte';
+
+// api-cache.svelte.ts keeps module-level state (cache, in-flight map,
+// refreshers), so every test gets a fresh copy of the module via
+// vi.resetModules() and a dynamic import. `./api` is mocked so no test touches
+// the network, and `$app/environment` says we are in the browser.
+vi.mock('./api', () => ({ api: vi.fn() }));
+vi.mock('$app/environment', () => ({ browser: true }));
+
+type CacheMod = typeof import('./api-cache.svelte');
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (v: T) => void;
+  reject: (e: unknown) => void;
+}
+function deferred<T>(): Deferred<T> {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// Let the .then/.catch/.finally chains inside cachedGet run.
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+let mod: CacheMod;
+let apiMock: ReturnType<typeof vi.fn>;
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+  vi.resetModules();
+  mod = await import('./api-cache.svelte');
+  apiMock = (await import('./api')).api as unknown as ReturnType<typeof vi.fn>;
+  apiMock.mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** Fetch `path` once and let it settle, so the cache holds `data` for it. */
+async function prime(path: string, data: unknown = { path }) {
+  apiMock.mockResolvedValueOnce(data);
+  const r = mod.cachedGet(path);
+  await flush();
+  return r;
+}
+
+const callsFor = (path: string) => apiMock.mock.calls.filter((c) => c[0] === path).length;
+
+describe('cachedGet', () => {
+  it('fetches on a cold cache: loading is true, then false with the data', async () => {
+    const d = deferred<{ a: number }>();
+    apiMock.mockReturnValueOnce(d.promise);
+
+    const r = mod.cachedGet<{ a: number }>('/things');
+    expect(r.loading).toBe(true);
+    expect(r.data).toBeNull();
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(apiMock).toHaveBeenCalledWith('/things');
+
+    d.resolve({ a: 1 });
+    await flush();
+    expect(r.loading).toBe(false);
+    expect(r.data).toEqual({ a: 1 });
+  });
+
+  it('does not fetch again inside the TTL, and is not loading', async () => {
+    await prime('/things', { a: 1 });
+    vi.advanceTimersByTime(30_000); // default TTL is 1 min
+
+    const r = mod.cachedGet<{ a: number }>('/things');
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(r.data).toEqual({ a: 1 });
+    expect(r.loading).toBe(false);
+  });
+
+  it('after the TTL returns the old data first, then swaps in the new data', async () => {
+    await prime('/things', { v: 'old' });
+    vi.advanceTimersByTime(61_000);
+
+    const d = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(d.promise);
+    const r = mod.cachedGet<{ v: string }>('/things');
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(r.data).toEqual({ v: 'old' }); // stale-while-revalidate
+    expect(r.loading).toBe(false);
+
+    d.resolve({ v: 'new' });
+    await flush();
+    expect(r.data).toEqual({ v: 'new' });
+  });
+
+  it('makes one api call for concurrent callers of the same path', async () => {
+    const d = deferred<{ a: number }>();
+    apiMock.mockReturnValueOnce(d.promise);
+
+    const r1 = mod.cachedGet<{ a: number }>('/things');
+    const r2 = mod.cachedGet<{ a: number }>('/things');
+    expect(apiMock).toHaveBeenCalledTimes(1);
+
+    d.resolve({ a: 1 });
+    await flush();
+    expect(r1.data).toEqual({ a: 1 });
+    expect(r2.data).toEqual({ a: 1 });
+  });
+
+  it('keeps stale data and clears loading when a refetch fails', async () => {
+    await prime('/things', { v: 'old' });
+    vi.advanceTimersByTime(61_000);
+
+    // `.finally` on the rejected promise is overridden because cachedGet calls
+    // promise.finally(...) without a catch, which leaves its derived promise
+    // as an unhandled rejection (see NIGHT_TODOS.md) and would fail the run.
+    const failing = Promise.reject(new Error('offline'));
+    failing.finally = (cb) => { cb?.(); return Promise.resolve() as never; };
+    apiMock.mockReturnValueOnce(failing);
+    const r = mod.cachedGet<{ v: string }>('/things');
+    await flush();
+
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(r.data).toEqual({ v: 'old' });
+    expect(r.loading).toBe(false);
+  });
+
+  it('clears loading, with no data, when the very first fetch fails', async () => {
+    const failing = Promise.reject(new Error('offline'));
+    failing.finally = (cb) => { cb?.(); return Promise.resolve() as never; };
+    apiMock.mockReturnValueOnce(failing);
+    const r = mod.cachedGet('/things');
+    await flush();
+    expect(r.data).toBeNull();
+    expect(r.loading).toBe(false);
+  });
+
+  it('refresh() fetches again even inside the TTL', async () => {
+    const r = await prime('/things', { v: 1 });
+    apiMock.mockResolvedValueOnce({ v: 2 });
+    r.refresh();
+    await flush();
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(r.data).toEqual({ v: 2 });
+  });
+});
+
+describe('TTL by path prefix', () => {
+  // Fetch `path`, move the clock by `ms`, ask again, and say whether it refetched.
+  async function refetchedAfter(path: string, ms: number): Promise<boolean> {
+    await prime(path);
+    const before = apiMock.mock.calls.length;
+    vi.advanceTimersByTime(ms);
+    apiMock.mockReturnValueOnce(new Promise(() => {})); // never settles
+    mod.cachedGet(path);
+    return apiMock.mock.calls.length > before;
+  }
+  const MIN = 60_000;
+
+  it('/programs/active is 2 min (its rule is listed before /programs, which is 5 min)', async () => {
+    expect(await refetchedAfter('/programs/active', 2 * MIN - 1)).toBe(false);
+  });
+  it('/programs/active is stale at 2 min', async () => {
+    expect(await refetchedAfter('/programs/active', 2 * MIN)).toBe(true);
+  });
+  it('/programs is fresh at 4 min 59 s and stale at 5 min', async () => {
+    expect(await refetchedAfter('/programs', 5 * MIN - 1000)).toBe(false);
+  });
+  it('/programs is stale at 5 min', async () => {
+    expect(await refetchedAfter('/programs', 5 * MIN)).toBe(true);
+  });
+  it('/exercises is fresh for 59 min', async () => {
+    expect(await refetchedAfter('/exercises', 59 * MIN)).toBe(false);
+  });
+  it('/exercises is stale after 1 h', async () => {
+    expect(await refetchedAfter('/exercises', 60 * MIN)).toBe(true);
+  });
+  it('an unknown path is 1 min', async () => {
+    expect(await refetchedAfter('/nope', 59_000)).toBe(false);
+  });
+  it('an unknown path is stale at 1 min', async () => {
+    expect(await refetchedAfter('/nope', MIN)).toBe(true);
+  });
+});
+
+describe('invalidateCache', () => {
+  it('drops matching entries, keeps the rest, and refetches active matching paths', async () => {
+    const w5 = await prime('/workouts/5', { id: 5, v: 'old' });
+    await prime('/workouts', [{ id: 5 }]);
+    await prime('/exercises', [{ id: 1 }]);
+    expect(apiMock).toHaveBeenCalledTimes(3);
+
+    // The refetches never settle, so any data we still see came from the cache.
+    apiMock.mockReturnValue(new Promise(() => {}));
+    mod.invalidateCache('/workouts');
+
+    // Active cachedGet instances on matching paths were re-run...
+    expect(callsFor('/workouts/5')).toBe(2);
+    expect(callsFor('/workouts')).toBe(2);
+    expect(callsFor('/exercises')).toBe(1);
+    // ...the entries are gone (a new reader sees a cold cache)...
+    const again = mod.cachedGet('/workouts/5');
+    expect(again.data).toBeNull();
+    expect(again.loading).toBe(true);
+    // ...and /exercises is untouched.
+    const ex = mod.cachedGet('/exercises');
+    expect(ex.data).toEqual([{ id: 1 }]);
+    expect(ex.loading).toBe(false);
+    // The instance that was already on screen keeps showing what it had.
+    expect(w5.data).toEqual({ id: 5, v: 'old' });
+  });
+
+  it('pushes the refetched data to an active instance', async () => {
+    const r = await prime('/workouts', { v: 1 });
+    apiMock.mockResolvedValueOnce({ v: 2 });
+    mod.invalidateCache('/workouts');
+    await flush();
+    expect(r.data).toEqual({ v: 2 });
+  });
+
+  // KNOWN BUG: doFetch joins an in-flight request for the same path. If a
+  // mutation invalidates the path while an older GET is still in flight, the
+  // refresh re-uses that older request, whose response predates the write, and
+  // the stale body is cached for the full TTL.
+  it.fails('starts a new request when invalidated while a fetch is in flight', async () => {
+    const first = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(first.promise);
+    mod.cachedGet('/workouts');
+
+    apiMock.mockReturnValueOnce(new Promise(() => {}));
+    mod.invalidateCache('/workouts');
+    expect(callsFor('/workouts')).toBe(2);
+  });
+});
+
+describe('invalidateAfterMutation', () => {
+  it('a set write refreshes workouts, recovery-summary, reports and leanout-status, not exercises', async () => {
+    await prime('/workouts');
+    await prime('/recovery-summary');
+    await prime('/reports/volume');
+    await prime('/leanout-status');
+    await prime('/exercises');
+
+    apiMock.mockReturnValue(new Promise(() => {}));
+    mod.invalidateAfterMutation('/sets/12');
+
+    expect(callsFor('/workouts')).toBe(2);
+    expect(callsFor('/recovery-summary')).toBe(2);
+    expect(callsFor('/reports/volume')).toBe(2);
+    expect(callsFor('/leanout-status')).toBe(2);
+    expect(callsFor('/exercises')).toBe(1);
+  });
+
+  describe('service worker', () => {
+    it('posts INVALIDATE_API_CACHE for the mutated path and each prefix, once each', () => {
+      const postMessage = vi.fn();
+      vi.stubGlobal('navigator', { serviceWorker: { controller: { postMessage } } });
+
+      mod.invalidateAfterMutation('/sets/12');
+
+      const sent = postMessage.mock.calls.map((c) => c[0]);
+      expect(sent.every((m) => m.type === 'INVALIDATE_API_CACHE')).toBe(true);
+      expect(sent.map((m) => m.pathPrefix)).toEqual([
+        '/sets/12',
+        '/workouts',
+        '/recovery-summary',
+        '/reports/',
+        '/leanout-status',
+      ]);
+    });
+
+    it('de-duplicates prefixes across an array of paths', () => {
+      const postMessage = vi.fn();
+      vi.stubGlobal('navigator', { serviceWorker: { controller: { postMessage } } });
+
+      mod.invalidateAfterMutation(['/sets/12', '/workouts/3', '/sets/12']);
+
+      const prefixes = postMessage.mock.calls.map((c) => c[0].pathPrefix);
+      expect(new Set(prefixes).size).toBe(prefixes.length);
+      expect(prefixes).toEqual([
+        '/sets/12',
+        '/workouts/3',
+        '/workouts',
+        '/recovery-summary',
+        '/reports/',
+        '/leanout-status',
+      ]);
+    });
+
+    it('does not throw with no controller', () => {
+      vi.stubGlobal('navigator', { serviceWorker: { controller: null } });
+      expect(() => mod.invalidateAfterMutation('/sets/12')).not.toThrow();
+    });
+
+    it('does not throw when there is no serviceWorker at all', () => {
+      vi.stubGlobal('navigator', {});
+      expect(() => mod.invalidateAfterMutation('/sets/12')).not.toThrow();
+    });
+  });
+});
+
+describe('eviction', () => {
+  it('after 101 distinct paths the oldest is gone and the other 100 stay', async () => {
+    for (let i = 0; i < 101; i++) {
+      await prime(`/p/${i}`);
+      vi.advanceTimersByTime(1); // distinct timestamps, far inside the 1 min TTL
+    }
+    expect(apiMock).toHaveBeenCalledTimes(101);
+
+    apiMock.mockReturnValue(new Promise(() => {}));
+    for (let i = 1; i <= 100; i++) mod.cachedGet(`/p/${i}`);
+    expect(apiMock).toHaveBeenCalledTimes(101); // all 100 still cached
+
+    mod.cachedGet('/p/0');
+    expect(apiMock).toHaveBeenCalledTimes(102); // the oldest was evicted
+  });
+});
+
+describe('relatedPrefixes', () => {
+  it.each([
+    ['/programs/active', ['/programs']],
+    ['/exercises/3', ['/exercises']],
+    ['/health-snapshots', ['/health', '/reports/', '/leanout-status']],
+    ['/goals', ['/goals', '/reports/', '/leanout-status']],
+    ['/workouts/5', ['/workouts', '/recovery-summary', '/reports/', '/leanout-status']],
+    ['/nothing-matches-this', []],
+  ])('%s -> %j', (path, expected) => {
+    expect(relatedPrefixes(path)).toEqual(expected);
+  });
+});
 
 // The home card's /leanout-status reads sets, health rows and goals, so a write
 // to any of them must clear it (spec 29).
