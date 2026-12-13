@@ -4,3 +4,4 @@
 - packages/api/src/lib/progression.ts:127-133 doesn't filter completed or mobility by name; unticked stretch sets stored since spec 22 would only matter if a stretch name ever reached progression.
 - packages/api/src/lib/progression.ts:12 declares ProgressionDirective, a copy of packages/shared/src/exercises.ts:5; import the shared one.
 - packages/api/src/lib/injury.ts:29 NOT_PUSH treats "Reverse Grip Dumbbell Fly" (chest) as non-push because of its bare `reverse`, the same bug spec 31 fixed in recovery.ts; narrow it to `reverse(?![\s-]+grip)` and add an injury test.
+- packages/api/src/lib/hr-samples.ts:23 coerceBpm('1.2.3') returns 1 (regex `-?[\d.]+` accepts malformed numbers); a bogus string can become a stored 1 bpm. Pinned with it.fails in hr-samples.test.ts.
