@@ -247,6 +247,21 @@ describe('normalizeExName plurals', () => {
     expect(normalizeExName('Hyperextensions')).toBe('hyperextension');
     expect(normalizeExName('Back Extensions')).toBe('back extension');
   });
+
+  it('singularizes a plural inside a hyphenated or slashed name (spec 42)', () => {
+    expect(normalizeExName('Dumbbell Bench-Presses')).toBe('bench-press');
+    expect(normalizeExName('Rows/Curls')).toBe('row/curl');
+  });
+
+  it('leaves a longer word that merely contains a plural alone (spec 42)', () => {
+    expect(normalizeExName('Zrows Test')).toBe('zrows test');
+    expect(normalizeExName('Medicine Ball Throws')).toBe('medicine ball throws'); // was 'throw' before spec 42
+    expect(normalizeExName('Compresses')).toBe('compresses');
+    expect(normalizeExName('Zcurls')).toBe('zcurls');
+    expect(normalizeExName('Zsquats')).toBe('zsquats');
+    expect(normalizeExName('Zraises')).toBe('zraises');
+    expect(normalizeExName('Zdeadlifts')).toBe('zdeadlifts');
+  });
 });
 
 describe('matchForPdfImport', () => {

@@ -1,4 +1,3 @@
-- packages/api/src/lib/exercise-name-match.ts:34-40 plural replaces (/rows/g, /presses/g...) have no word boundary; they also rewrite substrings.
 - packages/api/src/lib/generator.ts:236: a never-done exercise defaults daysSince to 7 (a scoring choice) while routes/generate.ts swap alternatives use 999; consider aligning.
 - packages/api/src/routes/exercises.ts:69 /exercises/search caps at 20 rows in SQL; the Add Exercise sheet now drops mobility moves client-side (spec 18), so a broad query can show fewer than 20 rows. Add an optional exclude/limit param if it bites.
 - packages/api/src/lib/progression.ts:127-133 doesn't filter completed or mobility by name; unticked stretch sets stored since spec 22 would only matter if a stretch name ever reached progression.

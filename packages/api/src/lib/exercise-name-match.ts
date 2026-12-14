@@ -41,13 +41,15 @@ export function normalizeExName(name: string): string {
   }
   return n
     .replace(/\s+(barbell|dumbbell|cable|machine)\s*/g, ' ')
-    .replace(/deadlifts/g, 'deadlift')
-    .replace(/squats/g, 'squat')
-    .replace(/curls/g, 'curl')
-    .replace(/raises/g, 'raise')
+    .replace(/\bdeadlifts\b/g, 'deadlift')
+    .replace(/\bsquats\b/g, 'squat')
+    .replace(/\bcurls\b/g, 'curl')
+    .replace(/\braises\b/g, 'raise')
+    // No \b on purpose: "Hyperextensions" must still become "hyperextension".
+    // The other plurals are whole-word only so "arrows"/"compresses" stay intact.
     .replace(/extensions/g, 'extension')
-    .replace(/presses/g, 'press')
-    .replace(/rows/g, 'row')
+    .replace(/\bpresses\b/g, 'press')
+    .replace(/\brows\b/g, 'row')
     .replace(/\s+/g, ' ')
     .trim();
 }
