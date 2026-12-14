@@ -340,13 +340,17 @@ export async function healthRoutes(app: FastifyInstance) {
 
   // Health Auto Export (iOS app) REST API automation — JSON, export version 2.
   // Takes the app's payload as-is; parsing lives in lib/health-auto-export.ts.
-  // Each day's value replaces the stored one (the app re-sends yesterday and
-  // today, so yesterday's partial count becomes its final count). Days after
-  // today (Central) are skipped. Fields the app doesn't send are left alone.
+  // A daily total (one midnight-stamped reading) replaces the stored value: the
+  // app re-sends yesterday and today, so yesterday's partial count becomes its
+  // final count. A day built from part-day readings may be incomplete, so it
+  // only ever raises the stored value. Days after today (Central) are skipped.
+  // Old days are accepted on purpose (backfill). Fields the app doesn't send
+  // are left alone.
   app.post<{ Body: AutoExportPayload }>('/health/auto-export', {
+    bodyLimit: 1024 * 1024,
     schema: { body: { type: 'object', required: ['data'], properties: { data: { type: 'object' } } } },
   }, async (req, reply) => {
-    const { days, ignoredMetrics, skippedReadings, ignoredDataTypes } = parseAutoExport(req.body);
+    const { days, wholeDays, ignoredMetrics, skippedReadings, ignoredDataTypes } = parseAutoExport(req.body);
     const today = localDate();
     const automation = req.headers['automation-name'];
 
@@ -355,26 +359,28 @@ export async function healthRoutes(app: FastifyInstance) {
     db.transaction((tx) => {
       for (const date of [...days.keys()].sort()) {
         if (date > today) { skippedFutureDays.push(date); continue; }
-        const raw = days.get(date)!.steps;
-        // 0 steps means "no data yet" here, same rule as /health/sync.
-        const steps = raw ? Math.round(raw) : null;
-        if (steps == null) continue;
-        const existing = tx.all<{ id: number }>(sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`);
+        // 0 steps (after rounding) means "no data yet" here, same rule as /health/sync.
+        const sent = Math.round(days.get(date)!.steps ?? 0);
+        if (sent === 0) continue;
+        const existing = tx.all<{ steps: number | null }>(sql`SELECT steps FROM health_snapshots WHERE date = ${date} LIMIT 1`);
         if (existing.length > 0) {
+          const steps = wholeDays.has(date) ? sent : Math.max(sent, existing[0].steps ?? 0);
           tx.run(sql`UPDATE health_snapshots SET steps = ${steps} WHERE date = ${date}`);
           applied.push({ date, action: 'updated', steps });
         } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, steps) VALUES (${date}, ${steps})`);
-          applied.push({ date, action: 'inserted', steps });
+          tx.run(sql`INSERT INTO health_snapshots (date, steps) VALUES (${date}, ${sent})`);
+          applied.push({ date, action: 'inserted', steps: sent });
         }
       }
     });
 
     const summary = { automation, applied, ignoredMetrics, ignoredDataTypes, skippedReadings, skippedFutureDays };
+    // Dates and counts only: step values are health data and must not reach the logs.
+    const logged = { ...summary, applied: applied.map(({ date, action }) => ({ date, action })) };
     if (ignoredMetrics.length || ignoredDataTypes.length || skippedReadings || skippedFutureDays.length) {
-      req.log.warn(summary, `health/auto-export: ${applied.length} day(s) applied, some data ignored`);
+      req.log.warn(logged, `health/auto-export: ${applied.length} day(s) applied, some data ignored`);
     } else {
-      req.log.info(summary, `health/auto-export: ${applied.length} day(s) applied`);
+      req.log.info(logged, `health/auto-export: ${applied.length} day(s) applied`);
     }
     return reply.status(200).send(summary);
   });
