@@ -56,6 +56,59 @@ Run it at a time the phone is unlocked (for example a morning automation).
 Health data can't be read while the iPhone is locked, so a late-night run on a
 locked phone sends empty values.
 
+### `POST /health/auto-export`
+Takes the [Health Auto Export](https://help.healthyapps.dev/en/health-auto-export/automations/rest-api)
+iOS app's **REST API** automation payload as-is (JSON, export version 2):
+
+```json
+{ "data": { "metrics": [
+  { "name": "step_count", "units": "count",
+    "data": [ { "date": "2026-12-07 00:00:00 -0600", "qty": 9100, "source": "iPhone|Apple Watch" } ] }
+] } }
+```
+
+- Stored today: `step_count` → `steps`. Other metrics come back in `ignoredMetrics`;
+  other data types (workouts, symptoms…) in `ignoredDataTypes`.
+- The day is the first ten characters of `date` (the phone's own calendar day).
+  Readings inside one day are summed, so daily or hourly grouping both work.
+- Each day's total **replaces** the stored steps. Other fields on that row are kept.
+  Days after today (Central) are skipped (`skippedFutureDays`); 0 steps is ignored.
+- Response (`200`): `{ automation, applied: [{ date, action, steps }], ignoredMetrics,
+  ignoredDataTypes, skippedReadings, skippedFutureDays }`. It shows in the app's Activity Log.
+
+#### Phone setup (Health Auto Export)
+
+In Health Auto Export: **Export → Automated → New Automation** (labels from the
+app's help center; match the nearest name if your version differs).
+
+| Setting | Value |
+|---|---|
+| Destination | **REST API** |
+| Format | **JSON** |
+| URL | `https://fitlocal-app.fly.dev/api/health/auto-export` |
+| HTTP Headers | key `Authorization`, value `Bearer <FITLOCAL_API_KEY>` (the same key the Shortcut uses) |
+| Data Type | **Health Metrics** |
+| Health Metrics | **Step Count** only |
+| Export Version | **Version 2** |
+| Date Range | **Default** (previous day + today up to the run time) |
+| Summarize Data | **On** |
+| Time Grouping | **Day** (if shown) |
+| Batch Requests | **Off** |
+| Sync Frequency | every **1 Hours** |
+
+Then:
+
+1. Turn on **Background App Refresh** for Health Auto Export (iOS Settings → General).
+   Health data can't be read while the phone is locked, and iOS decides when
+   background runs happen, so the hourly cadence is a target, not a promise.
+2. Tap **Run Now**. In the Activity Log, expect HTTP 200 and an `applied` list
+   with yesterday and today.
+3. Compare yesterday's number with the Health app's Steps total for yesterday.
+   If FitLocal's is higher (iPhone and Watch counted twice), set the automation's
+   Preferred Sources to one device and Run Now again.
+4. After it matches for a few days, remove `steps` from the FitLocal Sync Shortcut
+   so the two don't overwrite each other.
+
 ### `POST /health/sync-batch`
 Backfill historical data (initial setup or catch-up after offline period).
 

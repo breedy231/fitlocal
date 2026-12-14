@@ -4,6 +4,7 @@ import { db, schema } from '../db.js';
 import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } from '../lib/health-xml-parser.js';
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
 import { localDate, addDays, isCalendarDate } from '../lib/dates.js';
+import { parseAutoExport, type AutoExportPayload } from '../lib/health-auto-export.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // steps is number (not integer): HealthKit sends float aggregates.
@@ -335,6 +336,53 @@ export async function healthRoutes(app: FastifyInstance) {
     const updated = results.filter(r => r.action === 'updated').length;
     req.log.info({ inserted, updated }, `health/sync-batch done: ${inserted} inserted, ${updated} updated`);
     return reply.status(200).send({ synced: results });
+  });
+
+  // Health Auto Export (iOS app) REST API automation — JSON, export version 2.
+  // Takes the app's payload as-is; parsing lives in lib/health-auto-export.ts.
+  // A daily total (one midnight-stamped reading) replaces the stored value: the
+  // app re-sends yesterday and today, so yesterday's partial count becomes its
+  // final count. A day built from part-day readings may be incomplete, so it
+  // only ever raises the stored value. Days after today (Central) are skipped.
+  // Old days are accepted on purpose (backfill). Fields the app doesn't send
+  // are left alone.
+  app.post<{ Body: AutoExportPayload }>('/health/auto-export', {
+    bodyLimit: 1024 * 1024,
+    schema: { body: { type: 'object', required: ['data'], properties: { data: { type: 'object' } } } },
+  }, async (req, reply) => {
+    const { days, wholeDays, ignoredMetrics, skippedReadings, ignoredDataTypes } = parseAutoExport(req.body);
+    const today = localDate();
+    const automation = req.headers['automation-name'];
+
+    const applied: Array<{ date: string; action: 'inserted' | 'updated'; steps: number }> = [];
+    const skippedFutureDays: string[] = [];
+    db.transaction((tx) => {
+      for (const date of [...days.keys()].sort()) {
+        if (date > today) { skippedFutureDays.push(date); continue; }
+        // 0 steps (after rounding) means "no data yet" here, same rule as /health/sync.
+        const sent = Math.round(days.get(date)!.steps ?? 0);
+        if (sent === 0) continue;
+        const existing = tx.all<{ steps: number | null }>(sql`SELECT steps FROM health_snapshots WHERE date = ${date} LIMIT 1`);
+        if (existing.length > 0) {
+          const steps = wholeDays.has(date) ? sent : Math.max(sent, existing[0].steps ?? 0);
+          tx.run(sql`UPDATE health_snapshots SET steps = ${steps} WHERE date = ${date}`);
+          applied.push({ date, action: 'updated', steps });
+        } else {
+          tx.run(sql`INSERT INTO health_snapshots (date, steps) VALUES (${date}, ${sent})`);
+          applied.push({ date, action: 'inserted', steps: sent });
+        }
+      }
+    });
+
+    const summary = { automation, applied, ignoredMetrics, ignoredDataTypes, skippedReadings, skippedFutureDays };
+    // Dates and counts only: step values are health data and must not reach the logs.
+    const logged = { ...summary, applied: applied.map(({ date, action }) => ({ date, action })) };
+    if (ignoredMetrics.length || ignoredDataTypes.length || skippedReadings || skippedFutureDays.length) {
+      req.log.warn(logged, `health/auto-export: ${applied.length} day(s) applied, some data ignored`);
+    } else {
+      req.log.info(logged, `health/auto-export: ${applied.length} day(s) applied`);
+    }
+    return reply.status(200).send(summary);
   });
 
   // Bulk import raw HealthKit samples — one metric type at a time.
