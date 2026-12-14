@@ -153,12 +153,12 @@ describe('POST /import/fitbod', () => {
     expect(res.json()).toMatchObject({ rowsSkippedInvalidDate: 0, invalidDates: [] });
   });
 
-  // OPEN QUESTION, not a confirmed bug: the workout date is the text before the
-  // first space of the Date column, so an offset such as "+0000" is ignored. If
-  // real Fitbod exports carry UTC timestamps, evening sessions are filed under
-  // the next day. But history already imported was filed under this rule, and
-  // the import dedupes by date, so changing it would duplicate sessions on a
-  // re-import. Needs a sample export before anything is decided. (For health
-  // samples, health.ingest.test.ts pins "the date written in the sample".)
-  it.todo('decide which day a row with a UTC offset in its Date column belongs to');
+  // Decided 2026-12-13 (spec 47): the date is the text before the first space, so a
+  // UTC offset is ignored. History is already imported under this rule and the
+  // import dedupes by date; changing it would duplicate sessions on a re-import.
+  it('files a row under the text before the first space, ignoring a UTC offset', async () => {
+    const res = await upload(csv('2025-03-09 23:40:00 +0000,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1'));
+    expect(res.json()).toMatchObject({ rowsSkippedInvalidDate: 0 });
+    expect(allSets().map((s) => s.date)).toEqual(['2025-03-09']);
+  });
 });

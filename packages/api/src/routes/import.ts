@@ -50,7 +50,7 @@ export async function importRoutes(app: FastifyInstance) {
     const invalidDates = new Set<string>();
     for (const row of records) {
       if (shouldSkip(row)) continue;
-      const date = (row.Date ?? '').split(' ')[0]; // take date part only
+      const date = (row.Date ?? '').split(' ')[0]; // date part only; a UTC offset is ignored on purpose, see import.fitbod.test.ts
       if (!isCalendarDate(date)) {
         rowsSkippedInvalidDate++;
         if (invalidDates.size < 20) invalidDates.add(date);
