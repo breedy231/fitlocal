@@ -8,3 +8,20 @@
 - packages/web/src/lib/api-cache.svelte.ts:77 doFetch joins an in-flight request for the path, so invalidateCache during an in-flight GET re-uses the pre-write response and caches it for the full TTL; pinned with it.fails in api-cache.test.ts.
 - packages/api/src/routes/programs.ts:266 GET /programs/active on a program with no days answers 500 "Invalid day index" (days[index % 0]); a 4xx would describe it better. Recorded as today's behavior in programs.active.test.ts.
 - packages/web/src/routes/history/[id]/edit/+page.svelte:101 and :262 `parseInt(...) || 0` has no floor; since spec 44 a typed "-1" makes the save PATCH answer 400 and the page shows "Failed to save changes". Use `Math.max(0, parseInt(...) || 0)` like SetRow.svelte:91 (also history/new/+page.svelte:158 binds reps unclamped).
+- packages/api/src/lib/backlog.ts:64 back-log body has `weightKg: minimum: 0`, so an assisted lift (negative kg) can't be back-logged though every other set write path accepts it.
+- packages/api/src/routes/reports.ts:302 /reports/volume sums reps*weight_kg, so assisted sets subtract: a workout's total can shrink or go negative.
+- packages/api/src/routes/reports.ts:429 and :473 exercise-progression sessionVolume is negative for an assisted lift.
+- packages/api/src/routes/reports.ts:763 /reports/summary totalVolumeKg can be negative once assisted sets outweigh the rest.
+- packages/api/src/routes/recovery.ts:154 /deload-check weekly volume includes negative sets, so weeks can total below zero.
+- packages/api/src/routes/recovery.ts:176 /deload-check reads less assistance (-864 -> -672 -> 68 kg weekly volume) as "increasing volume" and counts toward a deload suggestion.
+- packages/api/src/routes/challenges.ts:52,91 and achievements.ts:53 use the same reps*weight sum, so assisted sets subtract there too (not tested).
+- packages/api/src/routes/reports.ts:368 /reports/personal-records keeps only weight_kg > 0: assisted lifts never get a PR row, and -9 kg is not a PR over -14 kg.
+- packages/api/src/routes/workouts.ts:398 prWeightKg keeps only weight_kg > 0, so the log page shows no PR weight for an assisted lift.
+- packages/api/src/lib/progression.ts:498 recentWeightIncreaseIds keeps only weight_kg > 0, so less assistance never counts as a weight increase for the lean-out one-per-week rule.
+- packages/api/src/lib/progression.ts:238 and :455 a deload of a negative weight returns 0 kg (no assistance, a harder lift, not an easier one).
+- packages/api/src/lib/progression.ts:261 and :464 a bodyweight "up" resets weightKg to 0, dropping the assistance entirely.
+- packages/api/src/lib/progression.ts:80 the return-from-layoff drop only acts when lastWeight > 0, so a negative (assisted) weight never gets one.
+- packages/api/src/lib/strength.ts:6 epley1RM returns 0 for weight <= 0, so an assisted lift has no e1RM.
+- packages/api/src/routes/reports.ts:574 /reports/exercise-1rm-history keeps only weight_kg > 0 (and drops zero e1RM), so an assisted lift has no e1RM chart.
+- packages/api/src/routes/reports.ts:430 and :474 exercise-progression series report estimated1RmKg 0 for every session of an assisted lift.
+- packages/api/src/routes/recovery.ts:90 /training-load keeps only weight_kg > 0, so assisted sets add no training load.

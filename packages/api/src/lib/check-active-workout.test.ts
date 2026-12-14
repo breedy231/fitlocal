@@ -28,11 +28,12 @@ const TODAY = '2026-12-08';
 const NOW = '2026-12-08T18:00:00Z';
 const SEEN_5_MIN_AGO = '2026-12-08T17:55:00Z';
 
-interface FakeSet { completed: boolean }
-function exercise(name: string, ticked: number, unticked: number) {
+interface FakeSet { completed: boolean; weightKg?: number }
+function exercise(name: string, ticked: number, unticked: number, weightKg?: number) {
+  const w = weightKg === undefined ? {} : { weightKg };
   const sets: FakeSet[] = [
-    ...Array.from({ length: ticked }, () => ({ completed: true })),
-    ...Array.from({ length: unticked }, () => ({ completed: false })),
+    ...Array.from({ length: ticked }, () => ({ completed: true, ...w })),
+    ...Array.from({ length: unticked }, () => ({ completed: false, ...w })),
   ];
   return { id: 1, exercise: { id: 1, name }, sets };
 }
@@ -124,5 +125,20 @@ describe('check-active-workout.sh (last seen 5 min ago)', () => {
     const r = await runGuard([exercise('Bird Dog Rows', 0, 3)]);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('3 of 3 sets still uncompleted');
+  });
+});
+
+describe('check-active-workout.sh and a negative set weight (assisted lift)', () => {
+  // The guard never reads weight: only completed and the exercise name matter.
+  it('unticked sets at -18 kg count like any other unticked set', async () => {
+    const r = await runGuard([exercise('Assisted Pull-Up', 1, 2, -18)]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('2 of 3 sets still uncompleted');
+  });
+
+  it('all sets at -18 kg ticked: not active', async () => {
+    const r = await runGuard([exercise('Assisted Pull-Up', 3, 0, -18)]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('safe to deploy');
   });
 });
