@@ -215,11 +215,18 @@ function batchLastPerformed(exerciseIds: number[], db: DB): Map<number, string> 
   return result;
 }
 
+/**
+ * An exercise with no performed sets counts as last done this many days ago:
+ * a new move is neither pushed to the top nor buried. The generator and the
+ * swap route (routes/generate.ts) both use it.
+ */
+export const NEVER_DONE_DAYS = 7;
+
 function scoreExercisesWithDates(candidates: ExerciseRow[], lastDates: Map<number, string>): ScoredExercise[] {
   const now = Date.now();
   return candidates.map(e => {
     const lastDate = lastDates.get(e.id);
-    let daysSince = 7;
+    let daysSince = NEVER_DONE_DAYS;
     if (lastDate) {
       daysSince = (now - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24);
     }
@@ -632,7 +639,7 @@ export function generateFromProgram(
       applyModeToProgression(prog, targetSets, mode, suppressProgression, increasedRecently.has(row.id));
 
     const lastDate = lastDates.get(row.id);
-    let daysSince = 7;
+    let daysSince = NEVER_DONE_DAYS;
     if (lastDate) {
       daysSince = (now - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24);
     }

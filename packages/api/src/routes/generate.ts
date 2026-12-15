@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, type ProgramExerciseInput } from '../lib/generator.js';
+import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, NEVER_DONE_DAYS, type ProgramExerciseInput } from '../lib/generator.js';
 import { computeProgressionBatch } from '../lib/progression.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
@@ -11,6 +11,9 @@ import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate, addDays } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
+
+/** `lastPerformedDaysAgo` for an exercise with no history; the web shows 999+ as "never". */
+const NO_HISTORY_DAYS_AGO = 999;
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {
@@ -249,7 +252,9 @@ export async function generateRoutes(app: FastifyInstance) {
     const now = Date.now();
     const enriched = candidates.map(e => {
       const lastDate = lastDates.get(e.id);
-      let daysSince = 999;
+      // Ranks as NEVER_DONE_DAYS (same as the generator), but the response keeps
+      // reporting NO_HISTORY_DAYS_AGO so the UI can say "never" (web days-ago.ts).
+      let daysSince = NEVER_DONE_DAYS;
       if (lastDate) {
         daysSince = (now - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24);
       }
@@ -265,7 +270,7 @@ export async function generateRoutes(app: FastifyInstance) {
         suggestedSets: altIsCardio ? 1 : prog.sets,
         suggestedReps: altIsCardio ? 1 : prog.reps,
         suggestedWeightKg: altIsCardio ? 0 : prog.weightKg,
-        lastPerformedDaysAgo: Math.round(daysSince * 10) / 10,
+        lastPerformedDaysAgo: lastDate ? Math.round(daysSince * 10) / 10 : NO_HISTORY_DAYS_AGO,
         isFocus: false,
         isCardio: altIsCardio,
         restSeconds: e.rest_seconds ?? 60,

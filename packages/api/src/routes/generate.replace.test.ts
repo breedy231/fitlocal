@@ -1,6 +1,6 @@
 // GET /generate-workout/replace: swap alternatives never include a stretch or
 // foam-roll move (spec 18). Schema comes from migrate.ts on a temp DB.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -95,6 +95,57 @@ describe('GET /generate-workout/replace for a cardio exercise', () => {
       expect(a.isCardio).toBe(false);
       expect(a.suggestedDurationSec).toBeUndefined();
       expect(a.repRange).toBeDefined();
+    }
+  });
+});
+
+// Spec 45: a never-done alternative counts as done 7 days ago (NEVER_DONE_DAYS),
+// the same as the generator. The list is most-recent-first, ties alphabetical,
+// so "same as 7 days" shows up as a tie and "not stale" as sitting ahead of 10 days.
+// The response still reports 999 for it, which is what the UI shows as "never".
+// The Rank* exercises are the only curls in this file's shared temp DB; keep it that way.
+describe('GET /generate-workout/replace ranks a never-done alternative as 7 days old', () => {
+  const DAY_MS = 86_400_000;
+  const NOW = Date.UTC(2026, 11, 14); // exactly midnight UTC, so "7 days ago" is exactly 7.0
+  const dateDaysAgo = (n: number) => new Date(NOW - n * DAY_MS).toISOString().slice(0, 10);
+  let sourceId: number;
+
+  beforeAll(() => {
+    const add = (name: string) => Number(sqlite.prepare('INSERT INTO exercises (name) VALUES (?)').run(name).lastInsertRowid);
+    const log = (exerciseId: number, daysAgo: number) => {
+      const w = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(dateDaysAgo(daysAgo)).lastInsertRowid);
+      const we = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(w, exerciseId).lastInsertRowid);
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 8, 20, 1)').run(we);
+    };
+    sourceId = add('Rank Source Curl');
+    add('Rank Aaa Never Curl');
+    log(add('Rank Bbb Seven Curl'), 7);
+    log(add('Rank Ccc Ten Curl'), 10);
+    add('Rank Ddd Never Curl');
+  });
+
+  it('ties with one done exactly 7 days ago, and sits ahead of one done 10 days ago', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    try {
+      const res = await app.inject({ method: 'GET', url: `/generate-workout/replace?exerciseId=${sourceId}` });
+      expect(res.statusCode).toBe(200);
+      const alts = res.json().alternatives as Array<{ name: string; lastPerformedDaysAgo: number }>;
+      const ranked = alts.map(a => a.name).filter(n => n.startsWith('Rank '));
+      // A tie at 7 days falls back to name order. At 999 both never-done ones would be last.
+      expect(ranked).toEqual([
+        'Rank Aaa Never Curl',
+        'Rank Bbb Seven Curl',
+        'Rank Ddd Never Curl',
+        'Rank Ccc Ten Curl',
+      ]);
+      const byName = new Map(alts.map(a => [a.name, a.lastPerformedDaysAgo]));
+      expect(byName.get('Rank Bbb Seven Curl')).toBe(7);
+      expect(byName.get('Rank Ccc Ten Curl')).toBe(10);
+      // Never-done is still marked as never done (the UI turns 999 into "never").
+      expect(byName.get('Rank Aaa Never Curl')).toBe(999);
+      expect(byName.get('Rank Ddd Never Curl')).toBe(999);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
