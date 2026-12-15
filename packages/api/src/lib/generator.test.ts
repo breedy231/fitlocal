@@ -4,6 +4,7 @@ import {
   generateWorkout,
   generateFromProgram,
   DAY_TYPE_MUSCLES,
+  NEVER_DONE_DAYS,
   type ProgramExerciseInput,
 } from './generator.js';
 import { createTestDb } from './test-helpers.js';
@@ -488,5 +489,38 @@ describe('generator response shape (spec 33)', () => {
     expect(keys(w)).toEqual(['dayType', 'exercises', 'globalModifier', 'isInCut', 'programDriven', 'trainingMode']);
     expect(w.trainingMode).toBe('normal');
     w.exercises.forEach(expectExerciseShape);
+  });
+});
+
+// Spec 45: a never-done exercise scores as if last done 7 days ago, and the
+// swap route (routes/generate.ts) uses the same number.
+describe('never-done exercises (spec 45)', () => {
+  let ctx: ReturnType<typeof createTestDb>;
+
+  beforeEach(() => {
+    ctx = createTestDb();
+    seedExerciseLibrary(ctx);
+  });
+  afterEach(() => ctx.cleanup());
+
+  it('the shared constant is 7 days', () => {
+    expect(NEVER_DONE_DAYS).toBe(7);
+  });
+
+  // The generate page prints this number as "Last done: 7d ago" for a never-done lift.
+  // That is how it behaved before spec 45; the spec says the generator's result must not change.
+  it('generateWorkout reports 7 days for exercises with no history', () => {
+    const w = generateWorkout('push', null, ctx.db, { supersets: false });
+    const lifts = w.exercises.filter(e => !e.isCardio);
+    expect(lifts.length).toBeGreaterThan(0);
+    for (const e of lifts) expect(e.lastPerformedDaysAgo).toBe(7);
+  });
+
+  it('generateFromProgram reports 7 days for an exercise with no history', () => {
+    const benchId = (ctx.sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get('Barbell Bench Press') as { id: number }).id;
+    const w = generateFromProgram('push', [
+      { exerciseId: benchId, exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '8', restSeconds: 90 },
+    ], ctx.db);
+    expect(w.exercises[0].lastPerformedDaysAgo).toBe(7);
   });
 });
