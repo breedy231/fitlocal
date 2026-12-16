@@ -64,13 +64,17 @@ export interface ActiveProgram {
   program: { id: number; name: string };
   dayIndex: number;
   totalDays: number;
-  day: ProgramDay & { exercises: ActiveProgramExercise[] };
+  /** null when the program has no days. */
+  day: (ProgramDay & { exercises: ActiveProgramExercise[] }) | null;
   cardio: {
     week: number;
     sessions: number[];
     completedThisWeek: number;
   } | null;
 }
+
+/** An ActiveProgram that has a next day to show. */
+export type ActiveProgramWithDay = ActiveProgram & { day: NonNullable<ActiveProgram['day']> };
 
 /** POST /programs/:id/activate */
 export interface ActiveProgramActivateResponse {

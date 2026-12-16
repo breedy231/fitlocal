@@ -151,8 +151,12 @@
         </div>
         <p class="font-medium">{active.program.name}</p>
         <p class="text-sm text-neutral-400 mt-1">
-          Next: <span class="text-neutral-200">{active.day.name}</span>
-          <span class="text-neutral-600 ml-2">Day {active.dayIndex + 1} of {active.totalDays}</span>
+          {#if active.day}
+            Next: <span class="text-neutral-200">{active.day.name}</span>
+            <span class="text-neutral-600 ml-2">Day {active.dayIndex + 1} of {active.totalDays}</span>
+          {:else}
+            Next: <span class="text-neutral-200">No days in this program</span>
+          {/if}
         </p>
         <a
           href="/programs/{active.program.id}"

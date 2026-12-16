@@ -17,19 +17,21 @@
     GeneratedWorkout,
     GenerateReplaceResponse,
     ActiveProgram,
+    ActiveProgramWithDay,
     Routine as RoutineSummary,
     RoutineDetail,
     EquipmentProfile,
   } from 'fitlocal-shared';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
   import { cutBannerText } from '$lib/cut-card';
+  import { readyProgram } from '$lib/active-program';
   import { onMount } from 'svelte';
 
   let detailExerciseId: number | null = $state(null);
 
   // Program state — cached so revisiting this page is instant
   const programCached = cachedGet<ActiveProgram>('/programs/active');
-  let activeProgram: ActiveProgram | null = $derived(programCached.data);
+  let activeProgram: ActiveProgramWithDay | null = $derived(readyProgram(programCached.data));
   let startingProgram = $state(false);
   let programLoading = $derived(programCached.loading);
 
@@ -42,7 +44,7 @@
 
   // Mode: program > routine (if routines exist) > freestyle
   let mode: 'program' | 'routine' | 'freestyle' = $derived(
-    programCached.data ? 'program' : (routinesList.length > 0 ? 'routine' : 'freestyle')
+    activeProgram ? 'program' : (routinesList.length > 0 ? 'routine' : 'freestyle')
   );
 
   let swapTargetId: number | null = $state(null);

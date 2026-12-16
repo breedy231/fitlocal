@@ -272,6 +272,11 @@ export async function programRoutes(app: FastifyInstance) {
       .orderBy(asc(schema.programDays.dayOrder))
       .all();
 
+    // A program whose days were all deleted has no next day; that is not an error.
+    if (days.length === 0) {
+      return { program: { id: program.id, name: program.name }, dayIndex: 0, totalDays: 0, day: null, cardio: null };
+    }
+
     const currentDay = days[active.currentDayIndex % days.length];
     if (!currentDay) return reply.status(500).send({ error: 'Invalid day index' });
 
@@ -376,6 +381,9 @@ export async function programRoutes(app: FastifyInstance) {
     const days = db.select().from(schema.programDays)
       .where(eq(schema.programDays.programId, active.programId))
       .all();
+
+    // Nothing to advance in a program with no days; leave the pointer as it is.
+    if (days.length === 0) return { dayIndex: 0, totalDays: 0 };
 
     const nextIndex = (active.currentDayIndex + 1) % days.length;
     db.update(schema.activeProgram)

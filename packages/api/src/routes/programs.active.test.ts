@@ -322,13 +322,27 @@ describe('day index', () => {
     expect(res.day.exercises).toEqual([]);
   });
 
-  // Today's behavior, recorded: days[index % 0] is days[NaN], so a program with
-  // no days takes the "Invalid day index" branch. That is a handled 500 with a
-  // message, not a crash. (A 4xx would describe it better; see NIGHT_TODOS.md.)
-  it('a program with no days answers 500 "Invalid day index"', async () => {
-    activateProgram([], { days: 0 });
+  // A program can reach zero days after its days are deleted. That is not an
+  // error: the answer is the program with no next day (`day: null`).
+  it('a program with no days answers 200 with day: null', async () => {
+    const { programId } = activateProgram([], { days: 0 });
     const res = await app.inject({ method: 'GET', url: '/programs/active' });
-    expect(res.statusCode).toBe(500);
-    expect(res.json()).toMatchObject({ error: 'Invalid day index' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ program: { id: programId, name: 'Active Test' }, dayIndex: 0, totalDays: 0, day: null, cardio: null });
+  });
+
+  it('a program with no days and a cardio plan still answers cardio: null', async () => {
+    activateProgram([], { days: 0, cardioPlan: [{ week: 1, sessions: [20, 30] }] });
+    const res = await app.inject({ method: 'GET', url: '/programs/active' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().cardio).toBeNull();
+  });
+
+  it('advance on a program with no days answers 200 and leaves the pointer alone', async () => {
+    activateProgram([], { days: 0, dayIndex: 2 });
+    const res = await app.inject({ method: 'POST', url: '/programs/active/advance' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ dayIndex: 0, totalDays: 0 });
+    expect(sqlite.prepare('SELECT current_day_index AS i FROM active_program').get()).toEqual({ i: 2 });
   });
 });

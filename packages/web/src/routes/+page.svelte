@@ -11,6 +11,7 @@
   import ReentryCard from '$lib/ReentryCard.svelte';
   import LeanoutCard from '$lib/LeanoutCard.svelte';
   import Expandable from '$lib/Expandable.svelte';
+  import { readyProgram } from '$lib/active-program';
   import type {
     RecoverySummary,
     WorkoutListItem,
@@ -61,7 +62,7 @@
   let workouts = $derived(
     (Array.isArray(workoutCache.data) ? workoutCache.data : []).slice(0, 5)
   );
-  let activeProgram = $derived(programCache.data);
+  let activeProgram = $derived(readyProgram(programCache.data));
   let loading = $derived(recovery.loading && workoutCache.loading && programCache.loading);
 
   function recoveryColor(pct: number): string {
