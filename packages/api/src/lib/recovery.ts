@@ -3,6 +3,7 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import { localDate, addDays } from './dates.js';
 import { PERFORMED_SET } from './performed-sets.js';
+import { setVolumeKg } from './volume.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -95,7 +96,7 @@ export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
   }
 
   for (const row of allRows) {
-    const load = (row.reps ?? 0) * (row.weight_kg ?? 0) * (row.multiplier ?? 1);
+    const load = setVolumeKg(row.reps, row.weight_kg, row.multiplier);
     for (const muscle of getMusclesForExercise(row.exercise_name)) {
       if (!historicalByMuscle.has(muscle)) historicalByMuscle.set(muscle, new Map());
       const sessions = historicalByMuscle.get(muscle)!;
@@ -116,7 +117,7 @@ export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
     // Current fatigue with exponential decay
     let currentFatigue = 0;
     for (const s of recentSets) {
-      const load = (s.reps ?? 0) * (s.weight_kg ?? 0) * (s.multiplier ?? 1);
+      const load = setVolumeKg(s.reps, s.weight_kg, s.multiplier);
       const hoursElapsed = (now - new Date(s.workout_date).getTime()) / (1000 * 60 * 60);
       currentFatigue += load * Math.exp(-Math.LN2 / PRIMARY_HALF_LIFE_HOURS * hoursElapsed);
     }
@@ -125,6 +126,13 @@ export function computeAllMuscleRecoveries(db: DB): Map<string, number> {
     const sessions = historicalByMuscle.get(muscle);
     const sessionFatigues = sessions ? Array.from(sessions.values()) : [];
     const maxThreshold = percentile95(sessionFatigues);
+
+    // No session on record has any load (only assisted or bodyweight sets):
+    // nothing to be fatigued by, and 0 / 0 would be NaN.
+    if (maxThreshold <= 0) {
+      results.set(muscle, 1);
+      continue;
+    }
 
     const recovery = 1 - (currentFatigue / maxThreshold);
     results.set(muscle, Math.max(0, Math.min(1, recovery)));

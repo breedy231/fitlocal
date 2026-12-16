@@ -4,6 +4,7 @@ import { db, schema } from '../db.js';
 import { KG_TO_LBS, kgToLbs } from 'fitlocal-shared';
 import { localDate, addDays } from '../lib/dates.js';
 import { PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
+import { SET_VOLUME } from '../lib/volume.js';
 
 const CHALLENGE_TYPES = ['workouts', 'sets', 'volume'] as const;
 type ChallengeType = (typeof CHALLENGE_TYPES)[number];
@@ -49,7 +50,7 @@ function compute4WeekAvg(type: ChallengeType): number | null {
 
   if (type === 'volume') {
     const rows = db.all(sql`
-      SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier), 0) as total
+      SELECT COALESCE(SUM(${SET_VOLUME()}), 0) as total
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id
@@ -88,7 +89,7 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
 
   if (type === 'volume') {
     const rows = db.all(sql`
-      SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier), 0) as total
+      SELECT COALESCE(SUM(${SET_VOLUME()}), 0) as total
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN workouts w ON w.id = we.workout_id

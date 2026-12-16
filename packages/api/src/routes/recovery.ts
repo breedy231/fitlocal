@@ -5,6 +5,7 @@ import { computeAllMuscleRecoveries } from '../lib/recovery.js';
 import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate, addDays, mondayOf, mondayOfSql } from '../lib/session-window.js';
 import { PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
+import { SET_VOLUME } from '../lib/volume.js';
 
 // Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
 const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
@@ -151,7 +152,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
     const rows = db.all(sql`
       SELECT
         ${WEEK_START_SQL} as week,
-        SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as weeklyVolume
+        SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as weeklyVolume
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id

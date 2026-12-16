@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { localDate, addDays, mondayOf, isCalendarDate } from '../lib/dates.js';
 import { PERFORMED_EXERCISE, PERFORMED_SET, PERFORMED_WORKOUT } from '../lib/performed-sets.js';
+import { SET_VOLUME } from '../lib/volume.js';
 
 interface AchievementDef {
   key: string;
@@ -50,7 +51,7 @@ function currentWeekStreak(today: string = localDate()): number {
 
 function totalVolumeLbs(): number {
   const r = db.all(sql`
-    SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier * 2.20462), 0) as total
+    SELECT COALESCE(SUM(${SET_VOLUME()} * 2.20462), 0) as total
     FROM sets s WHERE s.is_warmup = 0 AND ${PERFORMED_SET()}
   `) as { total: number }[];
   return r[0]?.total || 0;

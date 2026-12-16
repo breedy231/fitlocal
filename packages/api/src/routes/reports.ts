@@ -7,6 +7,7 @@ import { epley1RMSql } from '../lib/strength.js';
 import { localDate, addDays, mondayOf, mondayOfSql, daysBetween } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 import { PERFORMED_EXERCISE, PERFORMED_SET } from '../lib/performed-sets.js';
+import { SET_VOLUME } from '../lib/volume.js';
 
 // Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
 const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
@@ -299,7 +300,7 @@ export async function reportRoutes(app: FastifyInstance) {
         w.date,
         w.notes,
         COALESCE(SUM(
-          CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END
+          CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END
         ), 0) as totalVolume,
         COUNT(DISTINCT we.id) as exerciseCount,
         COUNT(s.id) as setCount
@@ -426,7 +427,7 @@ export async function reportRoutes(app: FastifyInstance) {
           w.date,
           MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg ELSE 0 END) as maxWeight,
           MAX(CASE WHEN s.is_warmup = 0 THEN s.reps ELSE 0 END) as maxReps,
-          SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as sessionVolume,
+          SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as sessionVolume,
           MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
         FROM workouts w
         JOIN workout_exercises we ON we.workout_id = w.id
@@ -470,7 +471,7 @@ export async function reportRoutes(app: FastifyInstance) {
             w.date,
             MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg ELSE 0 END) as maxWeight,
             MAX(CASE WHEN s.is_warmup = 0 THEN s.reps ELSE 0 END) as maxReps,
-            SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as sessionVolume,
+            SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as sessionVolume,
             MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
           FROM workouts w
           JOIN workout_exercises we ON we.workout_id = w.id
@@ -760,7 +761,7 @@ export async function reportRoutes(app: FastifyInstance) {
     // Volume is weight-based, so exclude cardio (legacy rows store distance in
     // weight_kg and would massively inflate the lbs total — see #57).
     const totalVolume = db.all(sql`
-      SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier), 0) as total
+      SELECT COALESCE(SUM(${SET_VOLUME()}), 0) as total
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN exercises e ON e.id = we.exercise_id

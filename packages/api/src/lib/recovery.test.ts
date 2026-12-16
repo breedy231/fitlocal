@@ -100,6 +100,13 @@ describe('computeAllMuscleRecoveries', () => {
     }
   });
 
+  it('an assisted (negative-weight) set adds no fatigue: the muscle reads fully recovered', () => {
+    const exId = ctx.seedExercise('Assisted Lat Pulldown');
+    ctx.seedSessions(exId, [{ daysAgo: 1, sets: [{ reps: 8, weightKg: -18 }, { reps: 8, weightKg: -18 }, { reps: 8, weightKg: -18 }] }]);
+    const back = computeAllMuscleRecoveries(ctx.db).get('back');
+    expect(back).toBe(1);
+  });
+
   it('recovery stays in [0, 1] range', () => {
     const exId = ctx.seedExercise('Barbell Bench Press');
     ctx.seedSessions(exId, [
