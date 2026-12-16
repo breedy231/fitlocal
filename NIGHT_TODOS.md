@@ -6,9 +6,6 @@
 - packages/api/src/lib/pdf-parser.ts:156 when a PDF has no Exercise/Sets/Reps headers the Day N fallback starts each table AT the "Day N" line, and the row loop breaks on that line, so no days are parsed; pinned with it.fails in pdf-parser.test.ts.
 - packages/web/src/lib/api-cache.svelte.ts:77 doFetch joins an in-flight request for the path, so invalidateCache during an in-flight GET re-uses the pre-write response and caches it for the full TTL; pinned with it.fails in api-cache.test.ts.
 - packages/web/src/routes/history/[id]/edit/+page.svelte:101 and :262 `parseInt(...) || 0` has no floor; since spec 44 a typed "-1" makes the save PATCH answer 400 and the page shows "Failed to save changes". Use `Math.max(0, parseInt(...) || 0)` like SetRow.svelte:91 (also history/new/+page.svelte:158 binds reps unclamped).
-- packages/api/src/routes/reports.ts:368 /reports/personal-records keeps only weight_kg > 0: assisted lifts never get a PR row, and -9 kg is not a PR over -14 kg.
-- packages/api/src/routes/workouts.ts:398 prWeightKg keeps only weight_kg > 0, so the log page shows no PR weight for an assisted lift.
-- packages/api/src/lib/progression.ts:498 recentWeightIncreaseIds keeps only weight_kg > 0, so less assistance never counts as a weight increase for the lean-out one-per-week rule.
 - packages/api/src/lib/progression.ts:238 and :455 a deload of a negative weight returns 0 kg (no assistance, a harder lift, not an easier one).
 - packages/api/src/lib/progression.ts:261 and :464 a bodyweight "up" resets weightKg to 0, dropping the assistance entirely.
 - packages/api/src/lib/progression.ts:80 the return-from-layoff drop only acts when lastWeight > 0, so a negative (assisted) weight never gets one.

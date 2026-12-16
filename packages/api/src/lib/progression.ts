@@ -495,7 +495,7 @@ export function recentWeightIncreaseIds(exerciseIds: number[], db: DB, today: st
     WHERE we.exercise_id IN (${sql.join(exerciseIds.map(id => sql`${id}`), sql`, `)})
       AND s.is_warmup = 0
       AND s.reps > 0
-      AND s.weight_kg > 0
+      AND s.weight_kg <> 0
       AND ${PERFORMED_SET()}
       AND w.date <= ${today}
     GROUP BY we.exercise_id, w.date

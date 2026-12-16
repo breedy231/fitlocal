@@ -1,7 +1,8 @@
 // What the read side (volume, e1RM, PRs, report totals) does with a negative
 // weight_kg, the way an assisted lift is logged (Brendan, 2026-12-13). Pins
-// today's results. Volume counts an assisted set as 0 (spec 57). The tests
-// still named "(surprising)" (e1RM, PRs, training load) pin a result that looks
+// today's results. Volume counts an assisted set as 0 (spec 57); personal
+// records and PR weight treat less assistance as better (spec 58). The tests
+// still named "(surprising)" (e1RM, training load) pin a result that looks
 // wrong for an assisted lift and each has a line in NIGHT_TODOS.md.
 // Schema comes from migrate.ts on a throwaway DATABASE_PATH.
 //
@@ -143,20 +144,26 @@ describe('negative set weight: weekly volume and training load', () => {
 });
 
 describe('negative set weight: PRs and weight increases', () => {
-  it('/reports/personal-records skips the assisted lifts (surprising)', async () => {
-    // -9 kg beats -14 kg for the lifter (less assistance), but the query keeps only
-    // weight > 0, so neither assisted lift appears here at all.
+  it('/reports/personal-records lists the assisted lifts: -9 kg is their record (less assistance), after the loaded bench', async () => {
     const { records } = await getJson('/reports/personal-records');
-    expect(records.map((r: { exerciseName: string }) => r.exerciseName)).toEqual(['Neg Test Bench Press']);
+    expect(records.map((r: { exerciseName: string }) => r.exerciseName)).toEqual([
+      'Neg Test Bench Press',
+      'Neg Test Assisted Lat Pulldown',
+      'Neg Test Assisted Pull-Up',
+    ]);
+    expect(records[0]).toMatchObject({ maxWeightKg: 100 });
+    for (const r of records.slice(1)) {
+      expect(r).toMatchObject({ maxWeightKg: -9, repsAtMax: 8, estimated1RmKg: 0, dateAchieved: dates[2] });
+    }
   });
 
-  it('the workout detail has no PR weight for the assisted lift, so -9 is not a PR over -14 (surprising)', async () => {
+  it('the workout detail gives the assisted lift its best earlier weight as the PR weight (-14 kg, so -9 kg is a PR)', async () => {
     const detail = await getJson('/workouts/9103');
     const byName = new Map<string, { prWeightKg: number | null }>(
       detail.exercises.map((e: { exercise: { name: string }; prWeightKg: number | null }) => [e.exercise.name, e]),
     );
-    expect(byName.get('Neg Test Assisted Lat Pulldown')!.prWeightKg).toBeNull();
-    expect(byName.get('Neg Test Assisted Pull-Up')!.prWeightKg).toBeNull();
+    expect(byName.get('Neg Test Assisted Lat Pulldown')!.prWeightKg).toBe(-14);
+    expect(byName.get('Neg Test Assisted Pull-Up')!.prWeightKg).toBe(-14);
   });
 
   it('a positive lift done only in this workout has no earlier PR weight (the lookup skips the workout itself)', async () => {
