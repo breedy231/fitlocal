@@ -97,10 +97,29 @@ describe('parseMASText: exercise rows', () => {
     expect(parseOne('Zebra Press\n4\n12')[0].restSeconds).toBeNull();
   });
 
-  // KNOWN BUG: parseRestSeconds takes the last number and ignores the unit, so
-  // a rest written in minutes comes out as that many SECONDS.
-  it.fails('reads "2 min" rest as 120 seconds', () => {
-    expect(parseOne('Zebra Press\n4\n12\n2 min')[0].restSeconds).toBe(120);
+  it.each([
+    ['2 min', 120],
+    ['2 mins', 120],
+    ['1 minute', 60],
+    ['2 minutes', 120],
+    ['2 Min', 120],
+    ['2min', 120],
+    ['1-2 min', 120],
+    ['1.5 min', 90],
+    ['2.5 minutes', 150],
+    ['60 sec', 60],
+    ['60 secs', 60],
+    ['45 second', 45],
+    ['90 seconds', 90],
+    ['60-90 sec', 90],
+  ])('reads rest "%s" as %i seconds', (cell, seconds) => {
+    expect(parseOne(`Zebra Press\n4\n12\n${cell}`)[0].restSeconds).toBe(seconds);
+  });
+
+  // The row parser only treats a cell as the rest when it names sec or min, so a
+  // bare number or a lone "s"/"m" is ignored there (row parsing is unchanged).
+  it.each(['90', '90 s', '2 m'])('ignores the rest cell "%s" (no sec/min word)', (cell) => {
+    expect(parseOne(`Zebra Press\n4\n12\n${cell}`)[0].restSeconds).toBeNull();
   });
 
   it('joins a parenthesised continuation line onto the name', () => {
