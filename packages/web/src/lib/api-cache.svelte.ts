@@ -77,7 +77,10 @@ export function cachedGet<T>(path: string): { data: T | null; loading: boolean; 
     if (!promise) {
       promise = api<T>(path);
       inflight.set(path, promise);
-      promise.finally(() => inflight.delete(path));
+      // Both handlers, not .finally: a failed request must still clear the
+      // in-flight entry, and .finally's derived promise would reject unhandled.
+      const clean = () => { inflight.delete(path); };
+      promise.then(clean, clean);
     }
 
     promise

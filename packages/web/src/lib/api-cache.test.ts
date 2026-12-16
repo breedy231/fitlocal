@@ -118,12 +118,7 @@ describe('cachedGet', () => {
     await prime('/things', { v: 'old' });
     vi.advanceTimersByTime(61_000);
 
-    // `.finally` on the rejected promise is overridden because cachedGet calls
-    // promise.finally(...) without a catch, which leaves its derived promise
-    // as an unhandled rejection (see NIGHT_TODOS.md) and would fail the run.
-    const failing = Promise.reject(new Error('offline'));
-    failing.finally = (cb) => { cb?.(); return Promise.resolve() as never; };
-    apiMock.mockReturnValueOnce(failing);
+    apiMock.mockReturnValueOnce(Promise.reject(new Error('offline')));
     const r = mod.cachedGet<{ v: string }>('/things');
     await flush();
 
@@ -133,12 +128,24 @@ describe('cachedGet', () => {
   });
 
   it('clears loading, with no data, when the very first fetch fails', async () => {
-    const failing = Promise.reject(new Error('offline'));
-    failing.finally = (cb) => { cb?.(); return Promise.resolve() as never; };
-    apiMock.mockReturnValueOnce(failing);
+    apiMock.mockReturnValueOnce(Promise.reject(new Error('offline')));
     const r = mod.cachedGet('/things');
     await flush();
     expect(r.data).toBeNull();
+    expect(r.loading).toBe(false);
+  });
+
+  it('drops the in-flight entry after a failed fetch, so refresh() calls api again', async () => {
+    apiMock.mockReturnValueOnce(Promise.reject(new Error('offline')));
+    const r = mod.cachedGet<{ v: number }>('/things');
+    await flush();
+    expect(callsFor('/things')).toBe(1);
+
+    apiMock.mockResolvedValueOnce({ v: 2 });
+    r.refresh();
+    await flush();
+    expect(callsFor('/things')).toBe(2);
+    expect(r.data).toEqual({ v: 2 });
     expect(r.loading).toBe(false);
   });
 
