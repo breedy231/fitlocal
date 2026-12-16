@@ -5,6 +5,7 @@ import {
   generateFromProgram,
   DAY_TYPE_MUSCLES,
   NEVER_DONE_DAYS,
+  NO_HISTORY_DAYS_AGO,
   type ProgramExerciseInput,
 } from './generator.js';
 import { createTestDb } from './test-helpers.js';
@@ -507,20 +508,39 @@ describe('never-done exercises (spec 45)', () => {
     expect(NEVER_DONE_DAYS).toBe(7);
   });
 
-  // The generate page prints this number as "Last done: 7d ago" for a never-done lift.
-  // That is how it behaved before spec 45; the spec says the generator's result must not change.
-  it('generateWorkout reports 7 days for exercises with no history', () => {
+  it('the no-history value the response carries is 999 (the web shows it as "never")', () => {
+    expect(NO_HISTORY_DAYS_AGO).toBe(999);
+  });
+
+  it('generateWorkout reports NO_HISTORY_DAYS_AGO for exercises with no history', () => {
     const w = generateWorkout('push', null, ctx.db, { supersets: false });
     const lifts = w.exercises.filter(e => !e.isCardio);
     expect(lifts.length).toBeGreaterThan(0);
-    for (const e of lifts) expect(e.lastPerformedDaysAgo).toBe(7);
+    for (const e of lifts) expect(e.lastPerformedDaysAgo).toBe(NO_HISTORY_DAYS_AGO);
   });
 
-  it('generateFromProgram reports 7 days for an exercise with no history', () => {
+  it('generateFromProgram reports NO_HISTORY_DAYS_AGO for an exercise with no history', () => {
     const benchId = (ctx.sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get('Barbell Bench Press') as { id: number }).id;
     const w = generateFromProgram('push', [
       { exerciseId: benchId, exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '8', restSeconds: 90 },
     ], ctx.db);
-    expect(w.exercises[0].lastPerformedDaysAgo).toBe(7);
+    expect(w.exercises[0].lastPerformedDaysAgo).toBe(NO_HISTORY_DAYS_AGO);
+  });
+
+  it('generateFromProgram reports the real days for a lift done ~3 days ago, next to a never-done one', () => {
+    const idOf = (name: string) => (ctx.sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get(name) as { id: number }).id;
+    const benchId = idOf('Barbell Bench Press');
+    const flyId = idOf('Machine Fly');
+    ctx.seedSessions(benchId, [{ daysAgo: 3, sets: [{ reps: 8, weightKg: 60 }, { reps: 8, weightKg: 60 }] }]);
+    const w = generateFromProgram('push', [
+      { exerciseId: benchId, exerciseName: 'Barbell Bench Press', targetSets: 3, targetReps: '8', restSeconds: 90 },
+      { exerciseId: flyId, exerciseName: 'Machine Fly', targetSets: 3, targetReps: '12', restSeconds: 60 },
+    ], ctx.db);
+    const bench = w.exercises.find(e => e.id === benchId)!;
+    const fly = w.exercises.find(e => e.id === flyId)!;
+    // The stored date is a bare YYYY-MM-DD (UTC midnight), so "3 days ago" reads as 3 to under 5.
+    expect(bench.lastPerformedDaysAgo).toBeGreaterThan(2);
+    expect(bench.lastPerformedDaysAgo).toBeLessThan(5);
+    expect(fly.lastPerformedDaysAgo).toBe(NO_HISTORY_DAYS_AGO);
   });
 });
