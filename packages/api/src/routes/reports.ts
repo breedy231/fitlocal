@@ -7,6 +7,7 @@ import { epley1RMSql } from '../lib/strength.js';
 import { localDate, addDays, mondayOf, mondayOfSql, daysBetween } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 import { PERFORMED_EXERCISE, PERFORMED_SET } from '../lib/performed-sets.js';
+import { SET_VOLUME } from '../lib/volume.js';
 
 // Monday of each workout's Mon-Sun week: the bucket for weekly rollups.
 const WEEK_START_SQL = sql.raw(mondayOfSql('w.date'));
@@ -299,7 +300,7 @@ export async function reportRoutes(app: FastifyInstance) {
         w.date,
         w.notes,
         COALESCE(SUM(
-          CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END
+          CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END
         ), 0) as totalVolume,
         COUNT(DISTINCT we.id) as exerciseCount,
         COUNT(s.id) as setCount
@@ -353,33 +354,44 @@ export async function reportRoutes(app: FastifyInstance) {
   // Personal records (heaviest working set per exercise + estimated 1RM)
   app.get<{ Querystring: { excludeExerciseIds?: string } }>('/reports/personal-records', { schema: { querystring: excludeIdsQuery } }, async (req) => {
     const excludeIds = parseExcludeIds(req.query.excludeExerciseIds);
+    // One row per exercise: the sets at its best weight, ranked best e1RM first,
+    // then newest date, then most reps, so repsAtMax / dateAchieved are
+    // deterministic (an assisted lift has e1RM 0 on every set, so without the
+    // date tiebreak SQLite would pick an arbitrary one of several tied sessions).
     const rows = db.all(sql`
-      SELECT
-        e.name as exerciseName,
-        s.weight_kg as maxWeightKg,
-        s.reps as repsAtMax,
-        w.date as dateAchieved,
-        MAX(${E1RM_SQL}) as estimated1RmKg
-      FROM sets s
-      JOIN workout_exercises we ON we.id = s.workout_exercise_id
-      JOIN exercises e ON e.id = we.exercise_id
-      JOIN workouts w ON w.id = we.workout_id
-      WHERE s.is_warmup = 0
-        AND s.weight_kg > 0
-        AND ${PERFORMED_SET()}
-        AND ${STRENGTH_ONLY()}
-        AND ${strengthOnlyFilter(excludeIds)}
-        AND s.weight_kg = (
-          SELECT MAX(s2.weight_kg)
-          FROM sets s2
-          JOIN workout_exercises we2 ON we2.id = s2.workout_exercise_id
-          WHERE we2.exercise_id = we.exercise_id
-            AND s2.is_warmup = 0
-            AND s2.weight_kg > 0
-            AND ${PERFORMED_SET('s2')}
-        )
-      GROUP BY e.id
-      ORDER BY s.weight_kg DESC
+      SELECT exerciseName, maxWeightKg, repsAtMax, dateAchieved, estimated1RmKg
+      FROM (
+        SELECT
+          e.name as exerciseName,
+          s.weight_kg as maxWeightKg,
+          s.reps as repsAtMax,
+          w.date as dateAchieved,
+          ${E1RM_SQL} as estimated1RmKg,
+          ROW_NUMBER() OVER (
+            PARTITION BY e.id
+            ORDER BY ${E1RM_SQL} DESC, w.date DESC, s.reps DESC
+          ) as rn
+        FROM sets s
+        JOIN workout_exercises we ON we.id = s.workout_exercise_id
+        JOIN exercises e ON e.id = we.exercise_id
+        JOIN workouts w ON w.id = we.workout_id
+        WHERE s.is_warmup = 0
+          AND s.weight_kg <> 0
+          AND ${PERFORMED_SET()}
+          AND ${STRENGTH_ONLY()}
+          AND ${strengthOnlyFilter(excludeIds)}
+          AND s.weight_kg = (
+            SELECT MAX(s2.weight_kg)
+            FROM sets s2
+            JOIN workout_exercises we2 ON we2.id = s2.workout_exercise_id
+            WHERE we2.exercise_id = we.exercise_id
+              AND s2.is_warmup = 0
+              AND s2.weight_kg <> 0
+              AND ${PERFORMED_SET('s2')}
+          )
+      )
+      WHERE rn = 1
+      ORDER BY maxWeightKg DESC, exerciseName ASC
       LIMIT 20
     `) as { exerciseName: string; maxWeightKg: number; repsAtMax: number; dateAchieved: string; estimated1RmKg: number }[];
 
@@ -424,9 +436,9 @@ export async function reportRoutes(app: FastifyInstance) {
       const rows = db.all(sql`
         SELECT
           w.date,
-          MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg ELSE 0 END) as maxWeight,
+          COALESCE(MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg END), 0) as maxWeight,
           MAX(CASE WHEN s.is_warmup = 0 THEN s.reps ELSE 0 END) as maxReps,
-          SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as sessionVolume,
+          SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as sessionVolume,
           MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
         FROM workouts w
         JOIN workout_exercises we ON we.workout_id = w.id
@@ -468,9 +480,9 @@ export async function reportRoutes(app: FastifyInstance) {
           SELECT
             we.exercise_id as exerciseId,
             w.date,
-            MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg ELSE 0 END) as maxWeight,
+            COALESCE(MAX(CASE WHEN s.is_warmup = 0 THEN s.weight_kg END), 0) as maxWeight,
             MAX(CASE WHEN s.is_warmup = 0 THEN s.reps ELSE 0 END) as maxReps,
-            SUM(CASE WHEN s.is_warmup = 0 THEN s.reps * s.weight_kg * s.multiplier ELSE 0 END) as sessionVolume,
+            SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as sessionVolume,
             MAX(CASE WHEN s.is_warmup = 0 AND s.weight_kg > 0 THEN ${E1RM_SQL} ELSE 0 END) as estimated1RmKg
           FROM workouts w
           JOIN workout_exercises we ON we.workout_id = w.id
@@ -760,7 +772,7 @@ export async function reportRoutes(app: FastifyInstance) {
     // Volume is weight-based, so exclude cardio (legacy rows store distance in
     // weight_kg and would massively inflate the lbs total — see #57).
     const totalVolume = db.all(sql`
-      SELECT COALESCE(SUM(s.reps * s.weight_kg * s.multiplier), 0) as total
+      SELECT COALESCE(SUM(${SET_VOLUME()}), 0) as total
       FROM sets s
       JOIN workout_exercises we ON we.id = s.workout_exercise_id
       JOIN exercises e ON e.id = we.exercise_id

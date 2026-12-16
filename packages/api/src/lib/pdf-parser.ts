@@ -26,11 +26,20 @@ export interface ParsedProgram {
   days: ParsedDay[];
 }
 
+// Minutes ("2 min", "2 mins", "1 minute", "2 m") count x60; seconds, "s" or no
+// unit count as-is. A range or pair takes its LAST number, with the unit that
+// follows that number ("60-90 sec" is 90, "1-2 min" is 120). NOTE: the row
+// parser only passes cells that name sec or min, so a lone "m"/"s" or a bare
+// number never gets here from a table row (see the test pinning that).
+const MINUTE_UNIT = /^m(in(ute)?s?)?$/i;
+
 function parseRestSeconds(rest: string): number | null {
   if (!rest || rest === 'N/A') return null;
-  const nums = rest.match(/\d+/g);
-  if (!nums) return null;
-  return parseInt(nums[nums.length - 1]);
+  const matches = [...rest.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]*)/gi)];
+  const last = matches[matches.length - 1];
+  if (!last) return null;
+  const value = parseFloat(last[1]);
+  return Math.round(MINUTE_UNIT.test(last[2]) ? value * 60 : value);
 }
 
 // Lines that are NOT exercise names
@@ -138,6 +147,9 @@ export function parseMASText(text: string): ParsedProgram {
 
   for (let t = 0; t < tableStarts.length; t++) {
     let i = tableStarts[t];
+
+    // A fallback table starts AT its "Day N" marker, which is not a row.
+    if (DAY_LABEL.test(lines[i])) i++;
 
     // Skip past the header lines (Exercise, Sets, Reps)
     while (i < lines.length && /^(Exercise|Sets|Reps|Rep Goal|Rest|Total)$/i.test(lines[i])) {

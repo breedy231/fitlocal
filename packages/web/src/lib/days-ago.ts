@@ -1,6 +1,7 @@
 // "Last done" wording for the generate page and the swap panels. The API sends
 // `lastPerformedDaysAgo` with one decimal (the generator sorts on the decimals),
-// and the swap route uses 999 for "no history". Show whole days only.
+// and both the generator and the swap route use 999 for "no history". Show
+// whole days only.
 export function formatDaysAgo(days: number): string {
   // Negative (clock skew) and NaN both read as today; never show a negative.
   if (!(days >= 1)) return 'today';

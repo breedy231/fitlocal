@@ -36,14 +36,15 @@ describe('buildBacklogRequest', () => {
     expect(body.exercises[1].sets[0].weightKg).toBeCloseTo(20.412, 2);
   });
 
-  it('a cleared or bad number input becomes 0, never NaN or a negative', () => {
+  it('a cleared or bad number input becomes 0, never NaN; a negative weight is kept', () => {
     const body = buildBacklogRequest('2026-01-10', 'key-12345678', [
-      { exerciseId: 1, sets: [{ reps: null, weightLbs: null }, { reps: -3, weightLbs: -10 }, { reps: 7.6, weightLbs: Number.NaN }] },
+      { exerciseId: 1, sets: [{ reps: null, weightLbs: null }, { reps: -3, weightLbs: -10 }, { reps: 7.6, weightLbs: Number.NaN }, { reps: 8, weightLbs: -30 }] },
     ]);
     expect(body.exercises[0].sets).toEqual([
       { reps: 0, weightKg: 0 },
-      { reps: 0, weightKg: 0 },
+      { reps: 0, weightKg: expect.closeTo(-4.536, 2) },
       { reps: 8, weightKg: 0 },
+      { reps: 8, weightKg: expect.closeTo(-13.608, 2) },
     ]);
   });
 

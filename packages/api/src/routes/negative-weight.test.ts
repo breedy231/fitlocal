@@ -1,8 +1,10 @@
 // What the read side (volume, e1RM, PRs, report totals) does with a negative
 // weight_kg, the way an assisted lift is logged (Brendan, 2026-12-13). Pins
-// today's results and changes no behaviour. Tests named "(surprising)" pin a
-// result that looks wrong for an assisted lift; each has a line in
-// NIGHT_TODOS.md. Schema comes from migrate.ts on a throwaway DATABASE_PATH.
+// today's results. Volume counts an assisted set as 0 (spec 57); personal
+// records and PR weight treat less assistance as better (spec 58). The tests
+// still named "(surprising)" (e1RM, training load) pin a result that looks
+// wrong for an assisted lift and each has a line in NIGHT_TODOS.md.
+// Schema comes from migrate.ts on a throwaway DATABASE_PATH.
 //
 // History: an assisted lat pulldown (and an assisted pull-up) over three weeks,
 // 3 x 8 at -18, -14 and -9 kg (less assistance each week), plus one bench set
@@ -96,10 +98,10 @@ describe('negative set weight: e1RM', () => {
 });
 
 describe('negative set weight: session volume', () => {
-  it('exercise-progression: session volume is reps x weight, so it is negative (surprising); maxWeight is the negative weight', async () => {
+  it('exercise-progression: an assisted set counts 0 volume; maxWeight is still the negative weight', async () => {
     const body = await getJson('/reports/exercise-progression?exerciseId=9101');
     expect(body.dataPoints.map((p: { date: string }) => p.date)).toEqual(dates);
-    expect(body.dataPoints.map((p: { sessionVolume: number }) => p.sessionVolume)).toEqual([-432, -336, -216]);
+    expect(body.dataPoints.map((p: { sessionVolume: number }) => p.sessionVolume)).toEqual([0, 0, 0]);
     expect(body.dataPoints.map((p: { maxWeight: number }) => p.maxWeight)).toEqual([-18, -14, -9]);
   });
 
@@ -109,29 +111,28 @@ describe('negative set weight: session volume', () => {
     expect(batch.results[0].dataPoints).toEqual(single.dataPoints);
   });
 
-  it('/reports/volume: assisted sets subtract from a workout total (surprising)', async () => {
+  it('/reports/volume: assisted sets count 0, so they never reduce a workout total', async () => {
     // Last workout: 3 x 8 x -9 (lat pulldown) + 3 x 8 x -9 (pull-up) + 5 x 100 (bench)
-    // = -216 - 216 + 500 = 68, so doing the assisted work made the day's volume smaller.
+    // = 0 + 0 + 500.
     const { workouts } = await getJson('/reports/volume');
-    expect(workouts.map((w: { totalVolume: number }) => w.totalVolume)).toEqual([-864, -672, 68]);
+    expect(workouts.map((w: { totalVolume: number }) => w.totalVolume)).toEqual([0, 0, 500]);
   });
 
-  it('/reports/summary total volume is negative overall (surprising)', async () => {
+  it('/reports/summary total volume counts only the bench set', async () => {
     const body = await getJson('/reports/summary');
-    expect(body.totalVolumeKg).toBe(-864 - 672 + 68);
+    expect(body.totalVolumeKg).toBe(500);
   });
 });
 
 describe('negative set weight: weekly volume and training load', () => {
-  it('/deload-check weekly volumes include the negative weeks (surprising)', async () => {
+  it('/deload-check weekly volumes count assisted sets as 0', async () => {
     const body = await getJson('/deload-check');
-    expect(body.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([-864, -672, 68]);
+    expect(body.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([0, 0, 500]);
   });
 
-  it('/deload-check counts less assistance as "increasing volume" (surprising)', async () => {
-    // -864 -> -672 -> 68 reads as two straight weeks of growth.
+  it('/deload-check reads 0 -> 0 -> 500 as one week of growth, not two', async () => {
     const body = await getJson('/deload-check');
-    expect(body.consecutiveWeeks).toBe(2);
+    expect(body.consecutiveWeeks).toBe(1);
     expect(body.suggest).toBe(false);
   });
 
@@ -143,20 +144,26 @@ describe('negative set weight: weekly volume and training load', () => {
 });
 
 describe('negative set weight: PRs and weight increases', () => {
-  it('/reports/personal-records skips the assisted lifts (surprising)', async () => {
-    // -9 kg beats -14 kg for the lifter (less assistance), but the query keeps only
-    // weight > 0, so neither assisted lift appears here at all.
+  it('/reports/personal-records lists the assisted lifts: -9 kg is their record (less assistance), after the loaded bench', async () => {
     const { records } = await getJson('/reports/personal-records');
-    expect(records.map((r: { exerciseName: string }) => r.exerciseName)).toEqual(['Neg Test Bench Press']);
+    expect(records.map((r: { exerciseName: string }) => r.exerciseName)).toEqual([
+      'Neg Test Bench Press',
+      'Neg Test Assisted Lat Pulldown',
+      'Neg Test Assisted Pull-Up',
+    ]);
+    expect(records[0]).toMatchObject({ maxWeightKg: 100 });
+    for (const r of records.slice(1)) {
+      expect(r).toMatchObject({ maxWeightKg: -9, repsAtMax: 8, estimated1RmKg: 0, dateAchieved: dates[2] });
+    }
   });
 
-  it('the workout detail has no PR weight for the assisted lift, so -9 is not a PR over -14 (surprising)', async () => {
+  it('the workout detail gives the assisted lift its best earlier weight as the PR weight (-14 kg, so -9 kg is a PR)', async () => {
     const detail = await getJson('/workouts/9103');
     const byName = new Map<string, { prWeightKg: number | null }>(
       detail.exercises.map((e: { exercise: { name: string }; prWeightKg: number | null }) => [e.exercise.name, e]),
     );
-    expect(byName.get('Neg Test Assisted Lat Pulldown')!.prWeightKg).toBeNull();
-    expect(byName.get('Neg Test Assisted Pull-Up')!.prWeightKg).toBeNull();
+    expect(byName.get('Neg Test Assisted Lat Pulldown')!.prWeightKg).toBe(-14);
+    expect(byName.get('Neg Test Assisted Pull-Up')!.prWeightKg).toBe(-14);
   });
 
   it('a positive lift done only in this workout has no earlier PR weight (the lookup skips the workout itself)', async () => {

@@ -395,7 +395,7 @@ export async function workoutRoutes(app: FastifyInstance) {
         WHERE we.exercise_id IN (${sql.join(exerciseIds.map(eid => sql`${eid}`), sql`, `)})
           AND w.id != ${id}
           AND s.is_warmup = 0
-          AND s.weight_kg > 0
+          AND s.weight_kg <> 0
           AND ${PERFORMED_SET()}
         GROUP BY we.exercise_id
       `);

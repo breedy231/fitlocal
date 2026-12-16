@@ -11,6 +11,7 @@ export interface GeneratedExercise {
   suggestedSets: number;
   suggestedReps: number;
   suggestedWeightKg: number;
+  /** 999 means never done; show as "never". */
   lastPerformedDaysAgo: number;
   isFocus: boolean;
   isCardio: boolean;
@@ -50,6 +51,7 @@ export interface GeneratedAlternative {
   suggestedSets: number;
   suggestedReps: number;
   suggestedWeightKg: number;
+  /** 999 means never done; show as "never". */
   lastPerformedDaysAgo: number;
   isFocus: boolean;
   isCardio: boolean;

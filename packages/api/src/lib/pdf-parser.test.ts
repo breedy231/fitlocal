@@ -97,10 +97,29 @@ describe('parseMASText: exercise rows', () => {
     expect(parseOne('Zebra Press\n4\n12')[0].restSeconds).toBeNull();
   });
 
-  // KNOWN BUG: parseRestSeconds takes the last number and ignores the unit, so
-  // a rest written in minutes comes out as that many SECONDS.
-  it.fails('reads "2 min" rest as 120 seconds', () => {
-    expect(parseOne('Zebra Press\n4\n12\n2 min')[0].restSeconds).toBe(120);
+  it.each([
+    ['2 min', 120],
+    ['2 mins', 120],
+    ['1 minute', 60],
+    ['2 minutes', 120],
+    ['2 Min', 120],
+    ['2min', 120],
+    ['1-2 min', 120],
+    ['1.5 min', 90],
+    ['2.5 minutes', 150],
+    ['60 sec', 60],
+    ['60 secs', 60],
+    ['45 second', 45],
+    ['90 seconds', 90],
+    ['60-90 sec', 90],
+  ])('reads rest "%s" as %i seconds', (cell, seconds) => {
+    expect(parseOne(`Zebra Press\n4\n12\n${cell}`)[0].restSeconds).toBe(seconds);
+  });
+
+  // The row parser only treats a cell as the rest when it names sec or min, so a
+  // bare number or a lone "s"/"m" is ignored there (row parsing is unchanged).
+  it.each(['90', '90 s', '2 m'])('ignores the rest cell "%s" (no sec/min word)', (cell) => {
+    expect(parseOne(`Zebra Press\n4\n12\n${cell}`)[0].restSeconds).toBeNull();
   });
 
   it('joins a parenthesised continuation line onto the name', () => {
@@ -182,13 +201,40 @@ describe('parseMASText: tables and day names', () => {
   });
 
   // Fallback when there are no Exercise/Sets/Reps headers: each "Day N" marker
-  // starts a table. Today the row loop breaks on the very "Day N" line that
-  // started the table, so nothing is ever parsed.
-  it.fails('falls back to "Day N" markers when there are no table headers', () => {
+  // starts a table, and the marker itself is not a row.
+  it('falls back to "Day N" markers when there are no table headers', () => {
     const text = ['Simple Plan Name', 'Day 1', 'Goblet Squat', '3', '10', 'Day 2', 'Walking Lunge', '2', '12'].join('\n');
     const p = parseMASText(text);
     expect(p.days.map((d) => d.name)).toEqual(['Day 1', 'Day 2']);
     expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Goblet Squat']);
     expect(p.days[1].exercises.map((e) => e.name)).toEqual(['Walking Lunge']);
+  });
+
+  // The trailing markers are table starts of their own, but yield no rows.
+  it('fallback: a trailing label block after the last day adds no days', () => {
+    const text = [
+      'Simple Plan Name',
+      'Day 1', 'Goblet Squat', '3', '10',
+      'Day 2', 'Walking Lunge', '2', '12',
+      'Day 1', 'Day 2',
+    ].join('\n');
+    const p = parseMASText(text);
+    expect(p.days.map((d) => d.name)).toEqual(['Day 1', 'Day 2']);
+    expect(p.days.map((d) => d.exercises.map((e) => e.name))).toEqual([['Goblet Squat'], ['Walking Lunge']]);
+  });
+
+  it('fallback: a day with no recognisable rows is omitted', () => {
+    const text = ['Simple Plan Name', 'Day 1', 'Warm up as needed', 'Day 2', 'Walking Lunge', '2', '12'].join('\n');
+    const p = parseMASText(text);
+    expect(p.days).toHaveLength(1);
+    expect(p.days[0].name).toBe('Day 2'); // the omitted day still uses up its label
+    expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Walking Lunge']);
+  });
+
+  it('fallback: a split label after the marker names the day and is not a row', () => {
+    const text = ['Simple Plan Name', 'Day 1', 'Upper A', 'Goblet Squat', '3', '10'].join('\n');
+    const p = parseMASText(text);
+    expect(p.days.map((d) => d.name)).toEqual(['Day 1 — Upper A']);
+    expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Goblet Squat']);
   });
 });

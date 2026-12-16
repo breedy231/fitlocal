@@ -91,10 +91,18 @@ describe('negative set weight: progression suggestion (bodyweight-class assisted
 });
 
 describe('negative set weight: recent weight increases (lean-out one-increase-per-week rule)', () => {
-  it('less assistance is not counted as a weight increase (surprising)', () => {
-    // The query keeps only weight_kg > 0, so -14 -> -9 is invisible to it.
+  it('less assistance counts as a weight increase (-18, -14, -9)', () => {
     const exId = ctx.seedExercise('Assisted Lat Pulldown');
     ctx.seedSessions(exId, history(8));
+    expect(recentWeightIncreaseIds([exId], ctx.db, localDate(), 30).has(exId)).toBe(true);
+  });
+
+  it('more assistance is not a weight increase: -9 then -14', () => {
+    const exId = ctx.seedExercise('Assisted Lat Pulldown');
+    ctx.seedSessions(exId, [
+      { daysAgo: 8, sets: sets(8, -9) },
+      { daysAgo: 1, sets: sets(8, -14) },
+    ]);
     expect(recentWeightIncreaseIds([exId], ctx.db, localDate(), 30).size).toBe(0);
   });
 });

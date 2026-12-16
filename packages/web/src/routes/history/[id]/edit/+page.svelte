@@ -8,6 +8,7 @@
   import { CARDIO_PATTERN } from 'fitlocal-shared';
   import { kgToLbs } from '$lib/workout/weight-units';
   import { editSetBody, setDistanceMiles } from '$lib/workout/edit-set-body';
+  import { parseReps } from '$lib/workout/reps';
 
   interface SetData {
     id: number;
@@ -97,8 +98,11 @@
     }
   }
 
-  function updateReps(set: SetData, repsStr: string) {
-    set.reps = parseInt(repsStr) || 0;
+  // Floors at 0 (the API answers 400 for negative reps). Writes the clamped value
+  // back so a typed "-1" doesn't stay on screen when the stored value is already 0.
+  function updateReps(set: SetData, input: HTMLInputElement) {
+    set.reps = parseReps(input.value);
+    input.value = String(set.reps);
     set.dirty = true;
   }
 
@@ -259,10 +263,11 @@
                   <input
                     type="number"
                     value={set.reps ?? 0}
-                    onchange={(e) => { set.reps = parseInt(e.currentTarget.value) || 0; set.dirty = true; }}
+                    onchange={(e) => updateReps(set, e.currentTarget)}
                     class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
                     placeholder="min"
                     step="1"
+                    min="0"
                   />
                   <input
                     type="number"
@@ -328,8 +333,9 @@
                   <input
                     type="number"
                     value={set.reps ?? 0}
-                    onchange={(e) => updateReps(set, e.currentTarget.value)}
+                    onchange={(e) => updateReps(set, e.currentTarget)}
                     class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
+                    min="0"
                   />
                   <input
                     type="number"

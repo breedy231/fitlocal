@@ -9,6 +9,9 @@ interface CacheEntry<T = unknown> {
 const cache = new Map<string, CacheEntry>();
 const MAX_ENTRIES = 100;
 const inflight = new Map<string, Promise<unknown>>();
+// Requests that invalidateCache cancelled while they were in flight. Their
+// responses predate the write, so they must not reach the cache or the page.
+const superseded = new WeakSet<Promise<unknown>>();
 // Active refreshers: path → doFetch callback, so invalidateCache can trigger re-fetches
 const refreshers = new Map<string, () => void>();
 
@@ -73,15 +76,20 @@ export function cachedGet<T>(path: string): { data: T | null; loading: boolean; 
 
   const doFetch = () => {
     // Deduplicate concurrent requests to the same path
-    let promise = inflight.get(path) as Promise<T> | undefined;
-    if (!promise) {
-      promise = api<T>(path);
-      inflight.set(path, promise);
-      promise.finally(() => inflight.delete(path));
+    let mine = inflight.get(path) as Promise<T> | undefined;
+    if (!mine) {
+      const started = api<T>(path);
+      mine = started;
+      inflight.set(path, started);
+      // Both handlers, not .finally: a failed request must still clear the
+      // in-flight entry, and .finally's derived promise would reject unhandled.
+      // Only clear our own entry: invalidateCache may have replaced it.
+      const clean = () => { if (inflight.get(path) === started) inflight.delete(path); };
+      started.then(clean, clean);
     }
-
-    promise
+    mine
       .then((result) => {
+        if (superseded.has(mine)) return; // predates a write; the newer request wins
         evictOldest();
         cache.set(path, { data: result, timestamp: Date.now() });
         state.data = result;
@@ -90,7 +98,24 @@ export function cachedGet<T>(path: string): { data: T | null; loading: boolean; 
         // Network error — keep stale data if we have it
       })
       .finally(() => {
-        state.loading = false;
+        if (!superseded.has(mine)) {
+          state.loading = false;
+          return;
+        }
+        // Superseded: wait for the replacement (and any replacement of that),
+        // then take whatever was cached. This instance may not be the one
+        // invalidateCache refreshes, so nothing else would update it.
+        const settle = () => {
+          const next = inflight.get(path);
+          if (next) {
+            next.then(settle, settle);
+            return;
+          }
+          const entry = cache.get(path) as CacheEntry<T> | undefined;
+          if (entry) state.data = entry.data;
+          state.loading = false;
+        };
+        settle();
       });
   };
 
@@ -114,6 +139,14 @@ export function cachedGet<T>(path: string): { data: T | null; loading: boolean; 
  * Invalidate cache entries matching a path prefix.
  */
 export function invalidateCache(pathPrefix: string) {
+  // A GET still in flight started before this write. Mark it superseded and
+  // forget it, so the refreshes below start a new request instead of joining it.
+  for (const [key, promise] of inflight) {
+    if (key.startsWith(pathPrefix)) {
+      superseded.add(promise);
+      inflight.delete(key);
+    }
+  }
   for (const key of cache.keys()) {
     if (key.startsWith(pathPrefix)) {
       cache.delete(key);

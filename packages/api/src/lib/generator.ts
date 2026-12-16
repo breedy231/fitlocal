@@ -192,6 +192,8 @@ const ANTAGONIST_PAIRS: [string, string][] = [
 interface ScoredExercise extends ExerciseRow {
   score: number;
   daysSince: number;
+  /** No performed set on record. `daysSince` is then NEVER_DONE_DAYS, for ranking only. */
+  neverDone: boolean;
   muscles: string[];
 }
 
@@ -222,17 +224,25 @@ function batchLastPerformed(exerciseIds: number[], db: DB): Map<number, string> 
  */
 export const NEVER_DONE_DAYS = 7;
 
+/**
+ * The `lastPerformedDaysAgo` value the response carries for an exercise with no
+ * history. The web shows it as "never" (web/src/lib/days-ago.ts). Ranking still
+ * uses NEVER_DONE_DAYS; only the reported field uses this.
+ */
+export const NO_HISTORY_DAYS_AGO = 999;
+
 function scoreExercisesWithDates(candidates: ExerciseRow[], lastDates: Map<number, string>): ScoredExercise[] {
   const now = Date.now();
   return candidates.map(e => {
     const lastDate = lastDates.get(e.id);
+    const neverDone = !lastDate;
     let daysSince = NEVER_DONE_DAYS;
     if (lastDate) {
       daysSince = (now - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24);
     }
     const score = Math.min(1, daysSince / 7);
     const muscles = getMusclesForExercise(e.name);
-    return { ...e, score, daysSince, muscles };
+    return { ...e, score, daysSince, neverDone, muscles };
   });
 }
 
@@ -508,7 +518,7 @@ export function generateWorkout(dayType: string, equipment: string[] | null, db:
       suggestedSets: isCardio ? 1 : suggestedSets,
       suggestedReps: isCardio ? 1 : suggestedReps,
       suggestedWeightKg: isCardio ? 0 : suggestedWeightKg,
-      lastPerformedDaysAgo: Math.round(e.daysSince * 10) / 10,
+      lastPerformedDaysAgo: e.neverDone ? NO_HISTORY_DAYS_AGO : Math.round(e.daysSince * 10) / 10,
       isFocus: false,
       isCardio,
       restSeconds: e.rest_seconds ?? 60,
@@ -650,7 +660,7 @@ export function generateFromProgram(
       suggestedSets: isCardio ? 1 : suggestedSets,
       suggestedReps: isCardio ? 1 : suggestedReps,
       suggestedWeightKg: isCardio ? 0 : suggestedWeightKg,
-      lastPerformedDaysAgo: Math.round(daysSince * 10) / 10,
+      lastPerformedDaysAgo: lastDate ? Math.round(daysSince * 10) / 10 : NO_HISTORY_DAYS_AGO,
       isFocus: false,
       isCardio,
       restSeconds: pe.restSeconds ?? row.rest_seconds ?? 60,

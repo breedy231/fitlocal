@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, NEVER_DONE_DAYS, type ProgramExerciseInput } from '../lib/generator.js';
+import { generateWorkout, generateFromProgram, cardioDurationSecFor, DAY_TYPE_MUSCLES, NEVER_DONE_DAYS, NO_HISTORY_DAYS_AGO, type ProgramExerciseInput } from '../lib/generator.js';
 import { computeProgressionBatch } from '../lib/progression.js';
 import { getMusclesForExercise } from '../lib/recovery.js';
 import { matchesEquipment, normalizeAvailableEquipment } from '../lib/equipment-match.js';
@@ -11,9 +11,6 @@ import { getTrainingMode } from '../lib/training-mode.js';
 import { localDate, addDays } from '../lib/session-window.js';
 import { parseStringList } from '../lib/json-list.js';
 import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
-
-/** `lastPerformedDaysAgo` for an exercise with no history; the web shows 999+ as "never". */
-const NO_HISTORY_DAYS_AGO = 999;
 
 // Resolve equipment filter: profileId takes priority, then legacy equipment param
 function resolveEquipment(profileId?: string, equipment?: string): string[] | null {

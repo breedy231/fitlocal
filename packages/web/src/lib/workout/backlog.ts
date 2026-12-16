@@ -26,7 +26,7 @@ const wholeNumber = (v: unknown): number => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** UI lbs become kg at the boundary; blank or negative inputs become 0. */
+/** UI lbs become kg at the boundary; blank inputs become 0; negative is an assisted lift. */
 export function buildBacklogRequest(date: string, clientKey: string, exercises: BacklogFormExercise[]): BacklogRequest {
   return {
     date,
@@ -35,7 +35,7 @@ export function buildBacklogRequest(date: string, clientKey: string, exercises: 
       exerciseId: ex.exerciseId,
       sets: ex.sets.map((set) => {
         const lbs = Number(set.weightLbs);
-        return { reps: wholeNumber(set.reps), weightKg: Number.isFinite(lbs) && lbs > 0 ? lbs * KG_PER_LB : 0 };
+        return { reps: wholeNumber(set.reps), weightKg: Number.isFinite(lbs) ? lbs * KG_PER_LB : 0 };
       }),
     })),
   };
