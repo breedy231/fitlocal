@@ -61,7 +61,7 @@ export const backlogWorkoutBody = {
               additionalProperties: false,
               properties: {
                 reps: { type: ['integer', 'null'], minimum: 0 },
-                weightKg: { type: ['number', 'null'], minimum: 0 },
+                weightKg: { type: ['number', 'null'] },
                 isWarmup: { type: ['boolean', 'null'] },
               },
             },

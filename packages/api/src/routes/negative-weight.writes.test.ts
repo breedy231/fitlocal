@@ -105,10 +105,8 @@ describe('negative set weight: write paths that accept it', () => {
   });
 });
 
-describe('negative set weight: write paths that refuse it', () => {
-  it('POST /workouts/backlog rejects -18 kg with a 400 (surprising)', async () => {
-    // lib/backlog.ts gives weightKg `minimum: 0`, so an assisted lift cannot be
-    // back-logged even though every other write path accepts it.
+describe('negative set weight: back-log accepts it too', () => {
+  it('POST /workouts/backlog stores -18 kg as a completed set', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/workouts/backlog',
@@ -118,7 +116,11 @@ describe('negative set weight: write paths that refuse it', () => {
         exercises: [{ exerciseId: EX_ID, sets: [{ reps: 8, weightKg: -18 }] }],
       },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(201);
+    const set = sqlite
+      .prepare('SELECT s.weight_kg, s.completed FROM sets s JOIN workout_exercises we ON we.id = s.workout_exercise_id WHERE we.workout_id = ?')
+      .get(res.json().id) as { weight_kg: number; completed: number };
+    expect(set).toEqual({ weight_kg: -18, completed: 1 });
   });
 
   it('POST /workouts/backlog accepts 0 kg (the boundary)', async () => {

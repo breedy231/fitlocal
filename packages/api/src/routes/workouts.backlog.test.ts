@@ -86,6 +86,15 @@ describe('POST /workouts/backlog', () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it('a negative (assisted) weight retried under one key is a duplicate with the same id', async () => {
+    const assisted = (key: string) => ({ date: '2026-01-10', clientKey: key, exercises: [{ exerciseId: exA, sets: [{ reps: 8, weightKg: -13.6 }] }] });
+    const first = await post(assisted('key-assist-001'));
+    expect(first.statusCode).toBe(201);
+    const again = await post(assisted('key-assist-001'));
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ id: first.json().id, duplicate: true });
+  });
+
   it('same key with an EDITED body is a conflict: nothing is written and the edit is not silently dropped', async () => {
     const first = (await post(body('key-edit-00001'))).json();
     const before = snapshot();

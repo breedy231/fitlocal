@@ -6,7 +6,6 @@
 - packages/api/src/lib/pdf-parser.ts:156 when a PDF has no Exercise/Sets/Reps headers the Day N fallback starts each table AT the "Day N" line, and the row loop breaks on that line, so no days are parsed; pinned with it.fails in pdf-parser.test.ts.
 - packages/web/src/lib/api-cache.svelte.ts:77 doFetch joins an in-flight request for the path, so invalidateCache during an in-flight GET re-uses the pre-write response and caches it for the full TTL; pinned with it.fails in api-cache.test.ts.
 - packages/web/src/routes/history/[id]/edit/+page.svelte:101 and :262 `parseInt(...) || 0` has no floor; since spec 44 a typed "-1" makes the save PATCH answer 400 and the page shows "Failed to save changes". Use `Math.max(0, parseInt(...) || 0)` like SetRow.svelte:91 (also history/new/+page.svelte:158 binds reps unclamped).
-- packages/api/src/lib/backlog.ts:64 back-log body has `weightKg: minimum: 0`, so an assisted lift (negative kg) can't be back-logged though every other set write path accepts it.
 - packages/api/src/routes/reports.ts:302 /reports/volume sums reps*weight_kg, so assisted sets subtract: a workout's total can shrink or go negative.
 - packages/api/src/routes/reports.ts:429 and :473 exercise-progression sessionVolume is negative for an assisted lift.
 - packages/api/src/routes/reports.ts:763 /reports/summary totalVolumeKg can be negative once assisted sets outweigh the rest.
