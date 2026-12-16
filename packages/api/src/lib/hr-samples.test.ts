@@ -34,7 +34,7 @@ describe('coerceBpm', () => {
     expect(coerceBpm('.')).toBeNull();
   });
 
-  // Documents today's behavior of the `-?[\d.]+` match; parseSamples drops
+  // Documents that the sign is kept; parseSamples drops
   // anything <= 0 so a negative never reaches storage.
   it('keeps the sign of a negative string (parseSamples drops it later)', () => {
     expect(coerceBpm('-5')).toBe(-5);
@@ -44,10 +44,19 @@ describe('coerceBpm', () => {
     expect(coerceBpm('120-130')).toBe(120);
   });
 
-  // KNOWN BUG: the `-?[\d.]+` match accepts "1.2.3", parseFloat reads 1.2, and
-  // a malformed value becomes a plausible bpm of 1 that passes the > 0 filter.
-  it.fails('returns null for a malformed number like "1.2.3"', () => {
-    expect(coerceBpm('1.2.3')).toBeNull();
+  it.each(['1.2.3', '1..2', '-1.2.3', 'v1.2.3', '145..', '1.2.3 bpm'])('returns null for a malformed number like "%s"', (s) => {
+    expect(coerceBpm(s)).toBeNull();
+  });
+
+  it('skips a malformed token and takes the first well-formed number after it', () => {
+    expect(coerceBpm('1.2.3 145')).toBe(145);
+  });
+
+  it('accepts a number with a trailing period or a leading decimal point', () => {
+    expect(coerceBpm('145.')).toBe(145);
+    expect(coerceBpm('145 bpm.')).toBe(145);
+    expect(coerceBpm('.5')).toBe(1);
+    expect(coerceBpm('72.5')).toBe(73);
   });
 });
 
@@ -145,6 +154,19 @@ describe('parseSamples', () => {
       { t: iso(2), bpm: 100 },
     ]);
     expect(out).toEqual([{ ms: T0 + 2000, iso: iso(2), bpm: 100 }]);
+  });
+
+  it('drops a row with a malformed bpm and keeps the others', () => {
+    const out = parseSamples([
+      { t: iso(0), bpm: 100 },
+      { t: iso(1), bpm: '1.2.3' },
+      { t: iso(2), bpm: '1..2' },
+      { t: iso(3), bpm: '110 bpm' },
+    ]);
+    expect(out).toEqual([
+      { ms: T0, iso: iso(0), bpm: 100 },
+      { ms: T0 + 3000, iso: iso(3), bpm: 110 },
+    ]);
   });
 
   it('sorts by time when the input is out of order', () => {

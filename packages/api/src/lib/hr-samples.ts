@@ -14,12 +14,17 @@ export const MAX_ACTIVE_WINDOW_MS = 6 * 60 * 60_000;
 
 export interface ParsedSample { ms: number; iso: string; bpm: number; }
 
+// A bpm number: a well-formed number only. The lookbehind/lookahead stop a
+// number being read out of the front or middle of a longer digit/dot run, so
+// "1.2.3" and "1..2" are malformed and skipped, not read as 1.2 or 1.
+const BPM_NUMBER = /(?<![\d.])-?(?:\d+(?:\.\d+)?|\.\d+)(?!\d|\.[\d.])/;
+
 // Pull a bpm out of a number or a string that may carry units ("145 count/min",
-// "145 bpm", "145.0").
+// "145 bpm", "145.0"). Takes the first well-formed number in the string.
 export function coerceBpm(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v) : null;
   if (typeof v === 'string') {
-    const m = v.match(/-?[\d.]+/);
+    const m = v.match(BPM_NUMBER);
     if (m) { const n = Math.round(parseFloat(m[0])); return Number.isFinite(n) ? n : null; }
   }
   return null;
