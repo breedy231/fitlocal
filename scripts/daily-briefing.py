@@ -502,6 +502,12 @@ def rule_based_recommendation(rec, dl, layoff_days=None, injury=None, reentry=No
     return f"{todo}{caveat}{deload}"
 
 
+# The Anthropic Console's spending limit for the key's account answers HTTP 400 with this text until
+# the 1st of next month. Other jobs share the account, so it can trip on any day late in the month.
+API_LIMIT_TEXT = "reached your specified API usage limits"
+CLAUDE_STATE = {"limit": False}
+
+
 def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=None, layoff_days=None, reentry=None,
                           leanout_line=None, goal=None):
     """Coaching rec from the Claude API (claude-sonnet-5-5). Returns clean prose, or None
@@ -612,7 +618,13 @@ def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=No
         with urllib.request.urlopen(req, timeout=CLAUDE_TIMEOUT) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        print(f"WARN: claude call failed (HTTP {e.code}): {e.read()[:300]}; using fallback", file=sys.stderr)
+        detail = e.read()[:300]
+        if API_LIMIT_TEXT.encode() in detail:
+            # The API account's monthly spending limit: a known state until the 1st, not a breakage.
+            CLAUDE_STATE["limit"] = True
+            print("NOTE: API spending limit reached for this month; using the rule-based rec", file=sys.stderr)
+            return None
+        print(f"WARN: claude call failed (HTTP {e.code}): {detail}; using fallback", file=sys.stderr)
         return None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         print(f"WARN: claude call failed ({e}); using fallback", file=sys.stderr)
@@ -906,7 +918,7 @@ def main():
     problems = []
     if missing:
         problems.append(f"FitLocal API data unavailable: {', '.join(missing)}")
-    if not claude_rec:
+    if not claude_rec and not CLAUDE_STATE["limit"]:
         problems.append("Claude recommendation failed, rule-based fallback used")
     if sync_error:
         problems.append(sync_error)
