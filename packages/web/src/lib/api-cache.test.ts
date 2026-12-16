@@ -345,6 +345,19 @@ describe('invalidateCache', () => {
     expect(callsFor('/workouts')).toBe(3);
   });
 
+  it('if the replacement request fails, the on-screen instance keeps its pre-write data and stops loading', async () => {
+    const r = await prime('/workouts', { v: 'old' });
+    const older = deferred<{ v: string }>();
+    const replacement = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(older.promise).mockReturnValueOnce(replacement.promise);
+    r.refresh(); // an older request is in flight
+    mod.invalidateCache('/workouts'); // supersedes it and starts the replacement
+    replacement.reject(new Error('offline'));
+    await flush();
+    expect(r.data).toEqual({ v: 'old' });
+    expect(r.loading).toBe(false);
+  });
+
   it('does not touch in-flight requests for paths outside the prefix', async () => {
     const other = deferred<{ v: string }>();
     apiMock.mockReturnValueOnce(other.promise);
