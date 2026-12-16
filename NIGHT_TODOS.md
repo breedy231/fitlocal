@@ -24,3 +24,4 @@
 - packages/api/src/routes/reports.ts:574 /reports/exercise-1rm-history keeps only weight_kg > 0 (and drops zero e1RM), so an assisted lift has no e1RM chart.
 - packages/api/src/routes/reports.ts:430 and :474 exercise-progression series report estimated1RmKg 0 for every session of an assisted lift.
 - packages/api/src/routes/recovery.ts:90 /training-load keeps only weight_kg > 0, so assisted sets add no training load.
+- packages/web/src/lib/api-cache.svelte.ts:16 refreshers is keyed by path, so only the last cachedGet instance per path is refetched; a per-path subscriber set would remove the adopt-from-cache workaround in doFetch (spec 50 review)

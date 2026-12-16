@@ -232,11 +232,9 @@ describe('invalidateCache', () => {
     expect(r.data).toEqual({ v: 2 });
   });
 
-  // KNOWN BUG: doFetch joins an in-flight request for the same path. If a
-  // mutation invalidates the path while an older GET is still in flight, the
-  // refresh re-uses that older request, whose response predates the write, and
-  // the stale body is cached for the full TTL.
-  it.fails('starts a new request when invalidated while a fetch is in flight', async () => {
+  // A write that lands while an older GET is in flight must not be answered by
+  // that older GET: its body predates the write.
+  it('starts a new request when invalidated while a fetch is in flight', async () => {
     const first = deferred<{ v: string }>();
     apiMock.mockReturnValueOnce(first.promise);
     mod.cachedGet('/workouts');
@@ -244,6 +242,118 @@ describe('invalidateCache', () => {
     apiMock.mockReturnValueOnce(new Promise(() => {}));
     mod.invalidateCache('/workouts');
     expect(callsFor('/workouts')).toBe(2);
+  });
+
+  it('keeps the new data when the superseded request resolves after it', async () => {
+    const oldReq = deferred<{ v: string }>();
+    const newReq = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(oldReq.promise).mockReturnValueOnce(newReq.promise);
+    const r = mod.cachedGet<{ v: string }>('/workouts');
+
+    mod.invalidateCache('/workouts');
+    newReq.resolve({ v: 'new' });
+    await flush();
+    expect(r.data).toEqual({ v: 'new' });
+    expect(r.loading).toBe(false);
+
+    oldReq.resolve({ v: 'old' });
+    await flush();
+    expect(r.data).toEqual({ v: 'new' });
+    expect(r.loading).toBe(false);
+    // A fresh reader gets the new value from the cache, with no extra fetch.
+    expect(mod.cachedGet<{ v: string }>('/workouts').data).toEqual({ v: 'new' });
+    expect(callsFor('/workouts')).toBe(2);
+  });
+
+  it('drops the superseded response when it resolves first; the cache ends with the new one', async () => {
+    const oldReq = deferred<{ v: string }>();
+    const newReq = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(oldReq.promise).mockReturnValueOnce(newReq.promise);
+    const r = mod.cachedGet<{ v: string }>('/workouts');
+
+    mod.invalidateCache('/workouts');
+    oldReq.resolve({ v: 'old' });
+    await flush();
+    // Dropped: nothing cached, nothing shown, and still loading (the new request is pending).
+    expect(r.data).toBeNull();
+    expect(r.loading).toBe(true);
+
+    newReq.resolve({ v: 'new' });
+    await flush();
+    expect(r.data).toEqual({ v: 'new' });
+    expect(r.loading).toBe(false);
+    expect(mod.cachedGet<{ v: string }>('/workouts').data).toEqual({ v: 'new' });
+    expect(callsFor('/workouts')).toBe(2);
+  });
+
+  it('a superseded request that fails does not clear the newer request from the in-flight map', async () => {
+    const oldReq = deferred<{ v: string }>();
+    const newReq = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(oldReq.promise).mockReturnValueOnce(newReq.promise);
+    mod.cachedGet('/workouts');
+    mod.invalidateCache('/workouts');
+
+    oldReq.reject(new Error('offline'));
+    await flush();
+    // The new request is still in flight, so a refresh joins it instead of calling api again.
+    const r2 = mod.cachedGet<{ v: string }>('/workouts');
+    expect(callsFor('/workouts')).toBe(2);
+
+    newReq.resolve({ v: 'new' });
+    await flush();
+    expect(r2.data).toEqual({ v: 'new' });
+  });
+
+  it('an earlier instance whose request was superseded ends up with the new data', async () => {
+    const oldReq = deferred<{ v: string }>();
+    const newReq = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(oldReq.promise).mockReturnValueOnce(newReq.promise);
+    const a = mod.cachedGet<{ v: string }>('/workouts');
+    const b = mod.cachedGet<{ v: string }>('/workouts'); // joins the first request
+    mod.invalidateCache('/workouts'); // refreshes b only (last registered)
+
+    oldReq.resolve({ v: 'old' });
+    newReq.resolve({ v: 'new' });
+    await flush();
+    expect(b.data).toEqual({ v: 'new' });
+    expect(a.data).toEqual({ v: 'new' });
+    expect(a.loading).toBe(false);
+  });
+
+  it('two invalidations in a row: every instance ends with the newest data and is not loading', async () => {
+    const r1 = deferred<{ v: string }>();
+    const r2 = deferred<{ v: string }>();
+    const r3 = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(r1.promise).mockReturnValueOnce(r2.promise).mockReturnValueOnce(r3.promise);
+    const a = mod.cachedGet<{ v: string }>('/workouts');
+    const b = mod.cachedGet<{ v: string }>('/workouts');
+    mod.invalidateCache('/workouts'); // r1 superseded, r2 starts
+    r1.resolve({ v: 'one' });
+    await flush();
+    mod.invalidateCache('/workouts'); // r2 superseded, r3 starts
+    r2.resolve({ v: 'two' });
+    await flush();
+    expect(a.data).toBeNull();
+    expect(a.loading).toBe(true);
+
+    r3.resolve({ v: 'three' });
+    await flush();
+    expect(a.data).toEqual({ v: 'three' });
+    expect(a.loading).toBe(false);
+    expect(b.data).toEqual({ v: 'three' });
+    expect(b.loading).toBe(false);
+    expect(callsFor('/workouts')).toBe(3);
+  });
+
+  it('does not touch in-flight requests for paths outside the prefix', async () => {
+    const other = deferred<{ v: string }>();
+    apiMock.mockReturnValueOnce(other.promise);
+    const r = mod.cachedGet<{ v: string }>('/exercises');
+    mod.invalidateCache('/workouts');
+    expect(callsFor('/exercises')).toBe(1);
+    other.resolve({ v: 'x' });
+    await flush();
+    expect(r.data).toEqual({ v: 'x' });
   });
 });
 
