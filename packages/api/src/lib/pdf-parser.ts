@@ -148,6 +148,9 @@ export function parseMASText(text: string): ParsedProgram {
   for (let t = 0; t < tableStarts.length; t++) {
     let i = tableStarts[t];
 
+    // A fallback table starts AT its "Day N" marker, which is not a row.
+    if (DAY_LABEL.test(lines[i])) i++;
+
     // Skip past the header lines (Exercise, Sets, Reps)
     while (i < lines.length && /^(Exercise|Sets|Reps|Rep Goal|Rest|Total)$/i.test(lines[i])) {
       i++;

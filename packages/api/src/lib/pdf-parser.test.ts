@@ -201,13 +201,40 @@ describe('parseMASText: tables and day names', () => {
   });
 
   // Fallback when there are no Exercise/Sets/Reps headers: each "Day N" marker
-  // starts a table. Today the row loop breaks on the very "Day N" line that
-  // started the table, so nothing is ever parsed.
-  it.fails('falls back to "Day N" markers when there are no table headers', () => {
+  // starts a table, and the marker itself is not a row.
+  it('falls back to "Day N" markers when there are no table headers', () => {
     const text = ['Simple Plan Name', 'Day 1', 'Goblet Squat', '3', '10', 'Day 2', 'Walking Lunge', '2', '12'].join('\n');
     const p = parseMASText(text);
     expect(p.days.map((d) => d.name)).toEqual(['Day 1', 'Day 2']);
     expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Goblet Squat']);
     expect(p.days[1].exercises.map((e) => e.name)).toEqual(['Walking Lunge']);
+  });
+
+  // The trailing markers are table starts of their own, but yield no rows.
+  it('fallback: a trailing label block after the last day adds no days', () => {
+    const text = [
+      'Simple Plan Name',
+      'Day 1', 'Goblet Squat', '3', '10',
+      'Day 2', 'Walking Lunge', '2', '12',
+      'Day 1', 'Day 2',
+    ].join('\n');
+    const p = parseMASText(text);
+    expect(p.days.map((d) => d.name)).toEqual(['Day 1', 'Day 2']);
+    expect(p.days.map((d) => d.exercises.map((e) => e.name))).toEqual([['Goblet Squat'], ['Walking Lunge']]);
+  });
+
+  it('fallback: a day with no recognisable rows is omitted', () => {
+    const text = ['Simple Plan Name', 'Day 1', 'Warm up as needed', 'Day 2', 'Walking Lunge', '2', '12'].join('\n');
+    const p = parseMASText(text);
+    expect(p.days).toHaveLength(1);
+    expect(p.days[0].name).toBe('Day 2'); // the omitted day still uses up its label
+    expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Walking Lunge']);
+  });
+
+  it('fallback: a split label after the marker names the day and is not a row', () => {
+    const text = ['Simple Plan Name', 'Day 1', 'Upper A', 'Goblet Squat', '3', '10'].join('\n');
+    const p = parseMASText(text);
+    expect(p.days.map((d) => d.name)).toEqual(['Day 1 — Upper A']);
+    expect(p.days[0].exercises.map((e) => e.name)).toEqual(['Goblet Squat']);
   });
 });
