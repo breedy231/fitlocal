@@ -505,7 +505,30 @@ def rule_based_recommendation(rec, dl, layoff_days=None, injury=None, reentry=No
 # The Anthropic Console's spending limit for the key's account answers HTTP 400 with this text until
 # the 1st of next month. Other jobs share the account, so it can trip on any day late in the month.
 API_LIMIT_TEXT = "reached your specified API usage limits"
-CLAUDE_STATE = {"limit": False}
+CLAUDE_STATE = {"limit": False, "via": "api"}
+# When the API account is over its limit, the same prompt goes to Claude on the Claude Code login
+# (the Max subscription) through this shared helper; it never uses the API key.
+CLAUDE_LOGIN = os.path.expanduser("~/Projects/home-ai/scripts/claude-login.py")
+
+
+def claude_login(prompt):
+    """The prompt's answer from Claude on the subscription login, or None."""
+    if not os.path.exists(CLAUDE_LOGIN):
+        print(f"WARN: {CLAUDE_LOGIN} missing; using fallback", file=sys.stderr)
+        return None
+    try:
+        r = subprocess.run(
+            ["/usr/bin/python3", CLAUDE_LOGIN, "--model", CLAUDE_MODEL],
+            input=prompt, capture_output=True, text=True, timeout=360,
+        )
+    except subprocess.TimeoutExpired:
+        print("WARN: subscription call timed out; using fallback", file=sys.stderr)
+        return None
+    if r.returncode != 0:
+        print(f"WARN: subscription call failed: {r.stderr.strip()[-300:]}; using fallback", file=sys.stderr)
+        return None
+    CLAUDE_STATE["via"] = "subscription"
+    return r.stdout
 
 
 def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=None, layoff_days=None, reentry=None,
@@ -622,8 +645,8 @@ def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=No
         if API_LIMIT_TEXT.encode() in detail:
             # The API account's monthly spending limit: a known state until the 1st, not a breakage.
             CLAUDE_STATE["limit"] = True
-            print("NOTE: API spending limit reached for this month; using the rule-based rec", file=sys.stderr)
-            return None
+            print("NOTE: API spending limit reached for this month; asking Claude on the subscription", file=sys.stderr)
+            return clean_rec(claude_login(prompt))
         print(f"WARN: claude call failed (HTTP {e.code}): {detail}; using fallback", file=sys.stderr)
         return None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -636,10 +659,16 @@ def claude_recommendation(rec, dl, tl, cut_line, injury=None, session_summary=No
     if data.get("stop_reason") in ("refusal", "max_tokens"):
         print(f"WARN: claude stop_reason={data.get('stop_reason')}; using fallback", file=sys.stderr)
         return None
-    text = "".join(
+    return clean_rec("".join(
         block.get("text", "") for block in data.get("content", []) if block.get("type") == "text"
-    ).strip()
-    text = " ".join(text.split())
+    ))
+
+
+def clean_rec(text):
+    """2-3 sentences of the model's answer, or None if there is nothing usable."""
+    if not text:
+        return None
+    text = " ".join(text.strip().split())
     # Enforce the 2-3 sentence contract even if the model runs long.
     sentences = re.split(r"(?<=[.!?])\s+", text)
     if len(sentences) > 3:
@@ -838,7 +867,11 @@ def main():
                                        leanout_line=leanout_line,
                                        goal=(leanout_status or {}).get("goal"))
     rec_text = claude_rec or rule_based_recommendation(rec, dl, layoff_days, injury, reentry)
-    rec_source = "Claude Sonnet 5.5" if claude_rec else "rule-based fallback"
+    rec_source = (
+        ("Claude Sonnet 5.5" + (" (subscription)" if CLAUDE_STATE["via"] == "subscription" else ""))
+        if claude_rec
+        else "rule-based fallback"
+    )
 
     today = datetime.date.today()
     fname = f"Daily Briefing {today.month}-{today.day}-{str(today.year)[2:]}.md"
@@ -918,8 +951,12 @@ def main():
     problems = []
     if missing:
         problems.append(f"FitLocal API data unavailable: {', '.join(missing)}")
-    if not claude_rec and not CLAUDE_STATE["limit"]:
-        problems.append("Claude recommendation failed, rule-based fallback used")
+    if not claude_rec:
+        problems.append(
+            "API over its spending limit and the subscription call failed too; rule-based fallback used"
+            if CLAUDE_STATE["limit"]
+            else "Claude recommendation failed, rule-based fallback used"
+        )
     if sync_error:
         problems.append(sync_error)
     if problems:
