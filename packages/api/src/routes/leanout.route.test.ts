@@ -96,3 +96,27 @@ describe('GET /leanout-status runsThisWeek (spec 29)', () => {
     expect(body.runsThisWeek).toBeNull();
   });
 });
+
+describe('GET /leanout-status lift retention: assisted lifts (spec 59)', () => {
+  // An assisted lift (negative weight) has no e1RM, so it never becomes a lift
+  // session; a loaded lift with the same session pattern does. (The SQL filter
+  // and the zero e1RM both keep it out, so this pins the outcome, not one clause.)
+  it('an assisted-only lift adds no lift session; a loaded lift with the same dates does', async () => {
+    const today = localDate();
+    const addLift = (name: string, kg: number) => {
+      dbRef.run(sql`INSERT INTO exercises (name) VALUES (${name})`);
+      for (const daysAgo of [20, 3]) {
+        dbRef.run(sql`INSERT INTO workouts (date) VALUES (${addDays(today, -daysAgo)})`);
+        dbRef.run(sql`INSERT INTO workout_exercises (workout_id, exercise_id, display_order)
+                      VALUES ((SELECT MAX(id) FROM workouts), (SELECT id FROM exercises WHERE name = ${name}), 0)`);
+        dbRef.run(sql`INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed)
+                      VALUES ((SELECT MAX(id) FROM workout_exercises), 8, ${kg}, 0, 1)`);
+      }
+    };
+    addLift('Spec59 Assisted Pull-Up', -18);
+    addLift('Spec59 Loaded Row', 60);
+
+    const { lifts } = await status();
+    expect(lifts.map((l: { name: string }) => l.name)).toEqual(['Spec59 Loaded Row']);
+  });
+});

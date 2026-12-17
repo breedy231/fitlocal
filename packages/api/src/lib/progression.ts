@@ -300,6 +300,7 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
   if (targetMuscles.length === 0) return 0;
 
   // Find recent working weights for exercises sharing primary muscles
+  // Assisted (negative) sets are left out on purpose: see Specs/59.
   const rows = db.all<StrengthRow>(sql`
     SELECT e.name as exercise_name, s.weight_kg
     FROM sets s

@@ -433,6 +433,7 @@ export async function reportRoutes(app: FastifyInstance) {
         return { exerciseName: exercise.name, dataPoints: [] };
       }
 
+      // Assisted (negative) sets are left out on purpose: see Specs/59.
       const rows = db.all(sql`
         SELECT
           w.date,
@@ -476,6 +477,7 @@ export async function reportRoutes(app: FastifyInstance) {
 
       const pointsByExercise = new Map<number, ExerciseDataPoint[]>();
       if (weightIds.length > 0) {
+        // Assisted (negative) sets are left out on purpose: see Specs/59.
         const rows = db.all(sql`
           SELECT
             we.exercise_id as exerciseId,
@@ -580,6 +582,7 @@ export async function reportRoutes(app: FastifyInstance) {
       return { exerciseName: exercise.name, dataPoints: [] };
     }
 
+    // Assisted (negative) sets are left out on purpose: see Specs/59.
     const rows = db.all(sql`
       SELECT
         w.date,
@@ -702,6 +705,7 @@ export async function reportRoutes(app: FastifyInstance) {
     if (!bodyWeightKg) return { bodyWeightKg: null, exercises: [] };
 
     // Get best estimated 1RM per exercise
+    // Assisted (negative) sets are left out on purpose: see Specs/59.
     const rows = db.all(sql`
       SELECT
         e.id,

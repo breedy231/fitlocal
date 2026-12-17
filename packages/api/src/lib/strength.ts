@@ -1,6 +1,9 @@
 /**
  * Epley formula for estimated 1-rep max.
  * Caps reps input at 12 to avoid overestimation with high-rep sets.
+ *
+ * A weight of 0 or less (an assisted lift logs a negative weight) has no 1RM and
+ * returns 0, on purpose (Brendan, 2026-12-15).
  */
 export function epley1RM(weightKg: number, reps: number): number {
   if (weightKg <= 0 || reps <= 0) return 0;
@@ -18,6 +21,9 @@ export function epley1RM(weightKg: number, reps: number): number {
  * reps = 1, else weight * (1 + min(reps, 12) / 30).
  * NULL weight or NULL reps yields NULL (not 0), matching the old inline SQL,
  * so MAX() ignores such rows instead of treating them as a zero lift.
+ *
+ * A weight of 0 or less (an assisted lift logs a negative weight) has no 1RM and
+ * yields 0, on purpose (Brendan, 2026-12-15).
  *
  * Keep in sync with epley1RM(); strength.sql.test.ts asserts parity.
  */
