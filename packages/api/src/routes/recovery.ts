@@ -79,6 +79,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
   // Training load: 28-day EWMA of daily workout volume
   app.get('/training-load', async () => {
     // Get daily volume for the last 56 days (28 for current EWMA, 28 more for baseline)
+    // Assisted (negative) sets are left out on purpose: see Specs/59.
     const rows = db.all<{ workout_date: string; volume: number; effort: number | null }>(sql`
       SELECT w.date as workout_date,
         SUM(s.reps * s.weight_kg * COALESCE(s.multiplier, 1.0)) as volume,

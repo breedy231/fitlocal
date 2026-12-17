@@ -163,6 +163,44 @@ describe('computeProgression', () => {
   });
 });
 
+describe('estimateWeightForNewExercise: assisted sets (spec 59)', () => {
+  it('an assisted weight is not a load: a sibling with only assisted history gives 0, same as no history', () => {
+    const ctx = createTestDb();
+    try {
+      const target = 'Dumbbell Incline Bench Press';
+      const noHistory = estimateWeightForNewExercise(target, ctx.db);
+      expect(noHistory).toBe(0);
+
+      // Same muscle group (chest), logged only as assisted sets.
+      const sibling = ctx.seedExercise('Assisted Dumbbell Bench Press');
+      ctx.seedSessions(sibling, [
+        { daysAgo: 1, sets: [{ reps: 8, weightKg: -18 }, { reps: 8, weightKg: -18 }] },
+        { daysAgo: 7, sets: [{ reps: 8, weightKg: -14 }] },
+      ]);
+      expect(estimateWeightForNewExercise(target, ctx.db)).toBe(noHistory);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('an assisted sibling does not pull down the estimate from a loaded sibling', () => {
+    const ctx = createTestDb();
+    try {
+      const target = 'Dumbbell Incline Bench Press';
+      const loaded = ctx.seedExercise('Barbell Bench Press');
+      ctx.seedSessions(loaded, [{ daysAgo: 1, sets: [{ reps: 5, weightKg: 80 }, { reps: 5, weightKg: 80 }] }]);
+      const loadedOnly = estimateWeightForNewExercise(target, ctx.db);
+      expect(loadedOnly).toBeGreaterThan(0);
+
+      const assisted = ctx.seedExercise('Assisted Dumbbell Bench Press');
+      ctx.seedSessions(assisted, [{ daysAgo: 2, sets: [{ reps: 8, weightKg: -40 }, { reps: 8, weightKg: -40 }] }]);
+      expect(estimateWeightForNewExercise(target, ctx.db)).toBe(loadedOnly);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
+
 describe('computeProgressionBatch', () => {
   let ctx: ReturnType<typeof createTestDb>;
 

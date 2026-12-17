@@ -106,4 +106,17 @@ describe('stepWeightKg', () => {
     expect(stepWeightKg(lbsToKg(5), -10)).toBe(0);
     expect(kgToLbs(stepWeightKg(null, 5))).toBe(5);
   });
+
+  it('once the weight is negative (an assisted lift) the floor no longer applies', () => {
+    expect(kgToLbs(stepWeightKg(lbsToKg(-30), -5))).toBe(-35);
+    expect(kgToLbs(stepWeightKg(lbsToKg(-30), 5))).toBe(-25);
+    expect(kgToLbs(stepWeightKg(lbsToKg(-2.5), 5))).toBe(2.5);
+    expect(kgToLbs(stepWeightKg(-14, -2.5))).toBeLessThan(kgToLbs(-14));
+  });
+
+  it('the minus button still never takes zero, empty or a positive weight below 0', () => {
+    expect(stepWeightKg(0, -5)).toBe(0);
+    expect(stepWeightKg(null, -5)).toBe(0);
+    expect(stepWeightKg(lbsToKg(5), -10)).toBe(0);
+  });
 });

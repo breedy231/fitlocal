@@ -1,9 +1,9 @@
 // What the read side (volume, e1RM, PRs, report totals) does with a negative
 // weight_kg, the way an assisted lift is logged (Brendan, 2026-12-13). Pins
 // today's results. Volume counts an assisted set as 0 (spec 57); personal
-// records and PR weight treat less assistance as better (spec 58). The tests
-// still named "(surprising)" (e1RM, training load) pin a result that looks
-// wrong for an assisted lift and each has a line in NIGHT_TODOS.md.
+// records and PR weight treat less assistance as better (spec 58). Assisted
+// sets are left out of e1RM, training load and the lean-out lift retention on
+// purpose (spec 59).
 // Schema comes from migrate.ts on a throwaway DATABASE_PATH.
 //
 // History: an assisted lat pulldown (and an assisted pull-up) over three weeks,
@@ -80,18 +80,18 @@ afterAll(async () => {
 });
 
 describe('negative set weight: e1RM', () => {
-  it('epley1RM is 0 for a negative weight, so an assisted lift has no e1RM (surprising)', async () => {
+  it('an assisted lift has no e1RM: epley1RM is 0 for a negative weight', async () => {
     const { epley1RM } = await import('../lib/strength.js');
     expect(epley1RM(-18, 8)).toBe(0);
     expect(epley1RM(-18, 1)).toBe(0);
   });
 
-  it('the SQL e1RM agrees: the e1RM history route has no points for the assisted lift (surprising)', async () => {
+  it('an assisted lift has no e1RM: the e1RM history route has no points for it', async () => {
     const body = await getJson('/reports/exercise-1rm-history?exerciseId=9101');
     expect(body.dataPoints).toEqual([]);
   });
 
-  it('the exercise-progression series reports e1RM 0 for every session (surprising)', async () => {
+  it('an assisted lift has no e1RM: the exercise-progression series reports 0 for every session', async () => {
     const body = await getJson('/reports/exercise-progression?exerciseId=9101');
     expect(body.dataPoints.map((p: { estimated1RmKg: number }) => p.estimated1RmKg)).toEqual([0, 0, 0]);
   });
@@ -136,7 +136,7 @@ describe('negative set weight: weekly volume and training load', () => {
     expect(body.suggest).toBe(false);
   });
 
-  it('/training-load ignores sets with weight <= 0: only the bench set counts (surprising)', async () => {
+  it('/training-load: assisted sets add nothing, only the bench set counts', async () => {
     // 5 x 100 kg = 500 kg of volume in the last workout; the assisted work adds nothing.
     const body = await getJson('/training-load');
     expect(body).toMatchObject({ currentLoad: 94, baselineLoad: 0 });

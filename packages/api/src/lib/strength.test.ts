@@ -22,6 +22,11 @@ describe('epley1RM', () => {
     expect(epley1RM(0, 10)).toBe(0);
   });
 
+  it('returns 0 for a negative weight: an assisted lift has no 1RM, on purpose', () => {
+    expect(epley1RM(-18, 8)).toBe(0);
+    expect(epley1RM(-18, 1)).toBe(0);
+  });
+
   it('returns 0 for zero reps', () => {
     expect(epley1RM(100, 0)).toBe(0);
   });

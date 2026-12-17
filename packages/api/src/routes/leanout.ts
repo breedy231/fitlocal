@@ -40,6 +40,7 @@ export function getLeanoutStatus(today: string = localDate()): LeanoutStatus {
   // The same rows feed the maintenance estimate (it filters its own 28-day window).
   const intakeDays = measures.map(m => ({ date: m.date, calories: m.calories, bodyWeightKg: m.body_weight_kg }));
 
+  // Assisted (negative) sets are left out on purpose: see Specs/59.
   const rows = db.all<{ exercise_id: number; name: string; date: string; e1rm: number | null }>(sql`
     SELECT we.exercise_id, e.name, w.date, MAX(${E1RM_SQL}) AS e1rm
       FROM sets s

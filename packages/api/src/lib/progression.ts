@@ -63,8 +63,10 @@ export function layoffFactor(daysSince: number): number | null {
  * else null. Unweighted exercises (bodyweight with no load, cardio) are never
  * touched. Reuses the 'deload' directive; `layoffDays` tells the UI why.
  *
- * Assisted machines invert the load: the logged weight is counterweight, so a
- * lighter start means MORE of it. Those divide by the factor instead.
+ * Positive counterweight machines (named "Assisted") invert the load: a lighter
+ * start means MORE counterweight, so they divide by the factor instead. A negative
+ * weight (assisted lift logged as less than zero) is handled by deloadWeightKg
+ * itself, which adds assistance, for any exercise name.
  */
 const ASSISTED = /\bassisted\b/i;
 
@@ -77,13 +79,15 @@ function layoffResult(
   sets: number,
   now: Date,
 ): ProgressionResult | null {
-  if (classification === 'cardio' || !(lastWeight > 0)) return null;
+  if (classification === 'cardio' || lastWeight === 0) return null;
   const days = daysSinceDate(lastDate, now);
   const factor = layoffFactor(days);
   if (factor === null) return null;
   // On the 2.5 lb plate grid, and always a real step: lighter, or for an
   // assisted machine more counterweight.
-  const weightKg = ASSISTED.test(exerciseName)
+  const weightKg = lastWeight < 0
+    ? deloadWeightKg(lastWeight, factor)
+    : ASSISTED.test(exerciseName)
     ? progressWeightKg(lastWeight, lastWeight / factor - lastWeight)
     : deloadWeightKg(lastWeight, factor);
   return {
@@ -258,7 +262,7 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   // For bodyweight: progress by adding reps
   if (classification === 'bodyweight' && hitCount >= 2) {
     return {
-      weightKg: 0,
+      weightKg: lastWeight < 0 ? lastWeight : 0,
       reps: Math.min(repRange.max + 2, lastAvgReps + 1),
       sets: defaultSets,
       directive: 'up',
@@ -300,6 +304,7 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
   if (targetMuscles.length === 0) return 0;
 
   // Find recent working weights for exercises sharing primary muscles
+  // Assisted (negative) sets are left out on purpose: see Specs/59.
   const rows = db.all<StrengthRow>(sql`
     SELECT e.name as exercise_name, s.weight_kg
     FROM sets s
@@ -461,7 +466,7 @@ export function computeProgressionBatch(
     suggestedReps = Math.max(repRange.min, Math.min(repRange.max, suggestedReps));
 
     if (classification === 'bodyweight' && hitCount >= 2) {
-      results.set(ex.id, { weightKg: 0, reps: Math.min(repRange.max + 2, lastAvgReps + 1), sets: defaultSets, directive: 'up', repRange, classification });
+      results.set(ex.id, { weightKg: lastWeight < 0 ? lastWeight : 0, reps: Math.min(repRange.max + 2, lastAvgReps + 1), sets: defaultSets, directive: 'up', repRange, classification });
       continue;
     }
 

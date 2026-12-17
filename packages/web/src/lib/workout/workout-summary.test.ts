@@ -108,6 +108,27 @@ describe('computeSummary', () => {
     expect(s.exercises[0]).toMatchObject({ bestSetLbs: 12, bestReps: 10, avgWeightLbs: 10 });
   });
 
+  it('an assisted lift (negative weights) adds no volume and reports its least-assisted set as the best', () => {
+    const sets = [-30, -25, -25].map((lbs, i) => set(i + 1, { reps: 8, weightKg: lbsToKg(lbs) }));
+    const s = computeSummary([exercise(1, 'Assisted Pull-Up', sets)], 0, 0);
+    expect(s.totalVolumeLbs).toBe(0);
+    expect(s.exercises[0]).toMatchObject({ sets: 3, avgWeightLbs: -27, bestSetLbs: -25, bestReps: 8 });
+  });
+
+  it('a loaded set beats an assisted one for best set, and an assisted set never replaces a loaded best', () => {
+    const a = computeSummary([exercise(1, 'Pull-Up', [set(1, { reps: 5, weightKg: lbsToKg(-30) }), set(2, { reps: 3, weightKg: lbsToKg(10) })])], 0, 0);
+    expect(a.exercises[0]).toMatchObject({ bestSetLbs: 10, bestReps: 3 });
+    const b = computeSummary([exercise(1, 'Pull-Up', [set(1, { reps: 3, weightKg: lbsToKg(10) }), set(2, { reps: 5, weightKg: lbsToKg(-30) })])], 0, 0);
+    expect(b.exercises[0]).toMatchObject({ bestSetLbs: 10, bestReps: 3 });
+    // a loaded set's volume still counts while the assisted set adds 0
+    expect(b.totalVolumeLbs).toBe(30);
+  });
+
+  it('sets with weight 0 or none never become the best set', () => {
+    const s = computeSummary([exercise(1, 'Push-Up', [set(1, { reps: 12, weightKg: 0 }), set(2, { reps: 10, weightKg: null })])], 0, 0);
+    expect(s.exercises[0]).toMatchObject({ bestSetLbs: 0, bestReps: 0 });
+  });
+
   it('cardio sets count as sets but add no volume: minutes are never multiplied by a weight', () => {
     const s = computeSummary([exercise(1, 'Treadmill', [set(1, { reps: 45, weightKg: null, distanceMeters: 4000 })])], 0, 0);
     expect(s).toMatchObject({ totalSets: 1, totalVolumeLbs: 0, prCount: 0 });

@@ -66,6 +66,7 @@ export function computeSummary(exercises: LogExercise[], startTime: number, now:
     let exTotalWeight = 0;
     let bestSetLbs = 0;
     let bestReps = 0;
+    let hasBest = false;
     let hasPR = false;
     let rirSum = 0;
     let rirCount = 0;
@@ -73,9 +74,11 @@ export function computeSummary(exercises: LogExercise[], startTime: number, now:
       totalSets++;
       exSets++;
       const weightLbs = kgToLbs(set.weightKg);
-      totalVolumeLbs += weightLbs * (set.reps ?? 0);
+      // An assisted set (negative weight) adds no volume.
+      totalVolumeLbs += Math.max(0, weightLbs) * (set.reps ?? 0);
       exTotalWeight += weightLbs;
-      if (weightLbs > bestSetLbs) { bestSetLbs = weightLbs; bestReps = set.reps ?? 0; }
+      // Weight 0 or none is never the best; a negative best (assisted) is replaced by less help.
+      if (weightLbs !== 0 && (!hasBest || weightLbs > bestSetLbs)) { hasBest = true; bestSetLbs = weightLbs; bestReps = set.reps ?? 0; }
       if (set.isPR) hasPR = true;
       if (set.rpe != null) { rirSum += (10 - set.rpe); rirCount++; }
     }

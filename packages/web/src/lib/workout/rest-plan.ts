@@ -9,11 +9,13 @@ export const SUPERSET_REST_SECONDS = 30;
 
 /**
  * A ticked set is a PR when its weight beats the all-time best. Warm-ups never
- * count, and an exercise with no recorded best (first time, cardio, or swapped
- * or added this session) never triggers one.
+ * count, a weight of 0 or none never counts, and an exercise with no recorded
+ * best (first time, cardio, or swapped or added this session) never triggers
+ * one. Assisted weights are negative, so -9 beats -14 and any loaded set beats
+ * an assisted best.
  */
 export function isNewPR(set: Pick<SetData, 'isWarmup' | 'weightKg'>, prWeightKg: number | null | undefined): boolean {
-  return !set.isWarmup && !!set.weightKg && set.weightKg > 0 && prWeightKg != null && set.weightKg > prWeightKg;
+  return !set.isWarmup && !!set.weightKg && prWeightKg != null && set.weightKg > prWeightKg;
 }
 
 export interface RestPlan {

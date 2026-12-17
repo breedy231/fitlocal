@@ -71,7 +71,7 @@
 
   function setSummary(s: Set): string {
     const reps = s.reps ?? 0;
-    if (s.weightKg && s.weightKg > 0) return `${reps} × ${kgToLbs(s.weightKg)} lb`;
+    if (s.weightKg) return `${reps} × ${kgToLbs(s.weightKg)} lb`;
     return `${reps} reps`;
   }
 
