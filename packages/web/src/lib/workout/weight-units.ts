@@ -46,7 +46,13 @@ export function parseLbsInput(lbsStr: string): number {
   return lbsToKg(parseFloat(lbsStr) || 0);
 }
 
-/** Step a kg weight by a number of lbs (from the displayed, rounded value), never below 0. */
+/**
+ * Step a kg weight by a number of lbs (from the displayed, rounded value). A
+ * zero, empty or positive weight never steps below 0. Once the weight is
+ * negative (an assisted lift, -30 lb = 30 lb of help) there is no floor: it can
+ * go further negative, or step up through 0.
+ */
 export function stepWeightKg(kg: number | null | undefined, deltaLbs: number): number {
-  return lbsToKg(Math.max(0, kgToLbs(kg) + deltaLbs));
+  const current = kgToLbs(kg);
+  return lbsToKg(current < 0 ? current + deltaLbs : Math.max(0, current + deltaLbs));
 }

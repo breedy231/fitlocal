@@ -33,6 +33,21 @@ describe('isNewPR', () => {
     expect(isNewPR({ isWarmup: false, weightKg: null }, 0)).toBe(false);
     expect(isNewPR({ isWarmup: false, weightKg: 0 }, -1)).toBe(false);
   });
+  it('an assisted (negative) set is a PR when it has less help than the best', () => {
+    expect(isNewPR({ isWarmup: false, weightKg: -9 }, -14)).toBe(true);
+    expect(isNewPR({ isWarmup: false, weightKg: -14 }, -9)).toBe(false);
+    expect(isNewPR({ isWarmup: false, weightKg: -9 }, -9)).toBe(false);
+  });
+  it('a loaded set beats an assisted best, but an assisted set never beats a loaded one', () => {
+    expect(isNewPR({ isWarmup: false, weightKg: 5 }, -9)).toBe(true);
+    expect(isNewPR({ isWarmup: false, weightKg: -9 }, 5)).toBe(false);
+  });
+  it('an assisted warm-up is never a PR', () => {
+    expect(isNewPR({ isWarmup: true, weightKg: -9 }, -14)).toBe(false);
+  });
+  it('an assisted set with no recorded best is not a PR', () => {
+    expect(isNewPR({ isWarmup: false, weightKg: -9 }, null)).toBe(false);
+  });
 });
 
 describe('planRest', () => {

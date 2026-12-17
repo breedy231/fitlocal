@@ -155,7 +155,7 @@
         <span class="text-xs text-neutral-500">{index + 1}</span>
       {/if}
       {#if lastSet}
-        <div class="text-[9px] text-neutral-600 leading-tight mt-0.5" title="Last session">{lastSet.weightKg > 0 ? `${kgToLbs(lastSet.weightKg)}×` : ''}{lastSet.reps}</div>
+        <div class="text-[9px] text-neutral-600 leading-tight mt-0.5" title="Last session">{lastSet.weightKg ? `${kgToLbs(lastSet.weightKg)}×` : ''}{lastSet.reps}</div>
       {/if}
     </div>
 

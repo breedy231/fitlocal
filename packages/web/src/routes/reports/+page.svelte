@@ -385,7 +385,7 @@
                 <div class="flex justify-between items-center py-1.5 border-b border-neutral-800 last:border-0">
                   <span class="text-sm text-neutral-200 flex-1">{pr.exerciseName}</span>
                   <span class="text-sm font-semibold text-green-400 ml-2">{kgToLbs(pr.maxWeightKg)} lbs</span>
-                  <span class="text-xs text-neutral-500 ml-1 w-14 text-right" title="Estimated 1RM">{kgToLbs(pr.estimated1RmKg)}e</span>
+                  <span class="text-xs text-neutral-500 ml-1 w-14 text-right" title="Estimated 1RM">{pr.estimated1RmKg > 0 ? `${kgToLbs(pr.estimated1RmKg)}e` : ''}</span>
                   <span class="text-xs text-neutral-500 ml-1 w-14 text-right">{formatDate(pr.dateAchieved)}</span>
                 </div>
               {/each}

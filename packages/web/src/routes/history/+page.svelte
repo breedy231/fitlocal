@@ -329,7 +329,7 @@
                                 {set.reps ?? 0} min{#if set.resistance}, resistance {set.resistance}{/if}{#if set.distanceMeters && set.distanceMeters > 0}, {(set.distanceMeters / 1609.344).toFixed(2)} mi{/if}{#if set.energyKcal}, {Math.round(set.energyKcal)} kcal{/if}
                               {:else}
                                 {set.reps ?? 0} reps
-                                {#if set.weightKg && set.weightKg > 0}
+                                {#if set.weightKg}
                                   @ {kgToLbs(set.weightKg)} lbs
                                 {/if}
                               {/if}
