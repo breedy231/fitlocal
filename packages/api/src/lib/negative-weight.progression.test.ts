@@ -1,11 +1,11 @@
 // What the progression suggestion does with a negative weight_kg, the way an
-// assisted lift is logged (Brendan, 2026-12-13). Pins today's results and
-// changes no behaviour. Tests named "(surprising)" pin a result that looks
-// wrong for an assisted lift; each has a line in NIGHT_TODOS.md.
+// assisted lift is logged (Brendan, 2026-12-13; rule 3, 2026-12-15): progress
+// means less assistance, a deload or a return from layoff means more assistance.
 //
 // Assisted history is -18, -14, -9 kg over three sessions (less assistance each
 // time), 3 working sets per session. The newest session is the one on daysAgo 1.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { deloadWeightKg } from 'fitlocal-shared';
 import { computeProgression, computeProgressionBatch, recentWeightIncreaseIds } from './progression.js';
 import { createTestDb } from './test-helpers.js';
 import { localDate } from './dates.js';
@@ -42,23 +42,57 @@ describe('negative set weight: progression suggestion (accessory-class assisted 
     expect(r.heldWeightKg).toBe(-9);
   });
 
-  it('a deload after missing the rep range drops the weight to 0, which is no assistance at all (surprising)', () => {
+  it('a deload after missing the rep range adds assistance back (more negative)', () => {
     const exId = ctx.seedExercise(NAME);
     ctx.seedSessions(exId, history(5));
     const r = computeProgression(exId, NAME, ctx.db);
-    // A lighter, easier session for an assisted lift would mean MORE assistance (below -9 kg).
     expect(r.directive).toBe('deload');
-    expect(r.weightKg).toBe(0);
+    expect(r.weightKg).toBe(deloadWeightKg(-9));
+    expect(r.weightKg).toBeCloseTo(-10.2058, 3);
+    expect(r.weightKg).toBeLessThan(-9);
   });
 
-  it('no return-from-layoff drop applies to a negative weight (surprising)', () => {
-    // Pins that no layoff drop applies to a negative weight: layoffResult() only acts
-    // when lastWeight > 0. A positive weight 50 days stale would lose 20%.
+  it('the batch deload matches', () => {
     const exId = ctx.seedExercise(NAME);
-    ctx.seedSessions(exId, [{ daysAgo: 50, sets: sets(8, -9) }]);
-    const r = computeProgression(exId, NAME, ctx.db);
-    expect(r.layoffDays).toBeUndefined();
-    expect(r).toMatchObject({ directive: 'hold', weightKg: -9 });
+    ctx.seedSessions(exId, history(5));
+    const r = computeProgressionBatch([{ id: exId, name: NAME }], ctx.db).get(exId)!;
+    expect(r.directive).toBe('deload');
+    expect(r.weightKg).toBe(deloadWeightKg(-9));
+  });
+
+  describe('return from layoff', () => {
+    // Fixed clock: 13:00 Chicago, so UTC and Chicago dates agree.
+    const NOW = new Date('2026-06-15T18:00:00Z');
+    const dateAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+    function seedAt(exId: number, days: number) {
+      const wId = ctx.seedWorkout(dateAgo(days));
+      const weId = ctx.seedWorkoutExercise(wId, exId);
+      for (let i = 0; i < 3; i++) ctx.seedSet(weId, 8, -9);
+    }
+
+    it('50 days stale adds assistance back (x0.8 factor), from both functions', () => {
+      const exId = ctx.seedExercise(NAME);
+      seedAt(exId, 50);
+      const single = computeProgression(exId, NAME, ctx.db, NOW);
+      const batch = computeProgressionBatch([{ id: exId, name: NAME }], ctx.db, NOW).get(exId)!;
+      for (const r of [single, batch]) {
+        expect(r.directive).toBe('deload');
+        expect(r.layoffDays).toBe(50);
+        expect(r.weightKg).toBe(deloadWeightKg(-9, 0.8));
+        expect(r.weightKg).toBeCloseTo(-11.34, 2);
+      }
+    });
+
+    it('20 days stale has no layoff fields and holds -9', () => {
+      const exId = ctx.seedExercise(NAME);
+      seedAt(exId, 20);
+      const single = computeProgression(exId, NAME, ctx.db, NOW);
+      const batch = computeProgressionBatch([{ id: exId, name: NAME }], ctx.db, NOW).get(exId)!;
+      for (const r of [single, batch]) {
+        expect(r.layoffDays).toBeUndefined();
+        expect(r).toMatchObject({ directive: 'hold', weightKg: -9 });
+      }
+    });
   });
 
   it('the batch version gives the same suggestions', () => {
@@ -82,11 +116,18 @@ describe('negative set weight: progression suggestion (bodyweight-class assisted
     expect(computeProgression(exId, NAME, ctx.db)).toMatchObject({ directive: 'hold', weightKg: -9, classification: 'bodyweight' });
   });
 
-  it('after topping the range it adds reps and resets the weight to 0, dropping the assistance entirely (surprising)', () => {
+  it('after topping the range it adds reps and keeps the assistance (-9 kg)', () => {
     const exId = ctx.seedExercise(NAME);
     ctx.seedSessions(exId, history(15));
     const r = computeProgression(exId, NAME, ctx.db);
-    expect(r).toMatchObject({ directive: 'up', weightKg: 0, reps: 16 });
+    expect(r).toMatchObject({ directive: 'up', weightKg: -9, reps: 16 });
+  });
+
+  it('the batch version keeps the assistance too', () => {
+    const exId = ctx.seedExercise(NAME);
+    ctx.seedSessions(exId, history(15));
+    const r = computeProgressionBatch([{ id: exId, name: NAME }], ctx.db).get(exId)!;
+    expect(r).toMatchObject({ directive: 'up', weightKg: -9, reps: 16 });
   });
 });
 

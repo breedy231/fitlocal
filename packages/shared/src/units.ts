@@ -62,8 +62,16 @@ export function progressWeightKg(lastKg: number, jumpKg: number): number {
   return lbs / LOG_KG_TO_LBS;
 }
 
-/** A deload: last × factor, on the plate grid, and always lighter than last (never below 0). */
+/**
+ * A deload: last × factor, on the plate grid, and always lighter than last (never below 0).
+ * For a negative (assisted) weight a deload means more assistance: the help grows
+ * by last / factor - last, on the plate grid, and is always more than last.
+ */
 export function deloadWeightKg(lastKg: number, factor = 0.9): number {
+  if (lastKg < 0) {
+    const m = -lastKg;
+    return -progressWeightKg(m, m / factor - m);
+  }
   if (!(lastKg > 0)) return 0;
   const lastLbs = lastKg * LOG_KG_TO_LBS;
   let lbs = Math.round((lastLbs * factor) / PLATE_STEP_LBS) * PLATE_STEP_LBS;

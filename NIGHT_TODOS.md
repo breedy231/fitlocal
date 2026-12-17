@@ -6,12 +6,13 @@
 - packages/api/src/lib/pdf-parser.ts:156 when a PDF has no Exercise/Sets/Reps headers the Day N fallback starts each table AT the "Day N" line, and the row loop breaks on that line, so no days are parsed; pinned with it.fails in pdf-parser.test.ts.
 - packages/web/src/lib/api-cache.svelte.ts:77 doFetch joins an in-flight request for the path, so invalidateCache during an in-flight GET re-uses the pre-write response and caches it for the full TTL; pinned with it.fails in api-cache.test.ts.
 - packages/web/src/routes/history/[id]/edit/+page.svelte:101 and :262 `parseInt(...) || 0` has no floor; since spec 44 a typed "-1" makes the save PATCH answer 400 and the page shows "Failed to save changes". Use `Math.max(0, parseInt(...) || 0)` like SetRow.svelte:91 (also history/new/+page.svelte:158 binds reps unclamped).
-- packages/api/src/lib/progression.ts:238 and :455 a deload of a negative weight returns 0 kg (no assistance, a harder lift, not an easier one).
-- packages/api/src/lib/progression.ts:261 and :464 a bodyweight "up" resets weightKg to 0, dropping the assistance entirely.
-- packages/api/src/lib/progression.ts:80 the return-from-layoff drop only acts when lastWeight > 0, so a negative (assisted) weight never gets one.
 - packages/api/src/lib/strength.ts:6 epley1RM returns 0 for weight <= 0, so an assisted lift has no e1RM.
 - packages/api/src/routes/reports.ts:574 /reports/exercise-1rm-history keeps only weight_kg > 0 (and drops zero e1RM), so an assisted lift has no e1RM chart.
 - packages/api/src/routes/reports.ts:430 and :474 exercise-progression series report estimated1RmKg 0 for every session of an assisted lift.
 - packages/api/src/routes/recovery.ts:90 /training-load keeps only weight_kg > 0, so assisted sets add no training load.
 - packages/web/src/lib/api-cache.svelte.ts:16 refreshers is keyed by path, so only the last cachedGet instance per path is refetched; a per-path subscriber set would remove the adopt-from-cache workaround in doFetch (spec 50 review)
 - packages/web/src/routes/programs/+page.svelte:149 Deactivate button and "View program" link on the Active Program banner are below the 44px tap-target minimum.
+- packages/api/src/lib/progression.ts:261 and :465 a bodyweight "up" still resets a positive (loaded pull-up/dip) weightKg to 0 (spec 60 only keeps a negative one).
+- packages/web/src/lib/workout/weight-units.ts:50 stepWeightKg clamps at 0, so tapping "-" on an assisted set at -22.5 lb gives 0 (all help dropped) instead of less help/more help as intended; used by log/[id]/+page.svelte:213.
+- packages/shared/src/units.ts:56 progressWeightKg(-1, 2.5) crosses zero (about +1.13 kg, a positive load) for a small assistance; spec 60 leaves progress alone.
+- packages/api/src/routes/negative-weight.writes.test.ts:3 header still mentions the "(surprising)" test-name convention, now removed from the progression test.
