@@ -16,3 +16,4 @@
 - packages/web/src/lib/workout/weight-units.ts:50 stepWeightKg clamps at 0, so tapping "-" on an assisted set at -22.5 lb gives 0 (all help dropped) instead of less help/more help as intended; used by log/[id]/+page.svelte:213.
 - packages/shared/src/units.ts:56 progressWeightKg(-1, 2.5) crosses zero (about +1.13 kg, a positive load) for a small assistance; spec 60 leaves progress alone.
 - packages/api/src/routes/negative-weight.writes.test.ts:3 header still mentions the "(surprising)" test-name convention, now removed from the progression test.
+- packages/web/src/routes/generate/+page.svelte:560,673,774,1024 and packages/web/src/lib/workout/InlineSwapPanel.svelte:63 still hide a negative suggestedWeightKg (`> 0`), so an assisted lift's suggested weight is not shown; not in spec 61. (The stepWeightKg:50 line above is fixed by spec 61.)
