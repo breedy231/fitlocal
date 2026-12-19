@@ -8,9 +8,13 @@ things are needed before this becomes a numbered spec:
    step: in Health Auto Export, export the same metrics once to Files as JSON
    v2 (Summarize On, Day grouping, last 2 days), and commit a trimmed copy with
    the values changed to
-   `packages/api/src/lib/__fixtures__/health-auto-export-v2.json`. The live
-   endpoint already returns `ignoredMetrics` (names only) in each response and
-   logs it, so `fly logs` after one hourly run lists the names it sends.
+   `packages/api/src/lib/__fixtures__/health-auto-export-v2.json`.
+   Names seen in the first live run (2026-12-19, from the `ignoredMetrics`
+   log line): `heart_rate_variability`, `resting_heart_rate`,
+   `sleep_analysis`, `weight_body_mass`. No body fat, lean mass or waist
+   metric was sent that day (likely no readings in the 2-day window); add
+   those mappings only once the fixture shows their names. Units and the
+   `sleep_analysis` shape are still unknown.
 2. **Brendan's answer on sleep:** which number counts as "sleep hours" (total
    asleep, or in bed)? It must match what the Shortcut stores today, or the
    7-day averages jump on the day the source changes.
