@@ -9,3 +9,4 @@
 - packages/web/src/routes/programs/+page.svelte:149 Deactivate button and "View program" link on the Active Program banner are below the 44px tap-target minimum.
 - packages/web/src/routes/generate/+page.svelte:560,673,774,1024 and packages/web/src/lib/workout/InlineSwapPanel.svelte:63 still hide a negative suggestedWeightKg (`> 0`), so an assisted lift's suggested weight is not shown; not in spec 61. (The stepWeightKg:50 line above is fixed by spec 61.)
 - packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).
+- packages/api/src/routes/programs.ts:237 import-json stores restSeconds 0 as null (`|| null`); the schema now accepts 0. Decide whether 0 should be kept (`??`).
