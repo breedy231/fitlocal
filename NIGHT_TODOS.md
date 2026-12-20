@@ -12,3 +12,4 @@
 - packages/api/src/routes/programs.ts:237 import-json stores restSeconds 0 as null (`|| null`); the schema now accepts 0. Decide whether 0 should be kept (`??`).
 - packages/web/src/lib/api.ts:126 throws `API error: <status>` and drops the JSON body, so Settings can't show the 409 "A profile with that name already exists" message.
 - packages/web/src/routes/generate/+page.svelte:81 selectedProfileId can point at a deleted profile; generate.ts:16 resolveEquipment then returns no restriction while the UI shows profiles[0].
+- packages/api/src/lib/injury.ts:22 OVERHEAD regex misses 'Seated Dumbbell Press' (overhead pattern keeps it; only freeweight_push removes it) — noticed in spec 67 review, not changed
