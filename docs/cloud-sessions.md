@@ -126,7 +126,7 @@ environment's settings, not in the repo. Deploys stay Mac-only either way (no
 ## Mac-only
 
 `fly deploy/logs/status`, `npm run backup`,
-`scripts/daily-briefing.py` (local Ollama and a vault checkout),
+`scripts/daily-briefing.py` (writes into the Obsidian vault on the Mac),
 `HEALTHKIT.md`'s Shortcut and VAPID setup, Tailscale HTTPS certs, and anything
 that needs the real `fitlocal.db`.
 
