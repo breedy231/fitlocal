@@ -10,7 +10,7 @@
   import { showToast } from '$lib/toast';
   import { createLatestGuard } from '$lib/latest-request';
   import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
-  import { kgToLbs } from '$lib/workout/weight-units';
+  import { hasWeight, kgToLbs } from '$lib/workout/weight-units';
   import { planCardioMinutes, startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
     GeneratedExercise,
@@ -557,7 +557,7 @@
       {formatDuration(ex.suggestedDurationSec)}
     {:else}
       {ex.suggestedSets} × {ex.suggestedReps}
-      {#if ex.suggestedWeightKg > 0}
+      {#if hasWeight(ex.suggestedWeightKg)}
         @ {kgToLbs(ex.suggestedWeightKg)} lbs
       {/if}
     {/if}
@@ -670,7 +670,7 @@
             {:else}
               {ex.targetSets || 3} &times; {ex.targetReps || '10'}
             {/if}
-            {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
+            {#if hasWeight(ex.suggestedWeightKg)}
               @ {kgToLbs(ex.suggestedWeightKg)} lbs
             {/if}
           </div>
@@ -771,7 +771,7 @@
               {:else}
                 {ex.targetSets || 3} &times; {ex.targetReps || '10'}
               {/if}
-              {#if ex.suggestedWeightKg && ex.suggestedWeightKg > 0}
+              {#if hasWeight(ex.suggestedWeightKg)}
                 @ {kgToLbs(ex.suggestedWeightKg)} lbs
               {/if}
             </div>
@@ -1021,7 +1021,7 @@
                     {formatDuration(alt.suggestedDurationSec)}
                   {:else}
                     {alt.suggestedSets} &times; {alt.suggestedReps}
-                    {#if alt.suggestedWeightKg > 0}
+                    {#if hasWeight(alt.suggestedWeightKg)}
                       @ {kgToLbs(alt.suggestedWeightKg)} lbs
                     {/if}
                   {/if}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid } from 'fitlocal-shared';
-import { kgToLbs, lbsToKg, parseLbsInput, stepWeightKg } from './weight-units';
+import { hasWeight, kgToLbs, lbsToKg, parseLbsInput, stepWeightKg } from './weight-units';
 
 describe('kgToLbs', () => {
   it('rounds to the nearest 2.5 lbs', () => {
@@ -118,5 +118,24 @@ describe('stepWeightKg', () => {
     expect(stepWeightKg(0, -5)).toBe(0);
     expect(stepWeightKg(null, -5)).toBe(0);
     expect(stepWeightKg(lbsToKg(5), -10)).toBe(0);
+  });
+});
+
+describe('hasWeight', () => {
+  it('is false for no weight: null, undefined, 0 and NaN', () => {
+    expect(hasWeight(null)).toBe(false);
+    expect(hasWeight(undefined)).toBe(false);
+    expect(hasWeight(0)).toBe(false);
+    expect(hasWeight(NaN)).toBe(false);
+  });
+
+  it('is true for a positive weight and for an assisted (negative) one', () => {
+    expect(hasWeight(20)).toBe(true);
+    expect(hasWeight(-14)).toBe(true);
+  });
+
+  it('is false for a non-finite number', () => {
+    expect(hasWeight(Infinity)).toBe(false);
+    expect(hasWeight(-Infinity)).toBe(false);
   });
 });

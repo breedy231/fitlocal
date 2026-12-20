@@ -11,16 +11,37 @@ import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
 // true at every level): this validates external user JSON whose optional
 // fields the handler reads directly — stripping unknown keys would eat data.
+// sets/reps/restSeconds also allow null: GET /programs/:id/export writes null
+// for an unset target, and the file must import back.
 const importProgramJsonBody = {
   type: 'object',
   additionalProperties: true,
   required: ['name', 'days'],
   properties: {
-    name: { type: 'string', minLength: 1 },
+    name: { type: 'string', minLength: 1, pattern: '\\S' },
     days: {
       type: 'array',
       minItems: 1,
-      items: { type: 'object', additionalProperties: true },
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          exercises: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: true,
+              required: ['name'],
+              properties: {
+                name: { type: 'string', minLength: 1, pattern: '\\S' },
+                sets: { type: ['integer', 'null'], minimum: 1 },
+                reps: { type: ['string', 'null'] },
+                restSeconds: { type: ['integer', 'null'], minimum: 0 },
+              },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
@@ -180,50 +201,55 @@ export async function programRoutes(app: FastifyInstance) {
     // Fetch all exercises for matching
     const allExercises = loadMatchCandidates(db);
 
-    const program = db.insert(schema.programs).values({
-      name: data.name,
-      description: data.description || null,
-      daysPerWeek: data.daysPerWeek || data.days.length,
-      durationWeeks: data.durationWeeks || null,
-      source: data.source || 'json-import',
-      cardioPlan: data.cardioPlan || null,
-    }).returning().get();
-
-    let totalExercises = 0;
-
-    for (let dayIdx = 0; dayIdx < data.days.length; dayIdx++) {
-      const pDay = data.days[dayIdx];
-      const day = db.insert(schema.programDays).values({
-        programId: program.id,
-        name: pDay.name || `Day ${dayIdx + 1}`,
-        dayOrder: dayIdx,
-        musclesFocus: pDay.musclesFocus || null,
+    // One transaction: if anything throws, no program, day or exercise row stays.
+    const result = db.transaction((tx) => {
+      const program = tx.insert(schema.programs).values({
+        name: data.name.trim(),
+        description: data.description || null,
+        daysPerWeek: data.daysPerWeek || data.days.length,
+        durationWeeks: data.durationWeeks || null,
+        source: data.source || 'json-import',
+        cardioPlan: data.cardioPlan || null,
       }).returning().get();
 
-      for (let exIdx = 0; exIdx < (pDay.exercises?.length || 0); exIdx++) {
-        const pEx = pDay.exercises[exIdx];
-        const match = fuzzyMatchExercise(pEx.name, allExercises);
+      let totalExercises = 0;
 
-        db.insert(schema.programExercises).values({
-          programDayId: day.id,
-          exerciseName: pEx.name,
-          exerciseId: match?.id || null,
-          displayOrder: exIdx,
-          targetSets: pEx.sets || null,
-          targetReps: pEx.reps || null,
-          restSeconds: pEx.restSeconds || null,
-          notes: pEx.notes || null,
-        }).run();
+      for (let dayIdx = 0; dayIdx < data.days.length; dayIdx++) {
+        const pDay = data.days[dayIdx];
+        const day = tx.insert(schema.programDays).values({
+          programId: program.id,
+          name: pDay.name || `Day ${dayIdx + 1}`,
+          dayOrder: dayIdx,
+          musclesFocus: pDay.musclesFocus || null,
+        }).returning().get();
 
-        totalExercises++;
+        for (let exIdx = 0; exIdx < (pDay.exercises?.length || 0); exIdx++) {
+          const pEx = pDay.exercises[exIdx];
+          const match = fuzzyMatchExercise(pEx.name, allExercises);
+
+          tx.insert(schema.programExercises).values({
+            programDayId: day.id,
+            exerciseName: pEx.name,
+            exerciseId: match?.id || null,
+            displayOrder: exIdx,
+            targetSets: pEx.sets || null,
+            targetReps: pEx.reps || null,
+            restSeconds: pEx.restSeconds || null,
+            notes: pEx.notes || null,
+          }).run();
+
+          totalExercises++;
+        }
       }
-    }
+
+      return { id: program.id, name: program.name, exercisesImported: totalExercises };
+    });
 
     return reply.status(201).send({
-      id: program.id,
-      name: program.name,
+      id: result.id,
+      name: result.name,
       daysImported: data.days.length,
-      exercisesImported: totalExercises,
+      exercisesImported: result.exercisesImported,
     });
   });
 

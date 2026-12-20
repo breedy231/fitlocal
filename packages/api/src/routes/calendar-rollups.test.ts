@@ -221,6 +221,41 @@ describe('GET /deload-check', () => {
     expect(await get('/deload-check')).toMatchObject({ consecutiveWeeks: 1, suggest: false });
   });
 
+  it('a skipped week resets the streak instead of being stepped over', async () => {
+    // Mondays May 18 - Jun 15, 2099; the week of May 25 has no training.
+    seedWeeks([['2099-05-18', 10], ['2099-06-01', 12], ['2099-06-08', 14], ['2099-06-15', 16]]);
+    freeze('2099-06-24T18:00:00Z');
+    const res = await get('/deload-check');
+    // E over D and D over C count; C over the empty week does not.
+    expect(res.consecutiveWeeks).toBe(2);
+    expect(res.suggest).toBe(false);
+    expect(res.message).toBeNull();
+  });
+
+  it('a skipped week in the middle leaves only the weeks after it in the streak', async () => {
+    seedWeeks([['2099-05-11', 10], ['2099-05-18', 12], ['2099-05-25', 14], ['2099-06-08', 15], ['2099-06-15', 16]]);
+    freeze('2099-06-17T18:00:00Z');
+    expect(await get('/deload-check')).toMatchObject({ consecutiveWeeks: 1, suggest: false });
+  });
+
+  it('lists a skipped week in weeklyVolumes with volume 0', async () => {
+    seedWeeks([['2099-05-18', 10], ['2099-06-01', 12], ['2099-06-08', 14]]);
+    freeze('2099-06-10T18:00:00Z');
+    const res = await get('/deload-check');
+    expect(res.weeklyVolumes).toEqual([
+      { week: '2099-05-18', volume: 1000 },
+      { week: '2099-05-25', volume: 0 },
+      { week: '2099-06-01', volume: 1200 },
+      { week: '2099-06-08', volume: 1400 },
+    ]);
+  });
+
+  it('the three-weeks-of-data check counts weeks with data, not skipped ones', async () => {
+    seedWeeks([['2099-05-18', 10], ['2099-06-08', 20]]); // 4 calendar weeks, 2 with data
+    freeze('2099-06-10T18:00:00Z');
+    expect(await get('/deload-check')).toMatchObject({ suggest: false, consecutiveWeeks: 0 });
+  });
+
   it('warm-up sets do not count as volume, and a Sunday belongs to the week that started the Monday before', async () => {
     const we = logWorkout('2099-06-01', 10);
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, 100, 1, 1)').run(we);

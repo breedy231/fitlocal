@@ -259,10 +259,11 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   // Clamp to rep range
   suggestedReps = Math.max(repRange.min, Math.min(repRange.max, suggestedReps));
 
-  // For bodyweight: progress by adding reps
+  // For bodyweight: progress by adding reps. The load (added, none, or
+  // assisted) is held while reps go up, same as the hold branch below.
   if (classification === 'bodyweight' && hitCount >= 2) {
     return {
-      weightKg: lastWeight < 0 ? lastWeight : 0,
+      weightKg: lastWeight,
       reps: Math.min(repRange.max + 2, lastAvgReps + 1),
       sets: defaultSets,
       directive: 'up',
@@ -466,7 +467,7 @@ export function computeProgressionBatch(
     suggestedReps = Math.max(repRange.min, Math.min(repRange.max, suggestedReps));
 
     if (classification === 'bodyweight' && hitCount >= 2) {
-      results.set(ex.id, { weightKg: lastWeight < 0 ? lastWeight : 0, reps: Math.min(repRange.max + 2, lastAvgReps + 1), sets: defaultSets, directive: 'up', repRange, classification });
+      results.set(ex.id, { weightKg: lastWeight, reps: Math.min(repRange.max + 2, lastAvgReps + 1), sets: defaultSets, directive: 'up', repRange, classification });
       continue;
     }
 

@@ -172,10 +172,25 @@ export async function recoveryRoutes(app: FastifyInstance) {
     const mode = getTrainingMode(db, localDate()).mode;
     const isInCut = mode === 'cut' || mode === 'leanout';
 
-    // Count consecutive weeks of increasing volume
+    // The query only returns weeks that have sets. Fill the gaps with 0 so a
+    // week off sits between its neighbours instead of being stepped over.
+    const volumeByWeek = new Map(rows.map(r => [r.week, r.weeklyVolume]));
+    const lastWeek = rows[rows.length - 1].week;
+    const weeks: { week: string; volume: number; trained: boolean }[] = [];
+    for (let week = rows[0].week; week <= lastWeek; ) {
+      weeks.push({ week, volume: volumeByWeek.get(week) ?? 0, trained: volumeByWeek.has(week) });
+      const next = addDays(week, 7);
+      if (next <= week) break; // addDays returns a malformed date unchanged
+      week = next;
+    }
+
+    // Count consecutive weeks of increasing volume. A week off resets the count,
+    // and the week after it is not a rise: there is nothing for it to beat.
+    // "Off" means no performed sets at all; a week of only assisted sets (volume 0)
+    // is still a trained week.
     let consecutive = 0;
-    for (let i = rows.length - 1; i > 0; i--) {
-      if (rows[i].weeklyVolume > rows[i - 1].weeklyVolume) {
+    for (let i = weeks.length - 1; i > 0; i--) {
+      if (weeks[i - 1].trained && weeks[i].volume > weeks[i - 1].volume) {
         consecutive++;
       } else {
         break;
@@ -194,7 +209,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
           ? `You've increased volume for ${consecutive} straight weeks in a calorie deficit. Recovery is reduced in a deficit — consider a deload week (reduce volume 40%).`
           : `You've increased volume for ${consecutive} straight weeks. Consider reducing volume 40% this week.`
         : null,
-      weeklyVolumes: rows.map(r => ({ week: r.week, volume: Math.round(r.weeklyVolume) })),
+      weeklyVolumes: weeks.map(w => ({ week: w.week, volume: Math.round(w.volume) })),
     };
   });
 }
