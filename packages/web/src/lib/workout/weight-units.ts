@@ -56,3 +56,8 @@ export function stepWeightKg(kg: number | null | undefined, deltaLbs: number): n
   const current = kgToLbs(kg);
   return lbsToKg(current < 0 ? current + deltaLbs : Math.max(0, current + deltaLbs));
 }
+
+/** A weight worth showing: any non-zero value, so an assisted (negative) weight is included. */
+export function hasWeight(kg: number | null | undefined): kg is number {
+  return typeof kg === 'number' && Number.isFinite(kg) && kg !== 0;
+}

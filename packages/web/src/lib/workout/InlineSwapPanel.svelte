@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { GeneratedAlternative } from 'fitlocal-shared';
   import type { SwapCandidates } from './exercise-ops';
-  import { kgToLbs } from './weight-units';
+  import { hasWeight, kgToLbs } from './weight-units';
   import { formatDaysAgo } from '../days-ago';
 
   export type SwapReason = 'equipment' | 'variation';
@@ -60,7 +60,7 @@
               <div class="font-medium text-sm text-white leading-tight">{alt.name}</div>
               <div class="text-xs text-neutral-400 mt-0.5">
                 {formatDaysAgo(alt.lastPerformedDaysAgo)}
-                {#if alt.suggestedWeightKg > 0}
+                {#if hasWeight(alt.suggestedWeightKg)}
                   · {kgToLbs(alt.suggestedWeightKg)} lbs
                 {/if}
               </div>
