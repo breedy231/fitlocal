@@ -7,6 +7,5 @@
 - packages/web/src/lib/api-cache.svelte.ts:16 refreshers is keyed by path, so only the last cachedGet instance per path is refetched; a per-path subscriber set would remove the adopt-from-cache workaround in doFetch (spec 50 review)
 - packages/shared/src/units.ts:56 progressWeightKg(-1, 2.5) crosses zero (about +1.13 kg, a positive load) for a small assistance; spec 60 leaves progress alone.
 - packages/web/src/routes/programs/+page.svelte:149 Deactivate button and "View program" link on the Active Program banner are below the 44px tap-target minimum.
-- packages/api/src/lib/progression.ts:261 and :465 a bodyweight "up" still resets a positive (loaded pull-up/dip) weightKg to 0 (spec 60 only keeps a negative one).
-- packages/api/src/routes/negative-weight.writes.test.ts:3 header still mentions the "(surprising)" test-name convention, now removed from the progression test.
 - packages/web/src/routes/generate/+page.svelte:560,673,774,1024 and packages/web/src/lib/workout/InlineSwapPanel.svelte:63 still hide a negative suggestedWeightKg (`> 0`), so an assisted lift's suggested weight is not shown; not in spec 61. (The stepWeightKg:50 line above is fixed by spec 61.)
+- packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).

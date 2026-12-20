@@ -126,8 +126,31 @@ describe('computeProgression', () => {
     ]);
     const result = computeProgression(exId, 'Pull Up', ctx.db);
     expect(result.directive).toBe('up');
-    expect(result.weightKg).toBe(0); // no weight change for bodyweight
+    expect(result.weightKg).toBe(0); // unweighted stays at 0 kg: the "up" is reps only
     expect(result.reps).toBeGreaterThan(15);
+  });
+
+  describe('bodyweight "up" keeps the last session load (spec 62)', () => {
+    const cases = [
+      { label: 'weighted dip (+20 kg)', name: 'Dip', kg: 20 },
+      { label: 'unweighted pull-up (0 kg)', name: 'Pull Up', kg: 0 },
+      { label: 'assisted pull-up (-9 kg)', name: 'Pull Up', kg: -9 },
+    ];
+    for (const { label, name, kg } of cases) {
+      it(`${label}: reps go up, load is held (single and batch)`, () => {
+        const exId = ctx.seedExercise(name);
+        ctx.seedSessions(exId, [
+          { daysAgo: 1, sets: [{ reps: 15, weightKg: kg }, { reps: 15, weightKg: kg }] },
+          { daysAgo: 7, sets: [{ reps: 15, weightKg: kg }, { reps: 15, weightKg: kg }] },
+        ]);
+        const single = computeProgression(exId, name, ctx.db);
+        const batch = computeProgressionBatch([{ id: exId, name }], ctx.db).get(exId)!;
+        expect(single.directive).toBe('up');
+        expect(single.weightKg).toBe(kg);
+        expect(single.reps).toBeGreaterThan(15);
+        expect(batch).toEqual(single);
+      });
+    }
   });
 
   it('output weight is always rounded to nearest 1.25 kg', () => {

@@ -1,8 +1,7 @@
 // A negative weight_kg is valid: it is how an assisted lift (assisted pull-up,
 // assisted dip) is logged (Brendan, 2026-12-13). This file pins which set write
-// paths accept one today. It changes no behaviour. Tests named "(surprising)"
-// pin a result that looks wrong for an assisted lift; each has a line in
-// NIGHT_TODOS.md. Schema comes from migrate.ts on a throwaway DATABASE_PATH.
+// paths accept one today. It changes no behaviour. Schema comes from
+// migrate.ts on a throwaway DATABASE_PATH.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
