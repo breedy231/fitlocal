@@ -3,7 +3,10 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { GOAL_MODES, KG_TO_LBS, weeklyWeightRateLbs, type GoalMode } from 'fitlocal-shared';
 import { localDate, addDays, mondayOf, daysBetween } from '../lib/session-window.js';
+import { isCalendarDate } from '../lib/dates.js';
 import { getTrainingMode } from '../lib/training-mode.js';
+
+const DAY_PATTERN = '^\\d{4}-\\d{2}-\\d{2}$';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const updateGoalsBody = {
@@ -11,15 +14,15 @@ const updateGoalsBody = {
   additionalProperties: false,
   minProperties: 1,
   properties: {
-    maintenanceCalories: { type: ['number', 'null'] },
-    targetCalories: { type: ['number', 'null'] },
-    targetProteinG: { type: ['number', 'null'] },
-    targetWeightKg: { type: ['number', 'null'] },
-    cutStartDate: { type: ['string', 'null'] },
-    cutEndDate: { type: ['string', 'null'] },
-    maxHr: { type: ['number', 'null'] },
+    maintenanceCalories: { type: ['number', 'null'], minimum: 0 },
+    targetCalories: { type: ['number', 'null'], minimum: 0 },
+    targetProteinG: { type: ['number', 'null'], minimum: 0 },
+    targetWeightKg: { type: ['number', 'null'], minimum: 0 },
+    cutStartDate: { type: ['string', 'null'], pattern: DAY_PATTERN },
+    cutEndDate: { type: ['string', 'null'], pattern: DAY_PATTERN },
+    maxHr: { type: ['number', 'null'], minimum: 0 },
     goalMode: { type: ['string', 'null'], enum: [...GOAL_MODES, null] },
-    goalModeStartDate: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    goalModeStartDate: { type: ['string', 'null'], pattern: DAY_PATTERN },
   },
 } as const;
 
@@ -74,9 +77,19 @@ export async function goalRoutes(app: FastifyInstance) {
       goalMode?: GoalMode | null;
       goalModeStartDate?: string | null;
     };
-  }>('/goals', { schema: { body: updateGoalsBody } }, async (req) => {
+  }>('/goals', { schema: { body: updateGoalsBody } }, async (req, reply) => {
     const body = req.body;
     const { maintenanceCalories, targetCalories, targetProteinG, targetWeightKg, cutStartDate, cutEndDate, maxHr, goalMode, goalModeStartDate } = body;
+
+    // The schema pattern only checks the shape; "2026-02-31" needs a real calendar check.
+    // Done before any write so a bad date never half-saves the other fields.
+    const dateFields = { cutStartDate, cutEndDate, goalModeStartDate };
+    const badDates = Object.entries(dateFields)
+      .filter(([, v]) => v != null && !isCalendarDate(v))
+      .map(([k]) => `${k} must be a real calendar date (YYYY-MM-DD)`);
+    if (badDates.length > 0) {
+      return reply.code(400).send({ error: 'Validation failed', details: badDates });
+    }
 
     // Omitted key = leave the column alone; explicit null = clear it.
     const has = (k: keyof typeof body) => body[k] !== undefined;

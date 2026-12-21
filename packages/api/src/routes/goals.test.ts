@@ -61,6 +61,64 @@ describe('PUT /goals', () => {
   });
 });
 
+describe('PUT /goals validation', () => {
+  const getGoals = async () => (await app.inject({ method: 'GET', url: '/goals' })).json();
+  const rawPut = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'PUT', url: '/goals', payload });
+
+  it('refuses malformed or impossible dates and leaves stored goals unchanged', async () => {
+    await put({ targetCalories: 2100, cutStartDate: '2026-01-05', cutEndDate: '2026-03-01' });
+    const before = await getGoals();
+    for (const field of ['cutStartDate', 'cutEndDate', 'goalModeStartDate']) {
+      for (const bad of ['soon', '2026-13-01', '2026-02-31', '']) {
+        const res = await rawPut({ [field]: bad });
+        expect(res.statusCode, `${field}=${JSON.stringify(bad)}`).toBe(400);
+      }
+    }
+    expect(await getGoals()).toEqual(before);
+  });
+
+  it('answers a pattern-valid but unreal day with the details message', async () => {
+    const res = await rawPut({ cutStartDate: '2026-02-31' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: 'Validation failed',
+      details: ['cutStartDate must be a real calendar date (YYYY-MM-DD)'],
+    });
+  });
+
+  it('accepts a real date and null still clears it', async () => {
+    expect((await put({ cutStartDate: '2026-03-01' })).cutStartDate).toBe('2026-03-01');
+    expect((await put({ cutStartDate: null })).cutStartDate).toBeNull();
+    expect((await put({ goalModeStartDate: null })).goalModeStartDate).toBeNull();
+  });
+
+  it('refuses negative numbers but accepts 0 and null', async () => {
+    const before = await getGoals();
+    for (const body of [{ targetCalories: -1 }, { maxHr: -5 }, { targetWeightKg: -0.5 },
+      { maintenanceCalories: -1 }, { targetProteinG: -1 }]) {
+      expect((await rawPut(body)).statusCode, JSON.stringify(body)).toBe(400);
+    }
+    expect(await getGoals()).toEqual(before);
+    const g = await put({ targetCalories: 0, maxHr: 0, targetWeightKg: 0 });
+    expect(g.targetCalories).toBe(0);
+    expect(g.maxHr).toBe(0);
+    expect((await put({ targetCalories: null })).targetCalories).toBeNull();
+  });
+
+  it('a 400 writes nothing even when other fields are valid', async () => {
+    await put({ targetProteinG: 150, cutStartDate: '2026-01-05' });
+    const before = await getGoals();
+    const res = await rawPut({ targetProteinG: 200, cutStartDate: 'soon' });
+    expect(res.statusCode).toBe(400);
+    const res2 = await rawPut({ targetProteinG: 200, cutEndDate: '2026-02-31' });
+    expect(res2.statusCode).toBe(400);
+    const res3 = await rawPut({ targetProteinG: 200, maxHr: -5 });
+    expect(res3.statusCode).toBe(400);
+    expect(await getGoals()).toEqual(before);
+  });
+});
+
 describe('GET /goals/weight-trend weekly rate', () => {
   it('uses the point nearest 7 days back (Chicago date), not the first in range', async () => {
     const { sqlite } = await import('../db.js');
