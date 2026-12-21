@@ -236,7 +236,7 @@ export async function workoutRoutes(app: FastifyInstance) {
   });
 
   // Get single workout with exercises and sets
-  app.get<{ Params: { id: string } }>('/workouts/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/workouts/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const workout = await db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get();
     if (!workout) return reply.status(404).send({ error: 'Not found' });

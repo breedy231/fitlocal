@@ -8,6 +8,7 @@ import {
   downsample,
   parseSamples,
 } from '../lib/hr-samples.js';
+import { idParams } from '../lib/http.js';
 
 // Time-in-zone weights each sample by the gap to the next, capped here so a
 // dropout doesn't inflate a zone. Used only by the /workouts/:id/hr handler.
@@ -102,9 +103,8 @@ export async function hrRoutes(app: FastifyInstance) {
   });
 
   // HR series + summary + (if a max HR is configured) time-in-zone for a workout.
-  app.get<{ Params: { id: string } }>('/workouts/:id/hr', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/workouts/:id/hr', { schema: { params: idParams } }, async (req) => {
     const workoutId = parseInt(req.params.id);
-    if (!Number.isFinite(workoutId)) return reply.status(400).send({ error: 'Bad workout id' });
 
     const samples = db.all(sql`
       SELECT t, bpm FROM workout_hr_samples WHERE workout_id = ${workoutId} ORDER BY t ASC

@@ -149,3 +149,16 @@ describe('GET /workouts/:id/hr', () => {
     expect(res.json()).toMatchObject({ workoutId: 2, sampleCount: 0, avgHr: null, zones: null });
   });
 });
+
+describe('GET /workouts/:id/hr id validation (spec 75)', () => {
+  it('answers 400 for a non-numeric or half-numeric id', async () => {
+    for (const bad of ['abc', '1abc']) {
+      const res = await app.inject({ method: 'GET', url: `/workouts/${bad}/hr` });
+      expect(res.statusCode, bad).toBe(400);
+    }
+  });
+
+  it('still answers 200 for a numeric id', async () => {
+    expect((await app.inject({ method: 'GET', url: '/workouts/2/hr' })).statusCode).toBe(200);
+  });
+});

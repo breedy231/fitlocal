@@ -61,7 +61,7 @@ export async function programRoutes(app: FastifyInstance) {
   });
 
   // Get a single program with full structure
-  app.get<{ Params: { id: string } }>('/programs/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/programs/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const program = db.select().from(schema.programs).where(eq(schema.programs.id, id)).get();
     if (!program) return reply.status(404).send({ error: 'Program not found' });
@@ -153,7 +153,7 @@ export async function programRoutes(app: FastifyInstance) {
   });
 
   // Export program as JSON
-  app.get<{ Params: { id: string } }>('/programs/:id/export', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/programs/:id/export', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const program = db.select().from(schema.programs).where(eq(schema.programs.id, id)).get();
     if (!program) return reply.status(404).send({ error: 'Program not found' });
@@ -234,7 +234,7 @@ export async function programRoutes(app: FastifyInstance) {
             displayOrder: exIdx,
             targetSets: pEx.sets || null,
             targetReps: pEx.reps || null,
-            restSeconds: pEx.restSeconds || null,
+            restSeconds: pEx.restSeconds ?? null,
             notes: pEx.notes || null,
           }).run();
 
