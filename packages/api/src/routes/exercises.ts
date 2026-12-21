@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { eq, like, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { computeProgression } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { likeContains } from '../lib/sql-like.js';
 import { PERFORMED_SET } from '../lib/performed-sets.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -74,7 +75,7 @@ export async function exerciseRoutes(app: FastifyInstance) {
     return db
       .select()
       .from(schema.exercises)
-      .where(like(schema.exercises.name, `%${q}%`))
+      .where(sql`${schema.exercises.name} LIKE ${likeContains(q)} ESCAPE '\\'`)
       .orderBy(schema.exercises.name)
       .limit(20);
   });
