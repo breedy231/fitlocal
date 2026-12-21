@@ -15,9 +15,9 @@ const setFields = {
   isWarmup: { type: ['boolean', 'null'] },
   rpe: { type: ['number', 'null'] },
   multiplier: { type: ['number', 'null'] },
-  durationSeconds: { type: ['number', 'null'] },
-  distanceMeters: { type: ['number', 'null'] },
-  resistance: { type: ['number', 'null'] },
+  durationSeconds: { type: ['number', 'null'], minimum: 0 },
+  distanceMeters: { type: ['number', 'null'], minimum: 0 },
+  resistance: { type: ['number', 'null'], minimum: 0 },
   completed: { type: ['boolean', 'null'] },
 } as const;
 

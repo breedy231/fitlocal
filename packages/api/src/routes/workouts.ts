@@ -75,7 +75,8 @@ const updateWorkoutBody = {
     date: workoutDate,
     locationProfile: { type: ['string', 'null'] },
     notes: { type: ['string', 'null'] },
-    effortRating: { type: ['integer', 'null'] },
+    // The log page's effort buttons are 1-10; /training-load scales volume by effort / 5.
+    effortRating: { type: ['integer', 'null'], minimum: 1, maximum: 10 },
     startedAt: { type: ['string', 'null'] },
     endedAt: { type: ['string', 'null'] },
   },
