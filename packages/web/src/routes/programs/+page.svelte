@@ -147,7 +147,7 @@
       <div class="rounded-xl p-4 mb-4 border border-green-500/30" style="background-color: #22c55e08;">
         <div class="flex items-center justify-between mb-2">
           <span class="text-xs font-bold text-green-400 uppercase tracking-wider">Active Program</span>
-          <button onclick={deactivate} class="text-xs text-neutral-500 hover:text-red-400">Deactivate</button>
+          <button onclick={deactivate} class="text-xs text-neutral-500 hover:text-red-400 min-h-[44px] px-3 -mr-3 flex items-center rounded-lg">Deactivate</button>
         </div>
         <p class="font-medium">{active.program.name}</p>
         <p class="text-sm text-neutral-400 mt-1">
@@ -160,7 +160,7 @@
         </p>
         <a
           href="/programs/{active.program.id}"
-          class="inline-block mt-2 text-sm text-green-400 hover:text-green-300"
+          class="inline-flex items-center min-h-[44px] mt-1 text-sm text-green-400 hover:text-green-300"
         >View program &rarr;</a>
       </div>
     {/if}
