@@ -388,6 +388,17 @@ describe('invalidateAfterMutation', () => {
     expect(callsFor('/exercises')).toBe(1);
   });
 
+  it('a set write also refetches an active /weekly-goals read (home-page goal rings)', async () => {
+    await prime('/weekly-goals');
+    await prime('/exercises');
+
+    apiMock.mockReturnValue(new Promise(() => {}));
+    mod.invalidateAfterMutation('/sets/1');
+
+    expect(callsFor('/weekly-goals')).toBe(2);
+    expect(callsFor('/exercises')).toBe(1);
+  });
+
   describe('service worker', () => {
     it('posts INVALIDATE_API_CACHE for the mutated path and each prefix, once each', () => {
       const postMessage = vi.fn();
@@ -403,6 +414,13 @@ describe('invalidateAfterMutation', () => {
         '/recovery-summary',
         '/reports/',
         '/leanout-status',
+        '/weekly-goals',
+        '/training-load',
+        '/deload-check',
+        '/achievements',
+        '/challenges/current',
+        '/goals/weekly-progress',
+        '/reentry',
       ]);
     });
 
@@ -421,6 +439,13 @@ describe('invalidateAfterMutation', () => {
         '/recovery-summary',
         '/reports/',
         '/leanout-status',
+        '/weekly-goals',
+        '/training-load',
+        '/deload-check',
+        '/achievements',
+        '/challenges/current',
+        '/goals/weekly-progress',
+        '/reentry',
       ]);
     });
 
@@ -453,16 +478,39 @@ describe('eviction', () => {
   });
 });
 
+const OLD_WORKOUT_PREFIXES = ['/workouts', '/recovery-summary', '/reports/', '/leanout-status'];
+const NEW_WORKOUT_PREFIXES = [
+  '/weekly-goals',
+  '/training-load',
+  '/deload-check',
+  '/achievements',
+  '/challenges/current',
+  '/goals/weekly-progress',
+  '/reentry',
+];
+
 describe('relatedPrefixes', () => {
   it.each([
     ['/programs/active', ['/programs']],
+    ['/programs/5/activate', ['/programs']],
+    ['/programs/import-json', ['/programs']],
+    ['/routines', ['/routines']],
+    ['/routines/3', ['/routines']],
+    ['/routines/import-json', ['/routines']],
     ['/exercises/3', ['/exercises']],
-    ['/health-snapshots', ['/health', '/reports/', '/leanout-status']],
+    ['/health-snapshots', ['/health', '/reports/', '/leanout-status', '/goals/daily-nutrition']],
+    ['/health/sync', ['/health', '/reports/', '/leanout-status', '/goals/daily-nutrition']],
     ['/goals', ['/goals', '/reports/', '/leanout-status']],
-    ['/workouts/5', ['/workouts', '/recovery-summary', '/reports/', '/leanout-status']],
+    ['/workouts/5', [...OLD_WORKOUT_PREFIXES, ...NEW_WORKOUT_PREFIXES]],
+    ['/sets/12', [...OLD_WORKOUT_PREFIXES, ...NEW_WORKOUT_PREFIXES]],
+    ['/workout-exercises/3', [...OLD_WORKOUT_PREFIXES, ...NEW_WORKOUT_PREFIXES]],
     ['/nothing-matches-this', []],
   ])('%s -> %j', (path, expected) => {
     expect(relatedPrefixes(path)).toEqual(expected);
+  });
+
+  it('a workout write does not clear /goals (settings goals are unaffected)', () => {
+    expect(relatedPrefixes('/sets/12')).not.toContain('/goals');
   });
 });
 

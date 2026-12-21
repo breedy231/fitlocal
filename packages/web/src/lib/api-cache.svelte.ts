@@ -170,14 +170,26 @@ function unique(values: string[]): string[] {
 export function relatedPrefixes(path: string): string[] {
   const prefixes: string[] = [];
 
-  // Workout-related mutations bust workout, recovery, and report caches
+  // Workout-related mutations bust workout, recovery, report and home-page caches
   if (path.startsWith('/workouts') || path.startsWith('/sets') || path.startsWith('/workout-exercises')) {
     // /leanout-status: runs this week and lift retention come from logged sets.
     prefixes.push('/workouts', '/recovery-summary', '/reports/', '/leanout-status');
+    // Home-page reads built from the same sets: goal rings, load card, deload
+    // check, achievements, challenge, weekly progress, re-entry card.
+    prefixes.push(
+      '/weekly-goals',
+      '/training-load',
+      '/deload-check',
+      '/achievements',
+      '/challenges/current',
+      '/goals/weekly-progress',
+      '/reentry',
+    );
   }
 
-  // Program advancement
-  if (path.startsWith('/programs/active')) {
+  // Any program write (activate, delete, import, advance) makes the list and
+  // the active program stale
+  if (path.startsWith('/programs')) {
     prefixes.push('/programs');
   }
 
@@ -188,12 +200,18 @@ export function relatedPrefixes(path: string): string[] {
 
   // Health data changes
   if (path.startsWith('/health')) {
-    prefixes.push('/health', '/reports/', '/leanout-status');
+    // /goals/daily-nutrition reads today's health_snapshots row.
+    prefixes.push('/health', '/reports/', '/leanout-status', '/goals/daily-nutrition');
   }
 
   // Goals changes
   if (path.startsWith('/goals')) {
     prefixes.push('/goals', '/reports/', '/leanout-status');
+  }
+
+  // Routine changes (create, edit, delete, import)
+  if (path.startsWith('/routines')) {
+    prefixes.push('/routines');
   }
 
   return prefixes;
