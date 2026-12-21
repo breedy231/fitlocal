@@ -20,3 +20,4 @@
 - packages/api/src/routes/generate.ts:129 catch-all sends `{ error: err.message }` as a 400 for any thrown error (TypeError, SQLite text included); since spec 74 the generate page toasts that raw text instead of "API error: 400". Send a generic message for non-domain errors.
 - packages/api/src/lib/http.ts:15 validation `details` are raw AJV paths ("body/reps must be >= 0"); since spec 74 they appear verbatim in toasts. Consider friendlier wording.
 - packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
+- packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.
