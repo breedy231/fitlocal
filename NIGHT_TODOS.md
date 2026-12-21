@@ -13,3 +13,11 @@
 - packages/web/src/lib/api.ts:126 throws `API error: <status>` and drops the JSON body, so Settings can't show the 409 "A profile with that name already exists" message.
 - packages/web/src/routes/generate/+page.svelte:81 selectedProfileId can point at a deleted profile; generate.ts:16 resolveEquipment then returns no restriction while the UI shows profiles[0].
 - packages/api/src/lib/injury.ts:22 OVERHEAD regex misses 'Seated Dumbbell Press' (overhead pattern keeps it; only freeweight_push removes it) — noticed in spec 67 review, not changed
+- packages/api/src/lib/assistant/tools.ts:86,127 build an unescaped LIKE from user text (lower(name) LIKE %..%); `%`/`_` act as wildcards. Fix with likeContains() + ESCAPE '\' (spec 70 left it out of scope).
+- packages/web/src/routes/settings/+page.svelte:~588-618 cut-goal number inputs have no min="0"; since spec 73 a typed negative fails the whole save with a bare "API error: 400" (api.ts:126). Add min="0" and show the server's message.
+- packages/web/src/lib/components/WeightTrendChart.svelte:30, packages/api/src/routes/goals.ts:~144,~254 targetWeightKg/targetCalories of 0 are accepted (spec 73) but charted as a 0 lbs line / treated as unset; decide whether 0 should be valid.
+- packages/web/src/routes/settings/+page.svelte:88-89 resends stored cut dates on every save; a row already holding a malformed date (stored before spec 73) now 400s every cut-card save until cleared. No cleanup migration exists.
+- packages/api/src/routes/generate.ts:129 catch-all sends `{ error: err.message }` as a 400 for any thrown error (TypeError, SQLite text included); since spec 74 the generate page toasts that raw text instead of "API error: 400". Send a generic message for non-domain errors.
+- packages/api/src/lib/http.ts:15 validation `details` are raw AJV paths ("body/reps must be >= 0"); since spec 74 they appear verbatim in toasts. Consider friendlier wording.
+- packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
+- packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.

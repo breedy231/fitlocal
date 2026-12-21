@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
-import { computeProgressionBatch, estimateWeightForNewExercise, classifyExercise, getRepRange } from '../lib/progression.js';
+import { computeProgressionBatch } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
 import { fuzzyMatchExercise, loadMatchCandidates } from '../lib/exercise-name-match.js';
 
@@ -11,7 +11,7 @@ const createRoutineBody = {
   additionalProperties: false,
   required: ['name', 'text'],
   properties: {
-    name: { type: 'string', minLength: 1 },
+    name: { type: 'string', minLength: 1, pattern: '\\S' },
     text: { type: 'string', minLength: 1 },
   },
 } as const;
@@ -51,6 +51,11 @@ const importRoutineJsonBody = {
 const DEFAULT_TARGET_SETS = 3;
 const DEFAULT_TARGET_REPS = '10';
 
+// POST /routines accepts 1 to 20 sets on a typed line (the JSON import only
+// requires >= 1).
+const MIN_LINE_SETS = 1;
+const MAX_LINE_SETS = 20;
+
 interface RoutineExercise {
   exerciseName: string;
   exerciseId: number | null;
@@ -66,7 +71,7 @@ export async function routineRoutes(app: FastifyInstance) {
   });
 
   // Get routine with progression data
-  app.get<{ Params: { id: string } }>('/routines/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/routines/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const routine = db.select().from(schema.routines).where(eq(schema.routines.id, id)).get();
     if (!routine) return reply.status(404).send({ error: 'Routine not found' });
@@ -95,7 +100,9 @@ export async function routineRoutes(app: FastifyInstance) {
 
     const enriched = exercises.map(ex => {
       const prog = ex.exerciseId ? progressionMap.get(ex.exerciseId) : null;
-      const isEstimate = prog ? false : true;
+      // A matched exercise with no history still gets a result, flagged
+      // isEstimate by computeProgressionBatch. Unmatched has no result at all.
+      const isEstimate = prog ? (prog.isEstimate ?? false) : true;
       let suggestedWeightKg: number | null = null;
       let suggestedReps: number | null = null;
       let repRange: { min: number; max: number } | null = null;
@@ -108,15 +115,6 @@ export async function routineRoutes(app: FastifyInstance) {
         repRange = { min: prog.repRange.min, max: prog.repRange.max };
         directive = prog.directive;
         layoffDays = prog.layoffDays ?? null;
-      } else if (ex.exerciseId) {
-        // New exercise — estimate weight
-        const est = estimateWeightForNewExercise(ex.exerciseName, db);
-        const cls = classifyExercise(ex.exerciseName);
-        const range = getRepRange(cls);
-        suggestedWeightKg = est;
-        suggestedReps = range.min;
-        repRange = { min: range.min, max: range.max };
-        directive = 'hold';
       }
 
       return {
@@ -138,7 +136,8 @@ export async function routineRoutes(app: FastifyInstance) {
 
   // Create routine from text (exercise names, one per line)
   app.post<{ Body: { name: string; text: string } }>('/routines', { schema: { body: createRoutineBody } }, async (req, reply) => {
-    const { name, text } = req.body;
+    const name = req.body.name.trim();
+    const text = req.body.text;
 
     // Parse lines: "exercise name" or "3x10 exercise name" or "exercise name 3x10"
     const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
@@ -150,6 +149,7 @@ export async function routineRoutes(app: FastifyInstance) {
     const allExercises = loadMatchCandidates(db);
     const setsRepsPattern = /^(\d+)\s*[x×]\s*(\d+)\s+(.+)$|^(.+?)\s+(\d+)\s*[x×]\s*(\d+)$/i;
 
+    let badLine: string | null = null;
     const exercises: RoutineExercise[] = lines.map(line => {
       const match = setsRepsPattern.exec(line);
       let exerciseName: string;
@@ -172,6 +172,8 @@ export async function routineRoutes(app: FastifyInstance) {
         exerciseName = line;
       }
 
+      if ((targetSets < MIN_LINE_SETS || targetSets > MAX_LINE_SETS) && badLine === null) badLine = line;
+
       const fuzzy = fuzzyMatchExercise(exerciseName, allExercises);
       return {
         exerciseName: fuzzy ? fuzzy.name : exerciseName,
@@ -180,6 +182,10 @@ export async function routineRoutes(app: FastifyInstance) {
         targetReps,
       };
     });
+
+    if (badLine !== null) {
+      return reply.status(400).send({ error: `Sets must be between ${MIN_LINE_SETS} and ${MAX_LINE_SETS}: "${badLine}"` });
+    }
 
     const result = db.insert(schema.routines).values({
       name,

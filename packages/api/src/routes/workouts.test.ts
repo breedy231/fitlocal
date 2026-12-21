@@ -297,3 +297,23 @@ describe('GET /workouts/:id splits + Apple source', () => {
     expect(set.source).toBeNull();
   });
 });
+
+describe('GET /workouts/:id id validation (spec 75)', () => {
+  it('answers 400 for a non-numeric or half-numeric id', async () => {
+    for (const bad of ['abc', '3abc']) {
+      const res = await app.inject({ method: 'GET', url: `/workouts/${bad}` });
+      expect(res.statusCode, bad).toBe(400);
+    }
+  });
+
+  it('still answers 200 for an existing id and 404 for a missing one', async () => {
+    const created = (await app.inject({ method: 'POST', url: '/workouts', payload: { date: TODAY } })).json();
+    expect((await app.inject({ method: 'GET', url: `/workouts/${created.id}` })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/workouts/999999' })).statusCode).toBe(404);
+  });
+
+  it('keeps the static /workouts/export route (not read as an id)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/workouts/export' });
+    expect(res.statusCode).toBe(200);
+  });
+});

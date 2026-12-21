@@ -3,6 +3,7 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { startedAtForNewWorkout, touchWorkoutEnd, dropStaleEndedAt } from '../lib/session-window.js';
 import { idParams } from '../lib/http.js';
+import { likeContains } from '../lib/sql-like.js';
 import { parseStringList } from '../lib/json-list.js';
 import { isCalendarDate } from '../lib/dates.js';
 import { CARDIO_PATTERN } from 'fitlocal-shared';
@@ -74,7 +75,8 @@ const updateWorkoutBody = {
     date: workoutDate,
     locationProfile: { type: ['string', 'null'] },
     notes: { type: ['string', 'null'] },
-    effortRating: { type: ['integer', 'null'] },
+    // The log page's effort buttons are 1-10; /training-load scales volume by effort / 5.
+    effortRating: { type: ['integer', 'null'], minimum: 1, maximum: 10 },
     startedAt: { type: ['string', 'null'] },
     endedAt: { type: ['string', 'null'] },
   },
@@ -142,11 +144,23 @@ const createSetForExerciseBody = {
   },
 } as const;
 
+// Unknown keys (cache-busters like ?_=123) are left alone: no additionalProperties.
+// Fastify coerces the query strings to integers, so a handler never sees NaN.
+// Anything that is not a whole number in range (abc, 1.5, empty, repeated) is a 400.
+const listWorkoutsQuery = {
+  type: 'object',
+  properties: {
+    limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+    offset: { type: 'integer', minimum: 0, default: 0 },
+    detail: { type: 'string' },
+    exerciseName: { type: 'string' },
+  },
+} as const;
+
 export async function workoutRoutes(app: FastifyInstance) {
   // List all workouts with exercise/set counts
-  app.get<{ Querystring: { detail?: string; limit?: string; offset?: string; exerciseName?: string } }>('/workouts', async (req) => {
-    const limit = Math.min(parseInt(req.query.limit || '50'), 200);
-    const offset = parseInt(req.query.offset || '0');
+  app.get<{ Querystring: { detail?: string; limit: number; offset: number; exerciseName?: string } }>('/workouts', { schema: { querystring: listWorkoutsQuery } }, async (req) => {
+    const { limit, offset } = req.query;
     const exerciseNameFilter = req.query.exerciseName?.trim();
 
     let workoutIds: number[] | null = null;
@@ -157,7 +171,7 @@ export async function workoutRoutes(app: FastifyInstance) {
         SELECT DISTINCT we.workout_id
         FROM workout_exercises we
         JOIN exercises e ON we.exercise_id = e.id
-        WHERE e.name LIKE ${'%' + exerciseNameFilter + '%'}
+        WHERE e.name LIKE ${likeContains(exerciseNameFilter)} ESCAPE '\\'
       `);
       workoutIds = matchingRows.map(r => r.workout_id);
       if (workoutIds.length === 0) return [];
@@ -222,7 +236,7 @@ export async function workoutRoutes(app: FastifyInstance) {
   });
 
   // Get single workout with exercises and sets
-  app.get<{ Params: { id: string } }>('/workouts/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/workouts/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const workout = await db.select().from(schema.workouts).where(eq(schema.workouts.id, id)).get();
     if (!workout) return reply.status(404).send({ error: 'Not found' });

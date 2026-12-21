@@ -173,3 +173,27 @@ describe('row shapes are unchanged', () => {
     expect(again.equipment).toBeNull();
   });
 });
+
+describe('GET /exercises/:id routes reject a non-numeric id (spec 75)', () => {
+  const suffixes = ['', '/progression', '/last-performance'];
+
+  it('answers 400 for abc and 3abc on every id route', async () => {
+    for (const suffix of suffixes) {
+      for (const bad of ['abc', '3abc']) {
+        const res = await app.inject({ method: 'GET', url: `/exercises/${bad}${suffix}` });
+        expect(res.statusCode, `${bad}${suffix}`).toBe(400);
+      }
+    }
+  });
+
+  it('still answers 200 for an existing id and 404 for a missing one', async () => {
+    for (const suffix of suffixes) {
+      const ok = await app.inject({ method: 'GET', url: `/exercises/${goodId}${suffix}` });
+      expect(ok.statusCode, suffix).toBe(200);
+    }
+    for (const suffix of ['', '/progression']) {
+      const missing = await app.inject({ method: 'GET', url: `/exercises/999999${suffix}` });
+      expect(missing.statusCode, suffix).toBe(404);
+    }
+  });
+});

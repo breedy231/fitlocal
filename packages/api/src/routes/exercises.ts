@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { eq, like, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { computeProgression } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
+import { likeContains } from '../lib/sql-like.js';
 import { PERFORMED_SET } from '../lib/performed-sets.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
@@ -40,6 +41,7 @@ export async function exerciseRoutes(app: FastifyInstance) {
   // Last performance for a single exercise (used when swapping exercises mid-workout)
   app.get<{ Params: { id: string }; Querystring: { excludeWorkoutId?: string } }>(
     '/exercises/:id/last-performance',
+    { schema: { params: idParams } },
     async (req) => {
       const exerciseId = parseInt(req.params.id);
       const excludeId = req.query.excludeWorkoutId ? parseInt(req.query.excludeWorkoutId) : 0;
@@ -74,12 +76,12 @@ export async function exerciseRoutes(app: FastifyInstance) {
     return db
       .select()
       .from(schema.exercises)
-      .where(like(schema.exercises.name, `%${q}%`))
+      .where(sql`${schema.exercises.name} LIKE ${likeContains(q)} ESCAPE '\\'`)
       .orderBy(schema.exercises.name)
       .limit(20);
   });
 
-  app.get<{ Params: { id: string } }>('/exercises/:id', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/exercises/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const exercise = await db.select().from(schema.exercises).where(eq(schema.exercises.id, id)).get();
     if (!exercise) return reply.status(404).send({ error: 'Not found' });
@@ -107,7 +109,7 @@ export async function exerciseRoutes(app: FastifyInstance) {
   });
 
   // Get progression/estimation for an exercise
-  app.get<{ Params: { id: string } }>('/exercises/:id/progression', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/exercises/:id/progression', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);
     const exercise = db.select().from(schema.exercises).where(eq(schema.exercises.id, id)).get();
     if (!exercise) return reply.status(404).send({ error: 'Not found' });

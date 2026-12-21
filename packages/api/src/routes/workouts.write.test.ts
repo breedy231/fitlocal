@@ -204,6 +204,28 @@ describe('editing a workout (PUT / PATCH /workouts/:id)', () => {
     expect(w.exercises[0].sets).toHaveLength(3);
   });
 
+  it.each(['PUT', 'PATCH'] as const)('%s rejects an effort rating outside 1-10 or not whole, and keeps the stored one', async (method) => {
+    const { id } = await startWorkout('2026-02-17');
+    await app.inject({ method: 'PATCH', url: `/workouts/${id}`, payload: { effortRating: 6 } });
+    for (const effortRating of [0, 11, -3, 5.5, 99]) {
+      const res = await app.inject({ method, url: `/workouts/${id}`, payload: { effortRating, notes: 'changed' } });
+      expect(res.statusCode, `${method} ${effortRating}`).toBe(400);
+    }
+    const row = sqlite.prepare('SELECT effort_rating AS effort, notes FROM workouts WHERE id = ?').get(id);
+    expect(row).toEqual({ effort: 6, notes: 'push day' });
+  });
+
+  it.each(['PUT', 'PATCH'] as const)('%s accepts effort 1 and 10, and null clears it', async (method) => {
+    const { id } = await startWorkout('2026-02-18');
+    for (const [effortRating, stored] of [[1, 1], [10, 10], [null, null]] as const) {
+      const res = await app.inject({ method, url: `/workouts/${id}`, payload: { effortRating } });
+      expect(res.statusCode, `${method} ${effortRating}`).toBe(200);
+      expect(res.json().effortRating).toBe(stored);
+      const row = sqlite.prepare('SELECT effort_rating AS effort FROM workouts WHERE id = ?').get(id);
+      expect(row).toEqual({ effort: stored });
+    }
+  });
+
   it('moving a workout to another date (history edit) keeps its sets', async () => {
     const { id } = await startWorkout('2026-02-11');
     const res = await app.inject({ method: 'PATCH', url: `/workouts/${id}`, payload: { date: '2026-02-12' } });
@@ -410,6 +432,58 @@ describe('set routes', () => {
     const s = (await getWorkout(workoutId)).exercises[0].sets[0];
     expect(s.rpe).toBeNull();
     expect(s.weightKg).toBe(61.2349);
+  });
+
+  const FIELD_COLUMNS = { durationSeconds: 'duration_seconds', distanceMeters: 'distance_meters', resistance: 'resistance' } as const;
+  const setRow = (id: number) =>
+    sqlite
+      .prepare(`SELECT ${Object.entries(FIELD_COLUMNS).map(([k, c]) => `${c} AS ${k}`).join(', ')} FROM sets WHERE id = ?`)
+      .get(id);
+
+  it.each(Object.keys(FIELD_COLUMNS) as (keyof typeof FIELD_COLUMNS)[])(
+    'a negative %s is a 400 on POST and PATCH, and writes or changes nothing',
+    async (field) => {
+      const { weId } = await oneExercise();
+      const set = (await app.inject({ method: 'POST', url: '/sets', payload: { workoutExerciseId: weId, durationSeconds: 600, distanceMeters: 2000, resistance: 3 } })).json();
+      const before = count('sets');
+      const stored = setRow(set.id);
+      const post = await app.inject({ method: 'POST', url: '/sets', payload: { workoutExerciseId: weId, [field]: -1 } });
+      expect(post.statusCode, `POST ${field}`).toBe(400);
+      expect(count('sets')).toBe(before);
+      for (const method of ['PATCH', 'PUT'] as const) {
+        const res = await app.inject({ method, url: `/sets/${set.id}`, payload: { [field]: -0.5 } });
+        expect(res.statusCode, `${method} ${field}`).toBe(400);
+      }
+      expect(setRow(set.id)).toEqual(stored);
+    },
+  );
+
+  it.each(Object.keys(FIELD_COLUMNS) as (keyof typeof FIELD_COLUMNS)[])('%s accepts 0, a positive value and null', async (field) => {
+    const { weId } = await oneExercise();
+    const col = FIELD_COLUMNS[field];
+    const read = (id: number) => (sqlite.prepare(`SELECT ${col} AS v FROM sets WHERE id = ?`).get(id) as { v: number | null }).v;
+    const created = await app.inject({ method: 'POST', url: '/sets', payload: { workoutExerciseId: weId, [field]: 0 } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id as number;
+    expect(read(id)).toBe(0);
+    for (const value of [12, null, 0]) {
+      const res = await app.inject({ method: 'PATCH', url: `/sets/${id}`, payload: { [field]: value } });
+      expect(res.statusCode, `${field} ${value}`).toBe(200);
+      expect(read(id)).toBe(value);
+    }
+    const nullCreate = await app.inject({ method: 'POST', url: '/sets', payload: { workoutExerciseId: weId, [field]: null } });
+    expect(nullCreate.statusCode).toBe(201);
+  });
+
+  it('a normal cardio set (30 min, 5 km, resistance 6) saves and reads back unchanged', async () => {
+    const { weId } = await oneExercise();
+    const payload = { workoutExerciseId: weId, durationSeconds: 1800, distanceMeters: 5000, resistance: 6 };
+    const res = await app.inject({ method: 'POST', url: '/sets', payload });
+    expect(res.statusCode).toBe(201);
+    expect(setRow(res.json().id)).toEqual({ durationSeconds: 1800, distanceMeters: 5000, resistance: 6 });
+    const patched = await app.inject({ method: 'PATCH', url: `/sets/${res.json().id}`, payload: { durationSeconds: 1860, completed: true } });
+    expect(patched.statusCode).toBe(200);
+    expect(setRow(res.json().id)).toEqual({ durationSeconds: 1860, distanceMeters: 5000, resistance: 6 });
   });
 
   it('PATCH cannot move a set to another exercise', async () => {

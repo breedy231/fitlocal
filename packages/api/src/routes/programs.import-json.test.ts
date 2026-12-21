@@ -183,3 +183,48 @@ describe('POST /programs/import-json atomicity', () => {
     expect(count('program_exercises')).toBe(0);
   });
 });
+
+describe('POST /programs/import-json restSeconds (spec 75)', () => {
+  it('keeps restSeconds 0, 90 and null as given, and exports them back', async () => {
+    const res = await importJson({
+      name: 'Rest Values',
+      days: [{
+        name: 'Day A',
+        exercises: [
+          { name: 'Rest Zero', restSeconds: 0 },
+          { name: 'Rest Ninety', restSeconds: 90 },
+          { name: 'Rest Null', restSeconds: null },
+        ],
+      }],
+    });
+    expect(res.statusCode).toBe(201);
+    const id = res.json().id;
+
+    const rows = sqlite
+      .prepare('SELECT rest_seconds AS r FROM program_exercises ORDER BY display_order')
+      .all() as { r: number | null }[];
+    expect(rows.map((r) => r.r)).toEqual([0, 90, null]);
+
+    const exported = (await app.inject({ method: 'GET', url: `/programs/${id}/export` })).json();
+    expect(exported.days[0].exercises.map((e: { restSeconds: number | null }) => e.restSeconds)).toEqual([0, 90, null]);
+  });
+});
+
+describe('GET /programs/:id routes reject a non-numeric id (spec 75)', () => {
+  it('answers 400 for abc and 3abc, on the program and its export', async () => {
+    for (const suffix of ['', '/export']) {
+      for (const bad of ['abc', '3abc']) {
+        const res = await app.inject({ method: 'GET', url: `/programs/${bad}${suffix}` });
+        expect(res.statusCode, `${bad}${suffix}`).toBe(400);
+      }
+    }
+  });
+
+  it('still answers 200 for an existing id and 404 for a missing one', async () => {
+    const id = (await importJson(twoDays)).json().id;
+    for (const suffix of ['', '/export']) {
+      expect((await app.inject({ method: 'GET', url: `/programs/${id}${suffix}` })).statusCode, suffix).toBe(200);
+      expect((await app.inject({ method: 'GET', url: `/programs/999999${suffix}` })).statusCode, suffix).toBe(404);
+    }
+  });
+});

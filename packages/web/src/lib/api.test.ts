@@ -154,6 +154,81 @@ describe('api() offline writes', () => {
   });
 });
 
+describe('api() HTTP errors', () => {
+  async function failure(res: Response, path = '/profiles', init?: RequestInit): Promise<any> {
+    vi.stubGlobal('fetch', vi.fn(async () => res));
+    return apiMod.api(path, init).then(
+      () => { throw new Error('expected api() to reject'); },
+      (err) => err,
+    );
+  }
+
+  it("carries the server's error sentence, status and parsed body", async () => {
+    const body = { error: 'A profile with that name already exists' };
+    const err = await failure(json(409, body), '/profiles', { method: 'POST', body: '{}' });
+
+    expect(err).toBeInstanceOf(apiMod.ApiError);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe('A profile with that name already exists');
+    expect(err.status).toBe(409);
+    expect(err.body).toEqual(body);
+    expect(apiMod.isNetworkError(err)).toBe(false);
+  });
+
+  it('appends string details after the error', async () => {
+    const err = await failure(json(400, { error: 'Validation failed', details: ['body.name must not be empty', 'x'] }));
+
+    expect(err.message).toBe('Validation failed: body.name must not be empty; x');
+    expect(err.status).toBe(400);
+  });
+
+  it('uses the error alone when details is empty or missing', async () => {
+    expect((await failure(json(400, { error: 'Nope', details: [] }))).message).toBe('Nope');
+    expect((await failure(json(400, { error: 'Nope' }))).message).toBe('Nope');
+  });
+
+  it.each([
+    ['plain text', () => new Response('Internal Server Error', { status: 500 }), 500, null],
+    ['HTML', () => new Response('<html><body>Bad gateway</body></html>', { status: 500, headers: { 'Content-Type': 'text/html' } }), 500, null],
+    ['an empty body', () => new Response(null, { status: 404 }), 404, null],
+    ['invalid JSON', () => new Response('{"error": "tru', { status: 502, headers: { 'Content-Type': 'application/json' } }), 502, null],
+  ])('falls back to "API error: <status>" for %s', async (_name, make, status, body) => {
+    const err = await failure(make());
+
+    expect(err).toBeInstanceOf(apiMod.ApiError);
+    expect(err.message).toBe(`API error: ${status}`);
+    expect(err.status).toBe(status);
+    expect(err.body).toBe(body);
+  });
+
+  it.each([
+    ['a JSON string', 'boom'],
+    ['null', null],
+    ['an array', ['error']],
+    ['an object with no error', { message: 'x' }],
+    ['an empty error string', { error: '' }],
+    ['a non-string error', { error: 42 }],
+    ['details that are not all strings', { error: 'Validation failed', details: ['ok', { path: 'x' }] }],
+  ])('falls back to "API error: <status>" when the body is %s', async (_name, body) => {
+    const err = await failure(json(400, body));
+
+    expect(err.message).toBe('API error: 400');
+    expect(err.body).toEqual(body);
+  });
+
+  it('a failed PATCH is not queued and rejects with the server message', async () => {
+    const err = await failure(
+      json(400, { error: 'Validation failed', details: ['body/reps must be >= 0'] }),
+      '/sets/1',
+      { method: 'PATCH', body: JSON.stringify({ reps: -1 }) },
+    );
+
+    expect(err.message).toBe('Validation failed: body/reps must be >= 0');
+    expect(await queue.getQueueSize()).toBe(0);
+    expect(invalidateAfterMutation).not.toHaveBeenCalled();
+  });
+});
+
 describe('syncOfflineQueue', () => {
   it('invalidates caches for synced paths and reports synced and failed separately', async () => {
     await queue.enqueue('PATCH', '/sets/1', JSON.stringify({ completed: true }));

@@ -48,6 +48,42 @@ export class OfflineError extends Error {
   }
 }
 
+/** Thrown when the server answers with a non-2xx status. */
+export class ApiError extends Error {
+  readonly status: number;
+  /** The parsed JSON response body, or null when it was empty or not JSON. */
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** Read an error response's body without ever throwing. Empty/HTML/invalid JSON → null. */
+async function readErrorBody(res: Response): Promise<unknown> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The server's own sentence when the body has a usable one, else `API error: <status>`. */
+function errorMessage(status: number, body: unknown): string {
+  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+    const { error, details } = body as { error?: unknown; details?: unknown };
+    if (typeof error === 'string' && error !== '') {
+      if (!Array.isArray(details) || details.length === 0) return error;
+      if (details.every((d) => typeof d === 'string')) return `${error}: ${details.join('; ')}`;
+    }
+  }
+  return `API error: ${status}`;
+}
+
 function isMutation(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD';
 }
@@ -123,7 +159,10 @@ async function send<T>(path: string, method: string, options?: RequestInit): Pro
     throw new OfflineError();
   }
 
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) {
+    const body = await readErrorBody(res);
+    throw new ApiError(errorMessage(res.status, body), res.status, body);
+  }
   if (res.status === 204) {
     if (mutation) invalidateAfterMutation(path);
     return undefined as T;
