@@ -657,3 +657,79 @@ describe('active program pointer', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM program_days').get()).toEqual({ n: 0 });
   });
 });
+
+describe('GET /reports/summary currentStreak', () => {
+  // Rule: workout days in a row with at most 2 rest days between them; the
+  // streak is alive while the last workout was at most 2 days ago.
+  // Wednesday 2099-12-09, 12 pm CST; the Central date is 2099-12-09.
+  const streak = async () => (await get('/reports/summary')).currentStreak;
+  beforeEach(() => freeze('2099-12-09T18:00:00Z'));
+
+  it('is 0 with no workouts', async () => {
+    expect(await streak()).toBe(0);
+  });
+
+  it('is 1 with a workout today', async () => {
+    logWorkout('2099-12-09');
+    expect(await streak()).toBe(1);
+  });
+
+  it('is still 1 when the last workout was 2 days ago', async () => {
+    logWorkout('2099-12-07');
+    expect(await streak()).toBe(1);
+  });
+
+  it("uses the Central date for today: at 8:30 pm CST a workout 2 days ago is still alive", async () => {
+    freeze('2099-12-10T02:30:00Z'); // UTC says Dec 10 (3 days after Dec 7); Central says Dec 9
+    logWorkout('2099-12-07');
+    expect(await streak()).toBe(1);
+  });
+
+  it('is 0 when the last workout was 3 days ago', async () => {
+    logWorkout('2099-12-06');
+    expect(await streak()).toBe(0);
+  });
+
+  it('keeps going across gaps of one rest day', async () => {
+    for (const date of ['2099-12-09', '2099-12-07', '2099-12-05']) logWorkout(date);
+    expect(await streak()).toBe(3);
+  });
+
+  it('keeps going across gaps of two rest days', async () => {
+    for (const date of ['2099-12-09', '2099-12-06', '2099-12-03']) logWorkout(date);
+    expect(await streak()).toBe(3);
+  });
+
+  it('breaks at three rest days: the older workout does not join', async () => {
+    for (const date of ['2099-12-09', '2099-12-05']) logWorkout(date);
+    expect(await streak()).toBe(1);
+  });
+
+  it('counts two workouts on the same date once', async () => {
+    logWorkout('2099-12-09');
+    logWorkout('2099-12-09');
+    expect(await streak()).toBe(1);
+  });
+
+  it('does not count a day whose sets were never performed', async () => {
+    const weId = logWorkout('2099-12-09');
+    sqlite.prepare('UPDATE sets SET completed = 0 WHERE workout_exercise_id = ?').run(weId);
+    expect(await streak()).toBe(0);
+  });
+
+  it('does not count a mobility-only day', async () => {
+    const stretchId = Number(sqlite.prepare("INSERT INTO exercises (name) VALUES ('Rollup Test Hamstring Stretch')").run().lastInsertRowid);
+    try {
+      const workoutId = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run('2099-12-09').lastInsertRowid);
+      const weId = Number(
+        sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(workoutId, stretchId).lastInsertRowid,
+      );
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 1, 0, 1)').run(weId);
+      expect(await streak()).toBe(0);
+    } finally {
+      // The workout references the exercise (foreign key), so it goes first.
+      sqlite.prepare('DELETE FROM workouts').run();
+      sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(stretchId);
+    }
+  });
+});
