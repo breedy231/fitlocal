@@ -209,8 +209,8 @@
     markDirty(set);
   }
 
-  function adjustWeightLbs(set: SetData, deltaLbs: number) {
-    set.weightKg = stepWeightKg(set.weightKg, deltaLbs);
+  function adjustWeightLbs(set: SetData, deltaLbs: number, allowNegative = false) {
+    set.weightKg = stepWeightKg(set.weightKg, deltaLbs, allowNegative);
     markDirty(set);
   }
 

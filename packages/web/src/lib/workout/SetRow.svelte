@@ -12,14 +12,16 @@
     kgToLbs: (kg: number | null) => number;
     updateWeightLbs: (set: Set, lbsStr: string) => void;
     adjustReps: (set: Set, delta: number) => void;
-    adjustWeightLbs: (set: Set, deltaLbs: number) => void;
+    adjustWeightLbs: (set: Set, deltaLbs: number, allowNegative?: boolean) => void;
+    // Assisted lifts only: the weight minus button may go below 0.
+    allowNegativeWeight?: boolean;
     onToggleComplete: () => void;
     // Fired after a value typed straight into an input is written to the set,
     // so the page can persist it and track it as unsynced.
     onEdited?: () => void;
   }
 
-  let { set, index, mode, lastPerformance, kgToLbs, updateWeightLbs, adjustReps, adjustWeightLbs, onToggleComplete, onEdited }: Props = $props();
+  let { set, index, mode, lastPerformance, kgToLbs, updateWeightLbs, adjustReps, adjustWeightLbs, allowNegativeWeight = false, onToggleComplete, onEdited }: Props = $props();
 
   let lastSet = $derived(lastPerformance?.sets[index]);
 
@@ -61,9 +63,9 @@
 
   function pressWeight(deltaLbs: number) {
     vibrate();
-    adjustWeightLbs(set, deltaLbs);
+    adjustWeightLbs(set, deltaLbs, allowNegativeWeight);
     // Long-press: jumps by ±25 lbs once held past 500ms
-    startHold(() => adjustWeightLbs(set, deltaLbs * 5));
+    startHold(() => adjustWeightLbs(set, deltaLbs * 5, allowNegativeWeight));
   }
 
   function handleComplete() {

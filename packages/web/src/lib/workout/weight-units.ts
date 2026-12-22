@@ -47,14 +47,26 @@ export function parseLbsInput(lbsStr: string): number {
 }
 
 /**
- * Step a kg weight by a number of lbs (from the displayed, rounded value). A
- * zero, empty or positive weight never steps below 0. Once the weight is
- * negative (an assisted lift, -30 lb = 30 lb of help) there is no floor: it can
- * go further negative, or step up through 0.
+ * True for an assisted exercise ("Assisted Pull-Up", "Machine ASSISTED Chin-Up"):
+ * its weight is stored negative (-14 kg = 14 kg of help), so only these get a
+ * minus button that goes below 0. Whole word, like the API's classifier in
+ * progression.ts, so "Unassisted Pull-Up" is not one.
  */
-export function stepWeightKg(kg: number | null | undefined, deltaLbs: number): number {
+export function isAssistedExercise(name: string | null | undefined): boolean {
+  return /\bassisted\b/i.test(name ?? '');
+}
+
+/**
+ * Step a kg weight by a number of lbs (from the displayed, rounded value). By
+ * default a zero, empty or positive weight never steps below 0. Once the weight
+ * is negative (an assisted lift, -30 lb = 30 lb of help) there is no floor: it
+ * can go further negative, or step up through 0. With `allowNegative` (assisted
+ * exercises only, see isAssistedExercise) there is no floor at all, so 0 minus
+ * 5 gives -5 lb.
+ */
+export function stepWeightKg(kg: number | null | undefined, deltaLbs: number, allowNegative = false): number {
   const current = kgToLbs(kg);
-  return lbsToKg(current < 0 ? current + deltaLbs : Math.max(0, current + deltaLbs));
+  return lbsToKg((allowNegative || current < 0) ? current + deltaLbs : Math.max(0, current + deltaLbs));
 }
 
 /** A weight worth showing: any non-zero value, so an assisted (negative) weight is included. */
