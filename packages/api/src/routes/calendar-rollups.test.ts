@@ -176,6 +176,8 @@ describe('GET /training-load', () => {
 });
 
 describe('GET /deload-check', () => {
+  // Only finished Mon-Sun weeks count; the current week is left out. Tests freeze
+  // on a Monday or later after the newest seeded week so that week is finished.
   // One workout per week on the given dates, each `sets` x 100 kg.
   const seedWeeks = (weeks: [string, number][]) => {
     for (const [date, sets] of weeks) logWorkout(date, sets);
@@ -183,7 +185,7 @@ describe('GET /deload-check', () => {
 
   it('needs three weeks of data', async () => {
     seedWeeks([['2099-06-08', 10], ['2099-06-15', 20]]);
-    freeze('2099-06-17T18:00:00Z');
+    freeze('2099-06-22T18:00:00Z');
     const res = await get('/deload-check');
     expect(res).toMatchObject({ suggest: false, consecutiveWeeks: 0 });
   });
@@ -191,7 +193,7 @@ describe('GET /deload-check', () => {
   it('suggests a deload after four straight weeks of rising volume', async () => {
     // Mondays May 18 - Jun 15, 2099.
     seedWeeks([['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 40], ['2099-06-15', 50]]);
-    freeze('2099-06-17T18:00:00Z');
+    freeze('2099-06-22T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.consecutiveWeeks).toBe(4);
     expect(res.suggest).toBe(true);
@@ -202,7 +204,7 @@ describe('GET /deload-check', () => {
 
   it('three rising weeks are not enough normally, but are in a cut or lean-out', async () => {
     seedWeeks([['2099-05-25', 30], ['2099-06-01', 20], ['2099-06-08', 30], ['2099-06-15', 40], ['2099-06-22', 50]]);
-    freeze('2099-06-24T18:00:00Z');
+    freeze('2099-06-29T18:00:00Z');
     const normal = await get('/deload-check');
     expect(normal).toMatchObject({ consecutiveWeeks: 3, suggest: false, message: null });
 
@@ -217,7 +219,7 @@ describe('GET /deload-check', () => {
 
   it('a week where volume dropped resets the count', async () => {
     seedWeeks([['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 25], ['2099-06-15', 50]]);
-    freeze('2099-06-17T18:00:00Z');
+    freeze('2099-06-22T18:00:00Z');
     expect(await get('/deload-check')).toMatchObject({ consecutiveWeeks: 1, suggest: false });
   });
 
@@ -234,13 +236,13 @@ describe('GET /deload-check', () => {
 
   it('a skipped week in the middle leaves only the weeks after it in the streak', async () => {
     seedWeeks([['2099-05-11', 10], ['2099-05-18', 12], ['2099-05-25', 14], ['2099-06-08', 15], ['2099-06-15', 16]]);
-    freeze('2099-06-17T18:00:00Z');
+    freeze('2099-06-22T18:00:00Z');
     expect(await get('/deload-check')).toMatchObject({ consecutiveWeeks: 1, suggest: false });
   });
 
   it('lists a skipped week in weeklyVolumes with volume 0', async () => {
     seedWeeks([['2099-05-18', 10], ['2099-06-01', 12], ['2099-06-08', 14]]);
-    freeze('2099-06-10T18:00:00Z');
+    freeze('2099-06-15T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.weeklyVolumes).toEqual([
       { week: '2099-05-18', volume: 1000 },
@@ -252,7 +254,7 @@ describe('GET /deload-check', () => {
 
   it('the three-weeks-of-data check counts weeks with data, not skipped ones', async () => {
     seedWeeks([['2099-05-18', 10], ['2099-06-08', 20]]); // 4 calendar weeks, 2 with data
-    freeze('2099-06-10T18:00:00Z');
+    freeze('2099-06-15T18:00:00Z');
     expect(await get('/deload-check')).toMatchObject({ suggest: false, consecutiveWeeks: 0 });
   });
 
@@ -261,7 +263,7 @@ describe('GET /deload-check', () => {
     sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 10, 100, 1, 1)').run(we);
     logWorkout('2099-06-07', 5); // Sunday of the same week
     seedWeeks([['2099-06-08', 20], ['2099-06-15', 30]]);
-    freeze('2099-06-17T18:00:00Z');
+    freeze('2099-06-22T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1500, 2000, 3000]);
   });
@@ -272,7 +274,7 @@ describe('GET /deload-check', () => {
     logWorkout('2099-12-30', 15); // Wednesday
     logWorkout('2100-01-02', 15); // Saturday, same Mon-Sun week: 3000 kg in total
     seedWeeks([['2100-01-04', 40], ['2100-01-11', 50]]);
-    freeze('2100-01-13T18:00:00Z');
+    freeze('2100-01-18T18:00:00Z');
     const res = await get('/deload-check');
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
     expect(res.consecutiveWeeks).toBe(4);
@@ -281,6 +283,91 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { week: string }) => w.week)).toEqual([
       '2099-12-14', '2099-12-21', '2099-12-28', '2100-01-04', '2100-01-11',
     ]);
+  });
+
+  describe('the current, unfinished week is left out', () => {
+    // 2099-06-15 is a Monday. Four rising finished weeks, then the current week.
+    const finished: [string, number][] = [['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 40]];
+    const volumes = (res: { weeklyVolumes: { volume: number }[] }) => res.weeklyVolumes.map(w => w.volume);
+
+    it('a big current week does not extend the count (Tuesday)', async () => {
+      seedWeeks([...finished, ['2099-06-15', 50]]);
+      freeze('2099-06-16T18:00:00Z');
+      const res = await get('/deload-check');
+      expect(res.consecutiveWeeks).toBe(3);
+      expect(res.suggest).toBe(false);
+      expect(volumes(res)).toEqual([1000, 2000, 3000, 4000]);
+      expect(res.weeklyVolumes.map((w: { week: string }) => w.week)).not.toContain('2099-06-15');
+    });
+
+    it('a tiny current week does not break the count (quiet Monday)', async () => {
+      seedWeeks([...finished, ['2099-06-15', 1]]);
+      freeze('2099-06-16T18:00:00Z');
+      const res = await get('/deload-check');
+      expect(res.consecutiveWeeks).toBe(3);
+      expect(volumes(res)).toEqual([1000, 2000, 3000, 4000]);
+    });
+
+    it('Sunday is still the current week; the next Monday counts it', async () => {
+      seedWeeks([...finished, ['2099-06-15', 50]]);
+      freeze('2099-06-16T18:00:00Z');
+      const tuesday = await get('/deload-check');
+      freeze('2099-06-21T18:00:00Z');
+      const sunday = await get('/deload-check');
+      expect(sunday).toEqual(tuesday);
+
+      freeze('2099-06-22T18:00:00Z');
+      const monday = await get('/deload-check');
+      expect(monday.consecutiveWeeks).toBe(4);
+      expect(monday.suggest).toBe(true);
+      expect(volumes(monday)).toEqual([1000, 2000, 3000, 4000, 5000]);
+    });
+
+    it('uses the Chicago date: 10 pm Sunday (CDT) is still the current week even though UTC says Monday', async () => {
+      seedWeeks([...finished, ['2099-06-15', 50]]);
+      freeze('2099-06-22T03:00:00Z');
+      const res = await get('/deload-check');
+      expect(res.consecutiveWeeks).toBe(3);
+      expect(volumes(res)).toEqual([1000, 2000, 3000, 4000]);
+    });
+
+    it('needs 3 finished weeks with data; a current week does not make up the difference', async () => {
+      seedWeeks([['2099-06-01', 10], ['2099-06-08', 20], ['2099-06-15', 30]]);
+      freeze('2099-06-16T18:00:00Z');
+      expect(await get('/deload-check')).toMatchObject({ suggest: false, consecutiveWeeks: 0 });
+
+      // Exactly three finished weeks: the rest of the logic runs.
+      seedWeeks([['2099-05-25', 5]]);
+      const res = await get('/deload-check');
+      expect(res.consecutiveWeeks).toBe(2);
+      expect(res.reason).toBeUndefined();
+      expect(volumes(res)).toEqual([500, 1000, 2000]);
+    });
+
+    it('the oldest week in the window is a whole week on any day, so the answer does not move Tuesday to Sunday', async () => {
+      // Mon Apr 27 is big (20 sets), Sun May 3 is small (1 set): the Apr 27 week is 2100 kg.
+      // A window that started on Tuesday Jun 23 minus 56 days (Apr 28) would drop the
+      // big Monday and see only 100 kg, making May 4 (200 kg) look like a rise.
+      seedWeeks([['2099-04-27', 20], ['2099-05-03', 1], ['2099-05-04', 2], ['2099-05-11', 1]]);
+      seedWeeks([['2099-05-18', 1], ['2099-05-25', 3]]);
+      freeze('2099-06-22T18:00:00Z');
+      const monday = await get('/deload-check');
+      freeze('2099-06-23T18:00:00Z');
+      const tuesday = await get('/deload-check');
+      freeze('2099-06-28T18:00:00Z');
+      const sunday = await get('/deload-check');
+      expect(tuesday).toEqual(monday);
+      expect(sunday).toEqual(monday);
+      expect(monday.weeklyVolumes[0]).toEqual({ week: '2099-04-27', volume: 2100 });
+    });
+
+    it('a week off just before the current week is not listed', async () => {
+      seedWeeks([['2099-05-25', 10], ['2099-06-01', 20], ['2099-06-08', 30], ['2099-06-22', 40]]);
+      freeze('2099-06-23T18:00:00Z'); // Jun 15 is a week off, Jun 22 is current
+      const res = await get('/deload-check');
+      expect(res.weeklyVolumes.map((w: { week: string }) => w.week)).toEqual(['2099-05-25', '2099-06-01', '2099-06-08']);
+      expect(res.consecutiveWeeks).toBe(2);
+    });
   });
 });
 
