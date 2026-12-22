@@ -9,7 +9,7 @@
 // History: an assisted lat pulldown (and an assisted pull-up) over three weeks,
 // 3 x 8 at -18, -14 and -9 kg (less assistance each week), plus one bench set
 // of 5 x 100 kg in the last workout.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -124,7 +124,20 @@ describe('negative set weight: session volume', () => {
   });
 });
 
-describe('negative set weight: weekly volume and training load', () => {
+describe('negative set weight: /deload-check', () => {
+  // The deload check leaves out the current week (spec 78), and the last workout
+  // is "yesterday", which is in the current week on every day but Monday. Read it
+  // from next Monday at noon in Chicago, when all three weeks are finished.
+  beforeEach(async () => {
+    const { addDays, localDate, mondayOf } = await import('../lib/dates.js');
+    const nextMonday = addDays(mondayOf(localDate()), 7);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${nextMonday}T18:00:00Z`));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('/deload-check weekly volumes count assisted sets as 0', async () => {
     const body = await getJson('/deload-check');
     expect(body.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([0, 0, 500]);
@@ -135,7 +148,9 @@ describe('negative set weight: weekly volume and training load', () => {
     expect(body.consecutiveWeeks).toBe(1);
     expect(body.suggest).toBe(false);
   });
+});
 
+describe('negative set weight: training load', () => {
   it('/training-load: assisted sets add nothing, only the bench set counts', async () => {
     // 5 x 100 kg = 500 kg of volume in the last workout; the assisted work adds nothing.
     const body = await getJson('/training-load');
