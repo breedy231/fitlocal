@@ -4,6 +4,7 @@
   import { goto } from '$app/navigation';
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
+  import { isAssistedExercise } from '$lib/workout/weight-units';
   import { buildBacklogRequest, newBacklogKey, saveBacklog } from '$lib/workout/backlog';
 
   interface LocalSet {
@@ -41,6 +42,12 @@
       ...ex.sets,
       { tempId: nextTempId++, reps: lastSet?.reps ?? 10, weightLbs: lastSet?.weightLbs ?? 0 },
     ];
+  }
+
+  // Assisted lifts only: a 5 lb step in lbs with no floor (no kg round trip), so
+  // a first negative weight is one tap from 0. The decimal keypad has no minus key.
+  function stepAssistedLbs(set: LocalSet, delta: number) {
+    set.weightLbs = Number(set.weightLbs ?? 0) + delta;
   }
 
   function removeSet(ex: LocalExercise, tempId: number) {
@@ -127,6 +134,7 @@
   {#if exercises.length > 0}
     <div class="space-y-4 mb-6">
       {#each exercises as ex, exIdx}
+        {@const assisted = isAssistedExercise(ex.name)}
         <div class="rounded-xl overflow-hidden" style="background-color: #1a1a1a;">
           <div class="p-4 flex justify-between items-center">
             <span class="font-medium text-sm">{ex.name}</span>
@@ -142,28 +150,31 @@
           </div>
 
           <div class="px-4 pb-4 space-y-2">
-            <!-- Header -->
-            <div class="grid grid-cols-[1fr_70px_70px_36px] gap-2 text-xs text-neutral-500 px-1">
+            <!-- Header. Assisted exercises put the weight stepper on its own line per
+                 set: two 44px buttons do not fit in the same row at 390px. -->
+            <div class="grid {assisted ? 'grid-cols-[1fr_70px_36px]' : 'grid-cols-[1fr_70px_70px_36px]'} gap-2 text-xs text-neutral-500 px-1">
               <span>SET</span>
               <span class="text-center">REPS</span>
-              <span class="text-center">LBS</span>
+              {#if !assisted}<span class="text-center">LBS</span>{/if}
               <span></span>
             </div>
 
             {#each ex.sets as set, idx}
-              <div class="grid grid-cols-[1fr_70px_70px_36px] gap-2 items-center">
+              <div class="grid {assisted ? 'grid-cols-[1fr_70px_36px]' : 'grid-cols-[1fr_70px_70px_36px]'} gap-2 items-center">
                 <span class="text-sm text-neutral-400 pl-1">{idx + 1}</span>
                 <input
                   type="number"
                   bind:value={set.reps}
                   class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
                 />
-                <input
-                  type="number"
-                  bind:value={set.weightLbs}
-                  class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
-                  step="2.5"
-                />
+                {#if !assisted}
+                  <input
+                    type="number"
+                    bind:value={set.weightLbs}
+                    class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
+                    step="2.5"
+                  />
+                {/if}
                 <button
                   onclick={() => removeSet(ex, set.tempId)}
                   class="w-8 h-8 rounded flex items-center justify-center text-neutral-600 hover:text-red-400 transition-colors"
@@ -173,6 +184,31 @@
                   </svg>
                 </button>
               </div>
+              {#if assisted}
+                <div class="grid grid-cols-[32px_44px_1fr_44px] gap-x-2 items-center pl-1">
+                  <span class="text-xs text-neutral-500">LBS</span>
+                  <button
+                    type="button"
+                    onclick={() => stepAssistedLbs(set, -5)}
+                    class="w-11 h-11 rounded-lg bg-neutral-800 text-neutral-300 flex items-center justify-center text-xl active:bg-neutral-700 shrink-0 touch-manipulation select-none"
+                    aria-label="Decrease weight"
+                  >−</button>
+                  <input
+                    type="number"
+                    bind:value={set.weightLbs}
+                    class="w-full min-w-0 h-11 text-center text-sm rounded bg-neutral-800 text-white border-none outline-none"
+                      aria-label="Weight (lbs)"
+                    step="2.5"
+                    inputmode="decimal"
+                  />
+                  <button
+                    type="button"
+                    onclick={() => stepAssistedLbs(set, 5)}
+                    class="w-11 h-11 rounded-lg bg-neutral-800 text-neutral-300 flex items-center justify-center text-xl active:bg-neutral-700 shrink-0 touch-manipulation select-none"
+                    aria-label="Increase weight"
+                  >+</button>
+                </div>
+              {/if}
             {/each}
 
             <button

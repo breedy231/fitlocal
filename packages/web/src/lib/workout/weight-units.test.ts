@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid } from 'fitlocal-shared';
-import { hasWeight, kgToLbs, lbsToKg, parseLbsInput, stepWeightKg } from './weight-units';
+import { hasWeight, isAssistedExercise, kgToLbs, lbsToKg, parseLbsInput, stepWeightKg } from './weight-units';
 
 describe('kgToLbs', () => {
   it('rounds to the nearest 2.5 lbs', () => {
@@ -118,6 +118,44 @@ describe('stepWeightKg', () => {
     expect(stepWeightKg(0, -5)).toBe(0);
     expect(stepWeightKg(null, -5)).toBe(0);
     expect(stepWeightKg(lbsToKg(5), -10)).toBe(0);
+  });
+});
+
+describe('stepWeightKg with allowNegative (assisted exercises)', () => {
+  it('goes from 0 or an empty weight to -5 lb', () => {
+    expect(kgToLbs(stepWeightKg(0, -5, true))).toBe(-5);
+    expect(kgToLbs(stepWeightKg(null, -5, true))).toBe(-5);
+    expect(kgToLbs(stepWeightKg(undefined, -5, true))).toBe(-5);
+  });
+
+  it('steps from a positive weight below 0 and back up through 0', () => {
+    expect(kgToLbs(stepWeightKg(lbsToKg(5), -10, true))).toBe(-5);
+    expect(stepWeightKg(lbsToKg(-5), 5, true)).toBe(0);
+    expect(kgToLbs(stepWeightKg(lbsToKg(-30), -5, true))).toBe(-35);
+  });
+
+  it('without the flag the floor at 0 stays', () => {
+    expect(stepWeightKg(0, -5)).toBe(0);
+    expect(stepWeightKg(lbsToKg(5), -10)).toBe(0);
+    expect(stepWeightKg(0, -5, false)).toBe(0);
+  });
+});
+
+describe('isAssistedExercise', () => {
+  it('is true when the name contains "assisted", any case', () => {
+    expect(isAssistedExercise('Assisted Pull-Up')).toBe(true);
+    expect(isAssistedExercise('assisted dip')).toBe(true);
+    expect(isAssistedExercise('Machine ASSISTED Chin-Up')).toBe(true);
+    expect(isAssistedExercise('Assisted-Dip')).toBe(true);
+  });
+
+  it('is false for other names, an empty name, null and undefined', () => {
+    expect(isAssistedExercise('Pull-Up')).toBe(false);
+    expect(isAssistedExercise('Unassisted Pull-Up')).toBe(false);
+    expect(isAssistedExercise('Dip')).toBe(false);
+    expect(isAssistedExercise('')).toBe(false);
+    expect(isAssistedExercise(null)).toBe(false);
+    expect(isAssistedExercise(undefined)).toBe(false);
   });
 });
 

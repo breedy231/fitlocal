@@ -6,7 +6,7 @@
   import ExerciseSearch from '$lib/ExerciseSearch.svelte';
   import { showToast } from '$lib/toast';
   import { CARDIO_PATTERN } from 'fitlocal-shared';
-  import { kgToLbs } from '$lib/workout/weight-units';
+  import { isAssistedExercise, kgToLbs, stepWeightKg } from '$lib/workout/weight-units';
   import { editSetBody, setDistanceMiles } from '$lib/workout/edit-set-body';
   import { parseReps } from '$lib/workout/reps';
 
@@ -74,6 +74,13 @@
   function updateWeight(set: SetData, lbsStr: string) {
     const lbs = parseFloat(lbsStr) || 0;
     set.weightKg = lbsToKg(lbs);
+    set.dirty = true;
+  }
+
+  // Assisted lifts only: a 5 lb step with no floor, so a first negative weight
+  // (the decimal keypad has no minus key) is one tap from 0.
+  function stepAssistedWeight(set: SetData, deltaLbs: number) {
+    set.weightKg = stepWeightKg(set.weightKg, deltaLbs, true);
     set.dirty = true;
   }
 
@@ -310,16 +317,28 @@
               {/each}
             {:else}
               <!-- Strength layout: Set#, Reps, Weight, RIR -->
-              <div class="grid grid-cols-[1fr_60px_60px_56px_36px] gap-2 text-xs text-neutral-500 px-1">
-                <span>SET</span>
-                <span class="text-center">REPS</span>
-                <span class="text-center">LBS</span>
-                <span class="text-center">RIR</span>
-                <span></span>
-              </div>
+              {@const assisted = isAssistedExercise(we.exercise?.name)}
+              {#if assisted}
+                <!-- Assisted: the weight stepper needs two 44px buttons, which does not fit
+                     in the five-column row at 390px, so it sits on its own line per set. -->
+                <div class="grid grid-cols-[1fr_60px_56px_36px] gap-2 text-xs text-neutral-500 px-1">
+                  <span>SET</span>
+                  <span class="text-center">REPS</span>
+                  <span class="text-center">RIR</span>
+                  <span></span>
+                </div>
+              {:else}
+                <div class="grid grid-cols-[1fr_60px_60px_56px_36px] gap-2 text-xs text-neutral-500 px-1">
+                  <span>SET</span>
+                  <span class="text-center">REPS</span>
+                  <span class="text-center">LBS</span>
+                  <span class="text-center">RIR</span>
+                  <span></span>
+                </div>
+              {/if}
 
               {#each we.sets as set, idx}
-                <div class="grid grid-cols-[1fr_60px_60px_56px_36px] gap-2 items-center">
+                <div class="grid {assisted ? 'grid-cols-[1fr_60px_56px_36px]' : 'grid-cols-[1fr_60px_60px_56px_36px]'} gap-2 items-center">
                   <button
                     type="button"
                     onclick={() => toggleDone(set)}
@@ -337,13 +356,15 @@
                     class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
                     min="0"
                   />
-                  <input
-                    type="number"
-                    value={kgToLbs(set.weightKg)}
-                    onchange={(e) => updateWeight(set, e.currentTarget.value)}
-                    class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
-                    step="2.5"
-                  />
+                  {#if !assisted}
+                    <input
+                      type="number"
+                      value={kgToLbs(set.weightKg)}
+                      onchange={(e) => updateWeight(set, e.currentTarget.value)}
+                      class="w-full text-center text-sm py-1.5 rounded bg-neutral-800 text-white border-none outline-none"
+                      step="2.5"
+                    />
+                  {/if}
                   <input
                     type="number"
                     value={set.rpe != null ? 10 - set.rpe : ''}
@@ -367,6 +388,32 @@
                     </svg>
                   </button>
                 </div>
+                {#if assisted}
+                  <div class="grid grid-cols-[32px_44px_1fr_44px] gap-x-2 items-center pl-1">
+                    <span class="text-xs text-neutral-500">LBS</span>
+                    <button
+                      type="button"
+                      onclick={() => stepAssistedWeight(set, -5)}
+                      class="w-11 h-11 rounded-lg bg-neutral-800 text-neutral-300 flex items-center justify-center text-xl active:bg-neutral-700 shrink-0 touch-manipulation select-none"
+                      aria-label="Decrease weight"
+                    >−</button>
+                    <input
+                      type="number"
+                      value={kgToLbs(set.weightKg)}
+                      onchange={(e) => updateWeight(set, e.currentTarget.value)}
+                      class="w-full min-w-0 h-11 text-center text-sm rounded bg-neutral-800 text-white border-none outline-none"
+                      aria-label="Weight (lbs)"
+                      step="2.5"
+                      inputmode="decimal"
+                    />
+                    <button
+                      type="button"
+                      onclick={() => stepAssistedWeight(set, 5)}
+                      class="w-11 h-11 rounded-lg bg-neutral-800 text-neutral-300 flex items-center justify-center text-xl active:bg-neutral-700 shrink-0 touch-manipulation select-none"
+                      aria-label="Increase weight"
+                    >+</button>
+                  </div>
+                {/if}
               {/each}
             {/if}
 

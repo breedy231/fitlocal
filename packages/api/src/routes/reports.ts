@@ -784,7 +784,9 @@ export async function reportRoutes(app: FastifyInstance) {
         AND ${strengthOnlyFilter(excludeIds)}
     `) as { total: number }[];
 
-    // Current streak (consecutive days with workouts, allowing 1-day gaps for rest)
+    // Current streak: workout days in a row with at most 2 rest days between
+    // them; alive while the last workout was at most 2 days ago (today,
+    // yesterday or 2 days ago). Pinned by calendar-rollups.test.ts.
     const workoutDates = db.all(sql`
       SELECT DISTINCT w.date
       FROM workouts w

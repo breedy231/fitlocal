@@ -148,20 +148,29 @@ export async function recoveryRoutes(app: FastifyInstance) {
     };
   });
 
-  // Deload suggestion — analyze weekly volume trend (lower threshold during cuts)
+  // Deload suggestion — analyze weekly volume trend (lower threshold during cuts).
+  // Only finished Mon-Sun weeks (Central) are used. The current week is left out:
+  // it is only partly done, so early in the week its small volume would read as a
+  // drop and reset the count, and late in the week the count could jump. This way
+  // the current week can no longer change the answer. The query window starts on
+  // a Monday (8 full weeks before the current one), so the oldest week is never a
+  // partial week that shrinks day by day.
   app.get('/deload-check', async () => {
-    const rows = db.all(sql`
+    const today = localDate();
+    const currentWeek = mondayOf(today);
+    const allRows = db.all(sql`
       SELECT
         ${WEEK_START_SQL} as week,
         SUM(CASE WHEN s.is_warmup = 0 THEN ${SET_VOLUME()} ELSE 0 END) as weeklyVolume
       FROM workouts w
       JOIN workout_exercises we ON we.workout_id = w.id
       JOIN sets s ON s.workout_exercise_id = we.id
-      WHERE w.date >= date(${localDate()}, '-56 days')
+      WHERE w.date >= date(${currentWeek}, '-56 days')
         AND ${PERFORMED_SET()}
       GROUP BY ${WEEK_START_SQL}
       ORDER BY week ASC
     `) as { week: string; weeklyVolume: number }[];
+    const rows = allRows.filter(r => r.week !== currentWeek);
 
     if (rows.length < 3) {
       return { suggest: false, reason: 'Not enough data (need 3+ weeks)', consecutiveWeeks: 0 };
@@ -169,11 +178,12 @@ export async function recoveryRoutes(app: FastifyInstance) {
 
     // In a deficit (cut or lean-out), fatigue builds faster. Lean-out takes its
     // volume trims from this signal instead of from daily calories (#132).
-    const mode = getTrainingMode(db, localDate()).mode;
+    const mode = getTrainingMode(db, today).mode;
     const isInCut = mode === 'cut' || mode === 'leanout';
 
     // The query only returns weeks that have sets. Fill the gaps with 0 so a
-    // week off sits between its neighbours instead of being stepped over.
+    // week off sits between its neighbours instead of being stepped over. The
+    // fill stops at the last finished week with data.
     const volumeByWeek = new Map(rows.map(r => [r.week, r.weeklyVolume]));
     const lastWeek = rows[rows.length - 1].week;
     const weeks: { week: string; volume: number; trained: boolean }[] = [];

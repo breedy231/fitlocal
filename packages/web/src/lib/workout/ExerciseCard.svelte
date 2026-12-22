@@ -3,6 +3,7 @@
   import SetRow, { type WorkoutSet } from './SetRow.svelte';
   import ExerciseHistoryPanel from './ExerciseHistoryPanel.svelte';
   import SplitsTable from './SplitsTable.svelte';
+  import { isAssistedExercise } from './weight-units';
 
   type HistoryPoint = ExerciseProgressionReport['dataPoints'][number];
 
@@ -29,7 +30,7 @@
     kgToLbs: (kg: number | null) => number;
     lbsToKg: (lbs: number) => number;
     adjustReps: (set: WorkoutSet, delta: number) => void;
-    adjustWeightLbs: (set: WorkoutSet, deltaLbs: number) => void;
+    adjustWeightLbs: (set: WorkoutSet, deltaLbs: number, allowNegative?: boolean) => void;
     updateWeightLbs: (set: WorkoutSet, lbsStr: string) => void;
     onToggleComplete: (set: WorkoutSet) => void;
     onToggleExpanded: () => void;
@@ -81,6 +82,8 @@
     }
   }
 
+  // Only an assisted lift may take the weight minus button below 0.
+  let allowNegativeWeight = $derived(isAssistedExercise(ex.exercise?.name));
   let allExDone = $derived(ex.sets.length > 0 && ex.sets.every(s => s.completed));
   let mode = $derived<'strength' | 'cardio' | 'treadmill'>(
     isTreadmill ? 'treadmill' : isCardio ? 'cardio' : 'strength'
@@ -194,6 +197,7 @@
         {updateWeightLbs}
         {adjustReps}
         {adjustWeightLbs}
+        {allowNegativeWeight}
         onToggleComplete={() => onToggleComplete(set)}
         onEdited={() => onSetEdited?.(set)}
       />
