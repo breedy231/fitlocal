@@ -351,3 +351,65 @@ describe('dates on health writes must be real YYYY-MM-DD days', () => {
     expect(rows()).toEqual([]);
   });
 });
+
+describe('health writes refuse negative numbers', () => {
+  const FIELDS = ['restingHr', 'hrv', 'steps', 'calories', 'proteinG', 'bodyWeightKg', 'leanMassKg', 'waistCm', 'sleepHours'];
+  const SYNC_ONLY = ['bodyWeightLbs', 'leanMassLbs', 'waistIn'];
+
+  it('POST /health/sync refuses each negative number and writes nothing', async () => {
+    for (const field of [...FIELDS, ...SYNC_ONLY]) {
+      const res = await post('/health/sync', { steps: 1000, [field]: -1 });
+      expect(res.statusCode, field).toBe(400);
+    }
+    expect((await post('/health/sync', { bodyWeightLbs: -5 })).statusCode).toBe(400);
+    expect((await post('/health/sync', { steps: '-10' })).statusCode).toBe(400); // a string is coerced, then bounded
+    expect(rows()).toEqual([]);
+  });
+
+  it('POST /health/sync still takes 0, null, a long sleep total and a normal body', async () => {
+    freeze('2099-08-01T18:00:00Z');
+    expect((await post('/health/sync', { hrv: 0, steps: 0, sleepHours: 0 })).statusCode).toBeLessThan(300);
+    expect((await post('/health/sync', { hrv: null, sleepHours: null, bodyWeightLbs: null })).statusCode).toBeLessThan(300);
+    // Overlapping sleep sources can add up past 24 h; that must not refuse the day's other numbers.
+    const long = await post('/health/sync', { sleepHours: 24.5, steps: 4000, hrv: 60 });
+    expect(long.statusCode).toBeLessThan(300);
+    expect(rowFor('2099-08-01')[0]).toMatchObject({ sleep_hours: 24.5, steps: 4000, hrv: 60 });
+  });
+
+  it('POST /health-snapshots refuses each negative number and writes nothing', async () => {
+    for (const field of FIELDS) {
+      const res = await post('/health-snapshots', { date: '2099-08-02', [field]: -1 });
+      expect(res.statusCode, field).toBe(400);
+    }
+    expect(rows()).toEqual([]);
+  });
+
+  it('POST /health-snapshots still takes 0 and null', async () => {
+    const res = await post('/health-snapshots', { date: '2099-08-03', restingHr: 0, hrv: null, steps: 1000 });
+    expect(res.statusCode).toBeLessThan(300);
+    expect(rowFor('2099-08-03')).toHaveLength(1);
+  });
+
+  it('POST /health/sync-batch refuses the whole batch when one value is negative', async () => {
+    for (const field of FIELDS) {
+      const res = await post('/health/sync-batch', {
+        snapshots: [
+          { date: '2099-08-04', steps: 1000 },
+          { date: '2099-08-05', steps: 2000 },
+          { date: '2099-08-06', steps: 3000 },
+          { date: '2099-08-07', [field]: -1 },
+        ],
+      });
+      expect(res.statusCode, field).toBe(400);
+    }
+    expect(rows()).toEqual([]);
+  });
+
+  it('POST /health/sync-batch still takes 0, null and sleep over 24 h', async () => {
+    const res = await post('/health/sync-batch', {
+      snapshots: [{ date: '2099-08-08', steps: 0, hrv: null }, { date: '2099-08-09', sleepHours: 25, steps: 500 }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(rowFor('2099-08-09')[0]).toMatchObject({ sleep_hours: 25, steps: 500 });
+  });
+});

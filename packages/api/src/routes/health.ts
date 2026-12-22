@@ -13,6 +13,11 @@ import { parseAutoExport, type AutoExportPayload } from '../lib/health-auto-expo
 // rejects null (AJV would coerce it to ""). Handlers add isCalendarDate() to
 // refuse days that do not exist, such as 2026-02-31.
 const dayString = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
+// A reading below zero is a broken source, not data. Zero and null stay valid
+// (the handlers treat both as "not sent"). No maximum on purpose: overlapping
+// sleep sources can total over 24 h, and refusing the request would also drop
+// that day's steps, weight and heart numbers.
+const nonNegative = { type: ['number', 'null'], minimum: 0 } as const;
 const BAD_DATE = { error: 'Validation failed', details: ['date must be a real calendar date (YYYY-MM-DD)'] };
 
 const healthSnapshotBody = {
@@ -21,16 +26,16 @@ const healthSnapshotBody = {
   required: ['date'],
   properties: {
     date: dayString,
-    restingHr: { type: ['number', 'null'] },
-    hrv: { type: ['number', 'null'] },
-    sleepHours: { type: ['number', 'null'] },
-    calories: { type: ['number', 'null'] },
-    proteinG: { type: ['number', 'null'] },
-    steps: { type: ['number', 'null'] },
-    bodyWeightKg: { type: ['number', 'null'] },
+    restingHr: nonNegative,
+    hrv: nonNegative,
+    sleepHours: nonNegative,
+    calories: nonNegative,
+    proteinG: nonNegative,
+    steps: nonNegative,
+    bodyWeightKg: nonNegative,
     bodyFatPct: { type: ['number', 'null'] },
-    leanMassKg: { type: ['number', 'null'] },
-    waistCm: { type: ['number', 'null'] },
+    leanMassKg: nonNegative,
+    waistCm: nonNegative,
   },
 } as const;
 
@@ -44,19 +49,19 @@ const healthSyncBody = {
   properties: {
     date: dayString,
     dayOffset: { type: 'integer', minimum: -SYNC_MAX_DAYS_BACK, maximum: 0 },
-    hrv: { type: ['number', 'null'] },
-    restingHr: { type: ['number', 'null'] },
-    sleepHours: { type: ['number', 'null'] },
-    steps: { type: ['number', 'null'] },
-    bodyWeightKg: { type: ['number', 'null'] },
-    bodyWeightLbs: { type: ['number', 'null'] },
-    calories: { type: ['number', 'null'] },
-    proteinG: { type: ['number', 'null'] },
+    hrv: nonNegative,
+    restingHr: nonNegative,
+    sleepHours: nonNegative,
+    steps: nonNegative,
+    bodyWeightKg: nonNegative,
+    bodyWeightLbs: nonNegative,
+    calories: nonNegative,
+    proteinG: nonNegative,
     bodyFatPct: { type: ['number', 'null'] },
-    leanMassKg: { type: ['number', 'null'] },
-    leanMassLbs: { type: ['number', 'null'] },
-    waistCm: { type: ['number', 'null'] },
-    waistIn: { type: ['number', 'null'] },
+    leanMassKg: nonNegative,
+    leanMassLbs: nonNegative,
+    waistCm: nonNegative,
+    waistIn: nonNegative,
   },
 } as const;
 
@@ -74,16 +79,16 @@ const syncBatchBody = {
         required: ['date'],
         properties: {
           date: dayString,
-          hrv: { type: ['number', 'null'] },
-          restingHr: { type: ['number', 'null'] },
-          sleepHours: { type: ['number', 'null'] },
-          steps: { type: ['number', 'null'] },
-          bodyWeightKg: { type: ['number', 'null'] },
-          calories: { type: ['number', 'null'] },
-          proteinG: { type: ['number', 'null'] },
+          hrv: nonNegative,
+          restingHr: nonNegative,
+          sleepHours: nonNegative,
+          steps: nonNegative,
+          bodyWeightKg: nonNegative,
+          calories: nonNegative,
+          proteinG: nonNegative,
           bodyFatPct: { type: ['number', 'null'] },
-          leanMassKg: { type: ['number', 'null'] },
-          waistCm: { type: ['number', 'null'] },
+          leanMassKg: nonNegative,
+          waistCm: nonNegative,
         },
       },
     },
