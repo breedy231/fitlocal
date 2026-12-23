@@ -19,3 +19,4 @@
 - packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
 - packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.
 - packages/api/src/routes/recovery.ts:171 /deload-check drops only the current week (spec 78 wording); a future-dated week with ticked sets would still count. `r.week < currentWeek` would cover both if that can happen.
+- packages/web/src/routes/assistant/+page.svelte: assistant's log_body_weight tool writes health_snapshots but the page never calls invalidateAfterMutation, so the home weekly cut card stays stale until its TTL (noted by spec 83 review)
