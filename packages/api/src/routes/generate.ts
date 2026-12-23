@@ -125,8 +125,15 @@ export async function generateRoutes(app: FastifyInstance) {
         if (trainingMode !== 'leanout') applyNutritionVolumeReduction(workout, today);
 
         return workout;
-      } catch (err: any) {
-        return reply.status(400).send({ error: err.message });
+      } catch (err: unknown) {
+        // The generator's only client mistake is a day type it doesn't know.
+        // Anything else is a server fault: rethrow so the shared handler
+        // (lib/http.ts) logs it and answers an opaque 500. The generate page
+        // toasts `error`, so internal text must not reach it.
+        if (err instanceof Error && err.message.startsWith('Unknown day type')) {
+          return reply.status(400).send({ error: err.message });
+        }
+        throw err;
       }
     }
   );
