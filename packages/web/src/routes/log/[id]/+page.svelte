@@ -193,7 +193,8 @@
 
   // Persist workout state when app goes to background or is about to close
   function saveWorkoutState() {
-    if (workout) writeCachedWorkout(page.params.id!, workout, setSync.dirty, setSync.base);
+    // Not page.params.id: a set save can end after this page was left, and then the URL is another page's.
+    if (workout) writeCachedWorkout(String(workout.id), workout, setSync.dirty, setSync.base);
   }
 
   onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded(page.params.id, workout?.date, api)));
