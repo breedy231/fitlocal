@@ -136,8 +136,8 @@ npx tsx scripts/import-apple-health.mts ~/Downloads/export.zip --from 2026-06-01
 ```
 
 Reads `FITLOCAL_API_KEY` from the repo `.env`. API base: `--api`, else `FITLOCAL_API_URL`, else prod.
-Skips future-dated days. On days under 300 kcal (a partial food log) it drops calories and protein but still sends weight, sleep and the rest. Steps are omitted (the parser double-counts
-phone + watch) unless you pass `--include-steps`. Re-running is safe: rows upsert by date.
+Skips future-dated days. On days under 300 kcal (a partial food log) it drops calories and protein but still sends weight, sleep and the rest. Steps are omitted unless you pass
+`--include-steps`: phone and watch overlap is removed, but the total is an estimate and replaces the stored one. Re-running is safe: rows upsert by date.
 
 ### `GET /workouts/export?since=2025-01-01`
 Fetch completed workouts for writing to Apple Health as workout samples.

@@ -12,7 +12,7 @@
  *
  * Default is a DRY RUN: prints a per-day summary and sends nothing. Add --apply to post.
  * Skips future-dated days and days under 300 kcal. Steps are left out unless
- * --include-steps (the parser's step totals double-count phone + watch).
+ * --include-steps (they are an estimate and would replace the stored totals).
  *
  * Needs `npm run build -w packages/shared` once (the parser imports fitlocal-shared).
  * Config: FITLOCAL_API_KEY from the repo .env (or the environment). API base is
