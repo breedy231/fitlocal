@@ -15,8 +15,8 @@ Saving one target can never clear or change another.
    Goals" works. One tap sends null for all six fields and wipes every target:
    `{"maintenanceCalories":null,"targetCalories":null,"targetProteinG":null,"targetWeightKg":null,"cutStartDate":null,"cutEndDate":null}`.
    "Save goal mode" next to it is disabled until the goals load.
-2. The goal weight is shown in whole pounds and sent back from that text. With
-   70.5 kg stored, saving without touching anything sends 70.30690096252415.
+2. The goal weight is shown in whole pounds and sent back from that text. With a
+   made-up 70.5 kg stored, saving without touching anything sends 70.30690096252415.
 3. A cut date stored in a wrong format before spec 73 is sent back on each save,
    and the API refuses the whole save (see `NIGHT_TODOS.md`).
 
@@ -31,7 +31,10 @@ only the changed fields fixes all three.
    - `cutGoalsPatch(form, goals)`: a body with only the fields whose text differs
      from `cutFormFrom(goals)`; an emptied field is null. Same parsing and
      pound-to-kilogram conversion as today.
-2. Compare with the goals as last loaded or saved. After a save, the values just
+2. Compare with the goals the form was filled from. `cachedGet` can give an old
+   copy first and a fresh one later: when newer goals arrive, refill the untouched
+   fields and move their starting point together, field by field. After "End cut"
+   the four cleared fields start from null. After a save, the values just
    saved become the new starting point, so a second save sends nothing again.
 3. Nothing changed: send no request and show the same "Cut goals saved!" toast.
 4. Disable "Save Cut Goals" until the goals have loaded, like "Save goal mode".
@@ -51,6 +54,9 @@ nothing. Then:
   (fails before).
 - A stored date of `2099-1-5`, only calories changed: no date in the body (fails
   before). Clearing that date sends `cutStartDate: null`, if the input can show it.
+- A stale copy, then a fresh one with another protein target, then only calories
+  changed: the body has calories only.
+- "End cut", then the old target typed again: it is sent.
 - An emptied field sends null. No change sends no request.
 - Unit tests for both functions.
 `goal-mode.component.test.ts` passes unchanged.

@@ -42,8 +42,7 @@ The two import cards leave the 1120-line Settings page.
    `rowsSkippedInvalidDate` > 0. The first counts dates, the second CSV rows.
 5. Clear the CSV input after an import, so the same file can be chosen again
    (the zip input already does this).
-6. If the Settings page's own `getApiBase` is now used only for the sync address,
-   import it from `$lib/api` instead.
+6. Leave the Settings page's own `getApiBase` as it is.
 
 ## Tests
 

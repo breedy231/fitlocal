@@ -32,7 +32,8 @@ The next save writes the shorter list.
    where the id is left out.
 2. Use it in both cards. Loading alone must not write to localStorage.
 3. Adding or removing before the names have loaded must not lose ids: for
-   exclusions, change the stored id list itself, not the list of names. For the
+   exclusions, change the stored id list itself, not the list of names, and drop only ids
+   that a finished lookup answered with 404. For the
    injury card, disable Save until its lists have loaded.
 4. If `GET /injury` fails, show "Couldn't load your injury settings." with a
    "Try again" button (at least 44px high) and no form. An answer of null still

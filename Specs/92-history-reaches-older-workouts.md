@@ -24,7 +24,9 @@ Workouts older than the newest 50 can be seen, edited and deleted.
      rows that sort after the last fresh row (date descending, then id
      descending). When `fresh` has fewer than `pageSize` rows it is the whole
      list, so nothing is kept. This stops a refresh after a delete from throwing
-     away the older pages.
+     away the older pages. Use it only when the loaded rows are the unfiltered
+     list. When a search starts, changes or is cleared, start again from the first
+     page alone; else old matches would stay with gaps between them.
 2. Page size 50. The first page keeps the plain `/workouts` path (shared cache).
    Later pages use `limit=50&offset=<rows loaded>`, plus `exerciseName` during a
    search. A page with fewer than 50 rows is the last one.
@@ -55,6 +57,8 @@ Workouts older than the newest 50 can be seen, edited and deleted.
   refresh, and the next request says `offset=99`.
 - Tapping a calendar day whose workout is number 110 opens it.
 - A search with 60 matches loads the second page with the search in it.
+- Clearing a search that had 60 matches shows exactly the first page, and the
+  next request says `offset=50`.
 - A failed second page shows the sentence; "Try again" loads it.
 
 Out of scope: changing the API's limit, jumping to a month.

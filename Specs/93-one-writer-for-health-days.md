@@ -49,12 +49,15 @@ other columns, so **first** add that test (below) and see it pass on the old cod
 `lib/health-store.test.ts` (temp DB, `migrate.js`): insert; update keeps the
 other nine columns; zero and null do not overwrite; an empty day inserts a bare
 row, and leaves an existing one alone; works inside `db.transaction` and rolls
-back with it. In a tools test: logging a weight on a day with steps and calories
+back with it. `lib/assistant/tools.test.ts`
+has a hand-written `health_snapshots` table without several columns: first switch
+it to `migrate.js` (or add the missing columns), with its assertions unchanged.
+In that file: logging a weight on a day with steps and calories
 keeps both, and a second weight replaces the first with one row.
 
 Out of scope: the three batch imports, new metrics, the schema.
 
 ## Done when
 
-The existing health tests pass with no edits; new tests pass; build, API and web tests and
+The existing health route tests pass with no edits; new tests pass; build, API and web tests and
 lint pass.

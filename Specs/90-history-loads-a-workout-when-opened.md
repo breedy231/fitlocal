@@ -44,7 +44,8 @@ Extend `history.component.test.ts`:
 - 50 workouts: after load, exactly one request to a path starting `/workouts`
   (fails before: 21). A search makes one more.
 - Opening row 30 requests `/workouts/30` and shows its exercise (fails before).
-- Close and open again: no second request.
+- Close and open again: no second request to `/workouts/30` itself
+  (`HrSummary` may load its own `/hr` data again).
 - A failed detail shows the sentence; "Try again" then shows the exercise.
 - Open A (slow), open B (fast), A answers last: B's row shows B's exercise.
 
