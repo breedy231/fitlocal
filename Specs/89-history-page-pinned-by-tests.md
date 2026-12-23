@@ -23,7 +23,7 @@ Also give `GET /workouts` one fixed order, which step 4 needs to load pages.
 1. In both queries, order by `date` descending, then `id` descending.
 2. `packages/web/src/routes/history/history.component.test.ts`, in the style of
    `routes/settings/goal-mode.component.test.ts` (mock `$lib/api` and
-   `$app/environment`; made-up data). Before each test, reset the mock and make
+   `$app/env`; made-up data). Before each test, reset the mock and make
    it reject **before** calling `invalidateCache('/')`: that call makes earlier
    pages fetch again, and an answer there would fill the cache for the next test.
 

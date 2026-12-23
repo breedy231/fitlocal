@@ -49,7 +49,7 @@ dependencies once it's registered in `.claude/settings.json`; if it hasn't run,
 Monorepo with npm workspaces — three packages:
 
 - **`packages/api`** — Fastify 5 REST API, better-sqlite3 with WAL mode. Routes in `src/routes/`, DB access via raw SQL in `src/db.ts`. Migrations are inline `ALTER TABLE` statements in `src/migrate.ts` (idempotent try/catch pattern, not file-based). Schema defined in `src/schema/index.ts` (Drizzle ORM types, but queries are mostly raw SQL).
-- **`packages/web`** — SvelteKit 2 + Svelte 5 (runes). Static adapter — builds to a SPA served by the API in production. Tailwind CSS. Pages under `src/routes/`: home, generate, log/[id] (active workout), history, programs, routines, reports, settings.
+- **`packages/web`** — SvelteKit 3 + Svelte 5 (runes). Its options are in `vite.config.ts` and `kit.config.ts` (a `svelte.config.js` is an error). Static adapter — builds to a SPA served by the API in production. Tailwind CSS. Pages under `src/routes/`: home, generate, log/[id] (active workout), history, programs, routines, reports, settings.
 - **`packages/shared`** — TypeScript types shared between API and web (imported as `fitlocal-shared`). Workout, Set, Exercise types live here. `fitlocal-shared` resolves to the **built** `packages/shared/dist/` (gitignored), not `src/`: after editing anything in `packages/shared/src`, run `npm run build -w packages/shared`, or the API, web dev server and Vitest keep running the old code.
 
 **Data flow:** Web SPA → Fastify API (:3001) → SQLite file. In production, the API serves the built SPA via `@fastify/static`. In dev, they run on separate ports.
