@@ -237,6 +237,48 @@ export function computeSleepHoursForDate(intervals: SleepInterval[]): number {
   return Math.min(hours, MAX_SLEEP_HOURS);
 }
 
+// Steps per source, per 15-minute slot: slot number -> source name -> steps
+export type StepSlots = Map<number, Map<string, number>>;
+
+const STEP_SLOT_MS = 15 * 60 * 1000;
+const MAX_STEP_SAMPLE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Add one step sample to its day's slots. A sample that crosses slots is split by
+ * time. One with no usable end time, or an implausibly long span, counts whole in
+ * the slot where it starts.
+ */
+export function addStepSample(slots: StepSlots, source: string, startMs: number, endMs: number, steps: number): void {
+  const add = (slot: number, value: number) => {
+    let bySource = slots.get(slot);
+    if (!bySource) slots.set(slot, (bySource = new Map()));
+    bySource.set(source, (bySource.get(source) ?? 0) + value);
+  };
+
+  const span = endMs - startMs;
+  if (!(span > 0) || span > MAX_STEP_SAMPLE_MS) {
+    add(Math.floor(startMs / STEP_SLOT_MS), steps);
+    return;
+  }
+  for (let from = startMs; from < endMs; ) {
+    const slot = Math.floor(from / STEP_SLOT_MS);
+    const to = Math.min((slot + 1) * STEP_SLOT_MS, endMs);
+    add(slot, (steps * (to - from)) / span);
+    from = to;
+  }
+}
+
+/**
+ * A day's steps without counting phone and watch twice: each slot takes its highest
+ * source. One source for the whole day would lose the hours when only the other
+ * device was worn or carried. This is close to the Health app's total, not equal.
+ */
+export function sumStepSlots(slots: StepSlots): number {
+  let total = 0;
+  for (const bySource of slots.values()) total += Math.max(...bySource.values());
+  return Math.round(total);
+}
+
 const execFileAsync = promisify(execFile);
 
 /**
@@ -308,7 +350,7 @@ async function parseExportXmlFromZip(zipPath: string): Promise<{
   // Aggregate directly into byDate to avoid accumulating millions of samples in memory
   const byDate = new Map<string, {
     hrv: number[]; restingHr: number[];
-    steps: number[]; bodyWeight: number[]; calories: number[]; protein: number[];
+    steps: StepSlots; bodyWeight: number[]; calories: number[]; protein: number[];
     bodyFat: number[]; leanMass: number[]; waist: number[];
   }>();
   const sleepIntervals: SleepInterval[] = [];
@@ -352,9 +394,18 @@ async function parseExportXmlFromZip(zipPath: string): Promise<{
       const sample = parseRecordLine(trimmed);
       if (sample) {
         if (!byDate.has(sample.date)) {
-          byDate.set(sample.date, { hrv: [], restingHr: [], steps: [], bodyWeight: [], calories: [], protein: [], bodyFat: [], leanMass: [], waist: [] });
+          byDate.set(sample.date, { hrv: [], restingHr: [], steps: new Map(), bodyWeight: [], calories: [], protein: [], bodyFat: [], leanMass: [], waist: [] });
         }
-        (byDate.get(sample.date)! as any)[sample.type].push(sample.value);
+        const day = byDate.get(sample.date)!;
+        if (sample.type === 'steps') {
+          const startMs = Date.parse(trimmed.match(/startDate="([^"]+)"/)![1]);
+          if (isNaN(startMs)) continue;
+          const endMs = Date.parse(trimmed.match(/endDate="([^"]+)"/)?.[1] ?? '');
+          const source = trimmed.match(/sourceName="([^"]+)"/)?.[1] ?? 'unknown';
+          addStepSample(day.steps, source, startMs, endMs, sample.value);
+        } else {
+          (day as any)[sample.type].push(sample.value);
+        }
         stats[sample.type] = (stats[sample.type] || 0) + 1;
       }
     }
@@ -393,7 +444,7 @@ async function parseExportXmlFromZip(zipPath: string): Promise<{
       hrv: day?.hrv.length ? Math.round(day.hrv.reduce((a, b) => a + b, 0) / day.hrv.length) : null,
       restingHr: day?.restingHr.length ? Math.round(day.restingHr.reduce((a, b) => a + b, 0) / day.restingHr.length) : null,
       sleepHours: sleepHours > 0 ? Math.round(sleepHours * 100) / 100 : null,
-      steps: day?.steps.length ? Math.round(day.steps.reduce((a, b) => a + b, 0)) : null,
+      steps: day?.steps.size ? sumStepSlots(day.steps) : null,
       bodyWeightKg: day?.bodyWeight.length ? Math.round(day.bodyWeight[day.bodyWeight.length - 1] * 100) / 100 : null,
       calories: day?.calories.length ? Math.round(day.calories.reduce((a, b) => a + b, 0)) : null,
       proteinG: day?.protein.length ? Math.round(day.protein.reduce((a, b) => a + b, 0) * 10) / 10 : null,

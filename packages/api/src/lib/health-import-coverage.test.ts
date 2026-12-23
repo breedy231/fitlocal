@@ -104,3 +104,48 @@ describe('computeMissingMetrics', () => {
     expect(computeMissingMetrics([all], 14)).toEqual([]);
   });
 });
+
+describe('parseHealthExportZip: steps from a phone and a watch', () => {
+  const step = (source: string, start: string, end: string, value: number) =>
+    ` <Record type="HKQuantityTypeIdentifierStepCount" sourceName="${source}" unit="count" creationDate="2026-01-06 21:00:00 -0600" startDate="2026-01-06 ${start} -0600" endDate="2026-01-06 ${end} -0600" value="${value}"/>`;
+
+  async function stepsFor(records: string[]): Promise<number | null> {
+    const dir = mkdtempSync(join(tmpdir(), 'fitlocal-steps-test-'));
+    try {
+      writeFileSync(join(dir, 'export.xml'), `<HealthData locale="en_US">\n${records.join('\n')}\n</HealthData>\n`);
+      execSync('zip -q export.zip export.xml', { cwd: dir });
+      const { snapshots } = await parseHealthExportZip(readFileSync(join(dir, 'export.zip')));
+      expect(snapshots.map(s => s.date)).toEqual(['2026-01-06']);
+      return snapshots[0].steps;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('counts a walk once when both devices recorded it', async () => {
+    expect(await stepsFor([
+      step('Watch', '09:00:00', '09:10:00', 1000),
+      step('Phone', '09:01:00', '09:09:00', 900),
+    ])).toBe(1000);
+  });
+
+  it('keeps the hours when only one device recorded', async () => {
+    expect(await stepsFor([
+      step('Watch', '09:00:00', '09:10:00', 1000),
+      step('Phone', '09:00:00', '09:10:00', 900),
+      step('Phone', '15:00:00', '15:10:00', 700),
+    ])).toBe(1700);
+  });
+
+  it('adds up samples from a single device, including one across slots', async () => {
+    expect(await stepsFor([
+      step('Phone', '09:00:00', '09:05:00', 300),
+      step('Phone', '09:05:00', '09:10:00', 200),
+      step('Phone', '10:10:00', '10:40:00', 600),
+    ])).toBe(1100);
+  });
+
+  it('counts a zero-length sample', async () => {
+    expect(await stepsFor([step('Phone', '09:00:00', '09:00:00', 50)])).toBe(50);
+  });
+});
