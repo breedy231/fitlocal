@@ -1,5 +1,5 @@
 import { api } from './api';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 interface CacheEntry<T = unknown> {
   data: T;

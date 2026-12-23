@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { api } from '$lib/api';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { goto } from '$app/navigation';
@@ -16,7 +16,7 @@
   let loading = $state(true);
 
   onMount(async () => {
-    const id = $page.params.id;
+    const id = page.params.id;
     try {
       program = await api<ProgramDetail>(`/programs/${id}`);
     } catch {

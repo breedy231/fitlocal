@@ -3,14 +3,17 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 
-import { build, files, version } from '$service-worker';
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
+import { resolve } from '$app/paths';
 import { fetchWithSoftTimeout } from '$lib/sw-network';
 
 const CACHE = `cache-${version}`;
 const API_CACHE = `api-cache-${version}`;
-const ASSETS = [...build, ...files];
-// The SPA shell. adapter-static's fallback index.html isn't in `build` or
-// `files`, and every client-side route (/log/12, /history, …) is served that
+// Manifest paths have no leading slash; resolve() makes them absolute.
+const ASSETS = [...immutable, ...assets].map(({ path }) => resolve(path));
+// The SPA shell. adapter-static's fallback index.html isn't in `immutable`
+// or `assets`, and every client-side route (/log/12, /history, …) is served that
 // same page, so it has to be precached for the PWA to cold-start offline.
 const APP_SHELL = '/';
 const API_CACHE_MAX = 50;

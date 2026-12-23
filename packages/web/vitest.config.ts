@@ -1,6 +1,7 @@
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
+import { kitOptions } from './kit.config.ts';
 
 // Separate from vite.config.ts so tests don't pick up the dev server's
 // HTTPS/proxy setup. The sveltekit() plugin resolves $app/* and compiles
@@ -12,7 +13,7 @@ import { defineConfig } from 'vitest/config';
 // condition is set on the component project only, so it can't change how the
 // node tests resolve anything.
 export default defineConfig({
-  plugins: [sveltekit()],
+  plugins: [sveltekit(kitOptions)],
   test: {
     projects: [
       {

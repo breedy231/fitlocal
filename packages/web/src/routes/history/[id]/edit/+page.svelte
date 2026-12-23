@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
@@ -61,7 +61,7 @@
 
   onMount(async () => {
     try {
-      const id = $page.params.id;
+      const id = page.params.id;
       workout = await api<Workout>(`/workouts/${id}`);
       originalDate = workout.date;
     } catch {

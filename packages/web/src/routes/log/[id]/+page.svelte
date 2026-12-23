@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { api, OfflineError } from '$lib/api';
   import { goto } from '$app/navigation';
   import { onMount, onDestroy, tick } from 'svelte';
@@ -146,7 +146,7 @@
   }
 
   onMount(async () => {
-    const id = $page.params.id!;
+    const id = page.params.id!;
     const cached = readCachedWorkout(id);
     try {
       const fresh = await api<Workout>(`/workouts/${id}`);
@@ -193,10 +193,10 @@
 
   // Persist workout state when app goes to background or is about to close
   function saveWorkoutState() {
-    if (workout) writeCachedWorkout($page.params.id!, workout, setSync.dirty, setSync.base);
+    if (workout) writeCachedWorkout(page.params.id!, workout, setSync.dirty, setSync.base);
   }
 
-  onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded($page.params.id, workout?.date, api)));
+  onMount(() => persistOnHide(saveWorkoutState, () => stampWorkoutEnded(page.params.id, workout?.date, api)));
 
   onDestroy(() => {
     collapseTimers.cancelAll();
@@ -404,7 +404,7 @@
       // Warm-up done — start the workout timer now, and remember when so a
       // reopen after an iOS kill resumes instead of restarting the warm-up.
       startTime = Date.now();
-      writeWarmupDoneAt($page.params.id!, startTime);
+      writeWarmupDoneAt(page.params.id!, startTime);
     } else {
       // Cool-down done — show summary
       summaryData = computeSummary(workout?.exercises ?? [], startTime, Date.now());
