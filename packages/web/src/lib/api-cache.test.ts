@@ -419,7 +419,6 @@ describe('invalidateAfterMutation', () => {
         '/deload-check',
         '/achievements',
         '/challenges/current',
-        '/goals/weekly-progress',
         '/reentry',
       ]);
     });
@@ -444,7 +443,6 @@ describe('invalidateAfterMutation', () => {
         '/deload-check',
         '/achievements',
         '/challenges/current',
-        '/goals/weekly-progress',
         '/reentry',
       ]);
     });
@@ -485,8 +483,15 @@ const NEW_WORKOUT_PREFIXES = [
   '/deload-check',
   '/achievements',
   '/challenges/current',
-  '/goals/weekly-progress',
   '/reentry',
+];
+
+const HEALTH_PREFIXES = [
+  '/health',
+  '/reports/',
+  '/leanout-status',
+  '/goals/daily-nutrition',
+  '/goals/weekly-progress',
 ];
 
 describe('relatedPrefixes', () => {
@@ -498,8 +503,8 @@ describe('relatedPrefixes', () => {
     ['/routines/3', ['/routines']],
     ['/routines/import-json', ['/routines']],
     ['/exercises/3', ['/exercises']],
-    ['/health-snapshots', ['/health', '/reports/', '/leanout-status', '/goals/daily-nutrition']],
-    ['/health/sync', ['/health', '/reports/', '/leanout-status', '/goals/daily-nutrition']],
+    ['/health-snapshots', HEALTH_PREFIXES],
+    ['/health/sync', HEALTH_PREFIXES],
     ['/goals', ['/goals', '/reports/', '/leanout-status']],
     ['/workouts/5', [...OLD_WORKOUT_PREFIXES, ...NEW_WORKOUT_PREFIXES]],
     ['/sets/12', [...OLD_WORKOUT_PREFIXES, ...NEW_WORKOUT_PREFIXES]],
@@ -511,6 +516,29 @@ describe('relatedPrefixes', () => {
 
   it('a workout write does not clear /goals (settings goals are unaffected)', () => {
     expect(relatedPrefixes('/sets/12')).not.toContain('/goals');
+  });
+
+  // /goals/weekly-progress reads only user_goals and health_snapshots (spec 83).
+  it.each(['/sets/12', '/workouts/5', '/workout-exercises/3'])(
+    'a write to %s does not clear /goals/weekly-progress',
+    (path) => {
+      expect(relatedPrefixes(path)).not.toContain('/goals/weekly-progress');
+    },
+  );
+
+  it.each(['/health/sync', '/health-snapshots'])(
+    'a write to %s clears both goals reads, daily-nutrition first',
+    (path) => {
+      const prefixes = relatedPrefixes(path);
+      expect(prefixes).toContain('/goals/daily-nutrition');
+      const nutrition = prefixes.indexOf('/goals/daily-nutrition');
+      expect(prefixes.indexOf('/goals/weekly-progress')).toBe(nutrition + 1);
+    },
+  );
+
+  // '/goals' is a prefix of '/goals/weekly-progress', so this one entry covers it.
+  it('a /goals write still clears /goals', () => {
+    expect(relatedPrefixes('/goals')).toContain('/goals');
   });
 });
 

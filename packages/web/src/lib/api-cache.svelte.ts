@@ -175,14 +175,13 @@ export function relatedPrefixes(path: string): string[] {
     // /leanout-status: runs this week and lift retention come from logged sets.
     prefixes.push('/workouts', '/recovery-summary', '/reports/', '/leanout-status');
     // Home-page reads built from the same sets: goal rings, load card, deload
-    // check, achievements, challenge, weekly progress, re-entry card.
+    // check, achievements, challenge, re-entry card.
     prefixes.push(
       '/weekly-goals',
       '/training-load',
       '/deload-check',
       '/achievements',
       '/challenges/current',
-      '/goals/weekly-progress',
       '/reentry',
     );
   }
@@ -200,8 +199,15 @@ export function relatedPrefixes(path: string): string[] {
 
   // Health data changes
   if (path.startsWith('/health')) {
-    // /goals/daily-nutrition reads today's health_snapshots row.
-    prefixes.push('/health', '/reports/', '/leanout-status', '/goals/daily-nutrition');
+    // /goals/daily-nutrition reads today's health_snapshots row;
+    // /goals/weekly-progress reads goals plus health_snapshots (calories, weight).
+    prefixes.push(
+      '/health',
+      '/reports/',
+      '/leanout-status',
+      '/goals/daily-nutrition',
+      '/goals/weekly-progress',
+    );
   }
 
   // Goals changes
