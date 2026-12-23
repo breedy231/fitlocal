@@ -19,11 +19,13 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v4 (v4.4.0)
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        # Same flag as packages/api/Dockerfile, so CI tests the prebuilt
+        # better-sqlite3 binary that production runs, not one compiled here.
+        run: npm ci --ignore-scripts
 
       - name: Lint
         run: npm run lint
