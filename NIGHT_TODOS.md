@@ -11,7 +11,6 @@
 - packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).
 - packages/api/src/routes/programs.ts:237 import-json stores restSeconds 0 as null (`|| null`); the schema now accepts 0. Decide whether 0 should be kept (`??`).
 - packages/web/src/lib/api.ts:126 throws `API error: <status>` and drops the JSON body, so Settings can't show the 409 "A profile with that name already exists" message.
-- packages/web/src/routes/generate/+page.svelte:81 selectedProfileId can point at a deleted profile; generate.ts:16 resolveEquipment then returns no restriction while the UI shows profiles[0].
 - packages/api/src/lib/injury.ts:22 OVERHEAD regex misses 'Seated Dumbbell Press' (overhead pattern keeps it; only freeweight_push removes it) — noticed in spec 67 review, not changed
 - packages/web/src/lib/components/WeightTrendChart.svelte:30, packages/api/src/routes/goals.ts:~144,~254 targetWeightKg/targetCalories of 0 are accepted (spec 73) but charted as a 0 lbs line / treated as unset; decide whether 0 should be valid.
 - packages/web/src/routes/settings/+page.svelte:88-89 resends stored cut dates on every save; a row already holding a malformed date (stored before spec 73) now 400s every cut-card save until cleared. No cleanup migration exists.
@@ -20,3 +19,4 @@
 - packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.
 - packages/api/src/routes/recovery.ts:171 /deload-check drops only the current week (spec 78 wording); a future-dated week with ticked sets would still count. `r.week < currentWeek` would cover both if that can happen.
 - packages/web/src/routes/assistant/+page.svelte: assistant's log_body_weight tool writes health_snapshots but the page never calls invalidateAfterMutation, so the home weekly cut card stays stale until its TTL (noted by spec 83 review)
+- packages/web/src/routes/generate/+page.svelte:82-84 a dead stored profile id is still sent if /equipment-profiles fails or a generate tap lands before it loads; the API (generate.ts:16) then applies no restriction. Possible fix: API rejects unknown profileId (spec 84 left it out).
