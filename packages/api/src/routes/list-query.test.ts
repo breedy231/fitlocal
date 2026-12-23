@@ -163,3 +163,53 @@ describe('GET /exercises/search', () => {
     }
   });
 });
+
+// Spec 85: ?mobility=exclude drops stretch / foam-roll rows BEFORE the 20-row cap.
+describe('GET /exercises/search?mobility=exclude', () => {
+  const search = async (qs: string) => {
+    const res = await get(`/exercises/search?${qs}`);
+    return { status: res.statusCode, rows: res.json() as { name: string }[] };
+  };
+
+  beforeAll(() => {
+    const ins = sqlite.prepare('INSERT INTO exercises (name) VALUES (?)');
+    for (let i = 1; i <= 25; i++) ins.run(`Test Hip Stretch ${String(i).padStart(2, '0')}`);
+    for (const l of ['A', 'B', 'C']) ins.run(`Test Hip Thrust ${l}`);
+  });
+  afterAll(() => {
+    sqlite.prepare("DELETE FROM exercises WHERE name LIKE 'Test Hip %'").run();
+  });
+
+  it('returns the 3 real exercises, not 20 stretches', async () => {
+    const { status, rows } = await search('q=Test%20Hip&mobility=exclude');
+    expect(status).toBe(200);
+    expect(rows.map(r => r.name)).toEqual(['Test Hip Thrust A', 'Test Hip Thrust B', 'Test Hip Thrust C']);
+  });
+  it('without the param still returns the first 20 rows (unchanged)', async () => {
+    const { rows } = await search('q=Test%20Hip');
+    expect(rows).toHaveLength(20);
+    expect(rows.every(r => r.name.includes('Stretch'))).toBe(true);
+  });
+  it('a mobility query itself is not filtered', async () => {
+    const { rows } = await search('q=stretch&mobility=exclude');
+    expect(rows).toHaveLength(20);
+    expect(rows.every(r => /stretch/i.test(r.name))).toBe(true);
+  });
+  it('caps the filtered result at 20', async () => {
+    const ins = sqlite.prepare('INSERT INTO exercises (name) VALUES (?)');
+    for (let i = 1; i <= 22; i++) ins.run(`Test Hip Row ${String(i).padStart(2, '0')}`);
+    try {
+      const { rows } = await search('q=Test%20Hip&mobility=exclude');
+      expect(rows).toHaveLength(20);
+      expect(rows.some(r => /stretch/i.test(r.name))).toBe(false);
+    } finally {
+      sqlite.prepare("DELETE FROM exercises WHERE name LIKE 'Test Hip Row %'").run();
+    }
+  });
+  it('an empty q is still []', async () => {
+    expect((await search('q=&mobility=exclude')).rows).toEqual([]);
+  });
+  it('a bad mobility value is a 400', async () => {
+    expect((await search('q=hip&mobility=include')).status).toBe(400);
+  });
+});

@@ -5,6 +5,7 @@ import { computeProgression } from '../lib/progression.js';
 import { idParams } from '../lib/http.js';
 import { likeContains } from '../lib/sql-like.js';
 import { PERFORMED_SET } from '../lib/performed-sets.js';
+import { MOBILITY_PATTERN } from 'fitlocal-shared';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 const createExerciseBody = {
@@ -36,6 +37,19 @@ const updateExerciseBody = {
     restSeconds: { type: ['integer', 'null'] },
   },
 } as const;
+
+// GET /exercises/search. mobility=exclude (Add Exercise sheet) drops stretch and
+// foam-roll rows before the 20-row cap, so a broad query can't fill the page with them.
+const searchQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    q: { type: 'string' },
+    mobility: { type: 'string', enum: ['exclude'] },
+  },
+} as const;
+
+const SEARCH_LIMIT = 20;
 
 export async function exerciseRoutes(app: FastifyInstance) {
   // Last performance for a single exercise (used when swapping exercises mid-workout)
@@ -70,16 +84,24 @@ export async function exerciseRoutes(app: FastifyInstance) {
   });
 
   // Search exercises by name
-  app.get<{ Querystring: { q?: string } }>('/exercises/search', async (req) => {
-    const q = req.query.q?.trim();
-    if (!q) return [];
-    return db
-      .select()
-      .from(schema.exercises)
-      .where(sql`${schema.exercises.name} LIKE ${likeContains(q)} ESCAPE '\\'`)
-      .orderBy(schema.exercises.name)
-      .limit(20);
-  });
+  app.get<{ Querystring: { q?: string; mobility?: 'exclude' } }>(
+    '/exercises/search',
+    { schema: { querystring: searchQuery } },
+    async (req) => {
+      const q = req.query.q?.trim();
+      if (!q) return [];
+      const base = db
+        .select()
+        .from(schema.exercises)
+        .where(sql`${schema.exercises.name} LIKE ${likeContains(q)} ESCAPE '\\'`)
+        .orderBy(schema.exercises.name);
+      // A query that is itself a stretch ("foam roll") means the lifter wants them.
+      if (req.query.mobility === 'exclude' && !MOBILITY_PATTERN.test(q)) {
+        return base.all().filter(e => !MOBILITY_PATTERN.test(e.name)).slice(0, SEARCH_LIMIT);
+      }
+      return base.limit(SEARCH_LIMIT);
+    }
+  );
 
   app.get<{ Params: { id: string } }>('/exercises/:id', { schema: { params: idParams } }, async (req, reply) => {
     const id = parseInt(req.params.id);

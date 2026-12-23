@@ -1,4 +1,3 @@
-- packages/api/src/routes/exercises.ts:69 /exercises/search caps at 20 rows in SQL; the Add Exercise sheet now drops mobility moves client-side (spec 18), so a broad query can show fewer than 20 rows. Add an optional exclude/limit param if it bites.
 - packages/api/src/lib/progression.ts:127-133 doesn't filter completed or mobility by name; unticked stretch sets stored since spec 22 would only matter if a stretch name ever reached progression.
 - packages/api/src/lib/strength.ts:6 epley1RM returns 0 for weight <= 0, so an assisted lift has no e1RM.
 - packages/api/src/routes/reports.ts:574 /reports/exercise-1rm-history keeps only weight_kg > 0 (and drops zero e1RM), so an assisted lift has no e1RM chart.
