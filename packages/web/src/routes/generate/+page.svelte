@@ -8,6 +8,7 @@
   import ExerciseSearchSheet from '$lib/workout/ExerciseSearchSheet.svelte';
   import { layoffHint } from '$lib/workout/layoff';
   import { showToast } from '$lib/toast';
+  import { pickProfileId } from '$lib/equipment-profile';
   import { createLatestGuard } from '$lib/latest-request';
   import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
   import { hasWeight, kgToLbs } from '$lib/workout/weight-units';
@@ -96,8 +97,14 @@
     }
     try {
       profiles = await api<EquipmentProfile[]>('/equipment-profiles');
-      if (!selectedProfileId && profiles.length > 0) {
-        selectedProfileId = profiles[0].id;
+      // A stored id can point at a profile deleted in Settings; fall back to the
+      // first profile so the request matches what the pills show.
+      const pickedId = pickProfileId(profiles, selectedProfileId);
+      if (pickedId !== selectedProfileId) {
+        selectedProfileId = pickedId;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('fitlocal-profile-id', pickedId.toString());
+        }
       }
     } catch { /* profiles not available yet */ }
   });

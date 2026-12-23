@@ -28,7 +28,7 @@
     if (q.length < 2) { results = []; return; }
     try {
       // Stretches and foam-roll moves are warm-up/cool-down only: hidden unless asked for by name.
-      results = hideMobilityFromSearch(await api<SearchResult[]>(`/exercises/search?q=${encodeURIComponent(q)}`), q);
+      results = hideMobilityFromSearch(await api<SearchResult[]>(`/exercises/search?q=${encodeURIComponent(q)}&mobility=exclude`), q);
     } catch { results = []; }
   }
 

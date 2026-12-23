@@ -5,6 +5,7 @@
   import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { showToast } from '$lib/toast';
   import { healthUploadSizeError } from '$lib/health-upload';
+  import { cutGoalsError } from '$lib/cut-goal-form';
   import { onMount } from 'svelte';
   import type { UserGoals, EquipmentProfile, TrainingModeStatus } from 'fitlocal-shared';
   import { GOAL_CHOICES, choiceFromGoal, goalModePayload, goalModeStatusText, type GoalChoice } from '$lib/goal-mode';
@@ -76,6 +77,18 @@
   });
 
   async function saveCutGoals() {
+    // min="0" on the inputs only limits the spinner; this check is the real gate.
+    // bind:value on type="number" holds a number (or null) at runtime, so stringify.
+    const goalsError = cutGoalsError({
+      maintenance: String(cutMaintenance ?? ''),
+      targetCal: String(cutTargetCal ?? ''),
+      protein: String(cutTargetProtein ?? ''),
+      weightLbs: String(cutTargetWeightLbs ?? ''),
+    });
+    if (goalsError) {
+      showToast(goalsError, 'error');
+      return;
+    }
     cutSaving = true;
     try {
       await api('/goals', {
@@ -586,6 +599,7 @@
             <label class="text-xs text-neutral-500 block mb-1">Maintenance (cal)</label>
             <input
               type="number"
+              min="0"
               bind:value={cutMaintenance}
               placeholder="2200"
               class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"
@@ -595,6 +609,7 @@
             <label class="text-xs text-neutral-500 block mb-1">Daily Target (cal)</label>
             <input
               type="number"
+              min="0"
               bind:value={cutTargetCal}
               placeholder="1800"
               class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"
@@ -607,6 +622,7 @@
             <label class="text-xs text-neutral-500 block mb-1">Protein Target (g)</label>
             <input
               type="number"
+              min="0"
               bind:value={cutTargetProtein}
               placeholder="180"
               class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"
@@ -616,6 +632,7 @@
             <label class="text-xs text-neutral-500 block mb-1">Goal Weight (lbs)</label>
             <input
               type="number"
+              min="0"
               bind:value={cutTargetWeightLbs}
               placeholder="175"
               class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"
