@@ -9,7 +9,9 @@ COPY packages/api/package.json ./packages/api/
 COPY packages/web/package.json ./packages/web/
 COPY packages/shared/package.json ./packages/shared/
 
-RUN npm ci
+# --ignore-scripts: better-sqlite3 13 ships prebuilt binaries, but npm would still
+# compile it because the package has a binding.gyp, and this image has no Python.
+RUN npm ci --ignore-scripts
 
 # Copy source
 COPY packages/ ./packages/
@@ -49,7 +51,7 @@ COPY packages/api/package.json ./packages/api/
 COPY packages/web/package.json ./packages/web/
 COPY packages/shared/package.json ./packages/shared/
 COPY package.json package-lock.json ./
-RUN npm ci --workspace=packages/api --omit=dev
+RUN npm ci --workspace=packages/api --omit=dev --ignore-scripts
 
 # Config + entrypoint
 COPY litestream.yml ./litestream.yml
