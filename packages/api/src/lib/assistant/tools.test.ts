@@ -52,7 +52,9 @@ beforeAll(async () => {
     INSERT INTO exercises (id, name) VALUES
       (1, 'Barbell Bench Press'),
       (2, 'Dumbbell Bench Press'),
-      (3, 'Back Squat');
+      (3, 'Back Squat'),
+      (4, 'Tbar Row'),
+      (5, 'T-Bar Row');
     INSERT INTO workouts (id, date, notes) VALUES
       (1, '2026-06-01', 'push'),
       (2, '2026-06-08', 'push');
@@ -137,6 +139,34 @@ describe('get_exercise_history', () => {
   it('reports when no exercise matches', () => {
     expect(tools.executeAssistantTool('get_exercise_history', { name: 'zercher carry' })).toMatch(/No exercise found/);
   });
+
+  it('treats _ as a literal underscore, not a one-character wildcard', () => {
+    // Old code: 't_ar' matched 'Tbar Row' through the wildcard.
+    expect(tools.executeAssistantTool('get_exercise_history', { name: 't_ar' })).toMatch(/No exercise found/);
+  });
+
+  it('treats % as a literal percent sign', () => {
+    // These two rows exist only for this test. '100m Dash' is the shortest name containing "100": the old %100%% pattern picked it.
+    sqlite.exec(`INSERT INTO exercises (id, name) VALUES (90, '100m Dash'), (91, '100% Effort Sled Push')`);
+    try {
+      const out = tools.executeAssistantTool('get_exercise_history', { name: '100%' });
+      expect(out).toContain('100% Effort Sled Push');
+      expect(out).not.toContain('100m Dash');
+    } finally {
+      sqlite.exec('DELETE FROM exercises WHERE id IN (90, 91)');
+    }
+  });
+
+  it('still matches a plain name loosely', () => {
+    expect(tools.executeAssistantTool('get_exercise_history', { name: ' BENCH ' })).toContain('History for Barbell Bench Press');
+    expect(tools.executeAssistantTool('get_exercise_history', { name: 'tbar' })).toContain('No logged sets found for Tbar Row');
+    // The hyphen is an ordinary character, so only the hyphenated name matches.
+    expect(tools.executeAssistantTool('get_exercise_history', { name: 't-bar' })).toContain('No logged sets found for T-Bar Row');
+  });
+
+  it('treats a backslash in the name literally', () => {
+    expect(tools.executeAssistantTool('get_exercise_history', { name: 'bench\\press' })).toMatch(/No exercise found/);
+  });
 });
 
 describe('get_swap_suggestions', () => {
@@ -145,6 +175,18 @@ describe('get_swap_suggestions', () => {
     expect(out).toContain('Dumbbell Bench Press'); // shares chest
     expect(out).not.toContain('Back Squat');       // legs, different group
     expect(out).not.toMatch(/- Barbell Bench Press/); // original excluded from the list
+  });
+
+  it('does not treat a lone % as match-everything', () => {
+    expect(tools.executeAssistantTool('get_swap_suggestions', { exerciseName: '%' })).toMatch(/No exercise found matching "%"/);
+  });
+
+  it('does not treat _ as a wildcard', () => {
+    expect(tools.executeAssistantTool('get_swap_suggestions', { exerciseName: 't_ar' })).toMatch(/No exercise found matching/);
+  });
+
+  it('still matches a plain name loosely', () => {
+    expect(tools.executeAssistantTool('get_swap_suggestions', { exerciseName: 'bench' })).toContain('Substitutes for Barbell Bench Press');
   });
 });
 

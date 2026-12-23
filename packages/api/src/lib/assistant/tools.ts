@@ -9,6 +9,7 @@ import { kgToLbs, lbsToKg, CARDIO_PATTERN } from 'fitlocal-shared';
 import { getMusclesForExercise } from '../recovery.js';
 import { PERFORMED_SET } from '../performed-sets.js';
 import { localDate } from '../dates.js';
+import { likeContains } from '../sql-like.js';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -81,10 +82,10 @@ function logBodyWeight(lbs: number): string {
 function getExerciseHistory(name: string, limit = 5): string {
   if (!name || typeof name !== 'string') return 'Error: an exercise name is required.';
   const lim = Math.max(1, Math.min(Math.floor(limit) || 5, 20));
-  const like = `%${name.trim().toLowerCase()}%`;
+  const like = likeContains(name.trim().toLowerCase());
 
   const match = db.get<{ id: number; name: string }>(
-    sql`SELECT id, name FROM exercises WHERE lower(name) LIKE ${like} ORDER BY length(name) ASC LIMIT 1`
+    sql`SELECT id, name FROM exercises WHERE lower(name) LIKE ${like} ESCAPE '\\' ORDER BY length(name) ASC LIMIT 1`
   );
   if (!match) return `No exercise found matching "${name}".`;
 
@@ -123,9 +124,9 @@ function getExerciseHistory(name: string, limit = 5): string {
 
 function getSwapSuggestions(exerciseName: string): string {
   if (!exerciseName || typeof exerciseName !== 'string') return 'Error: an exercise name is required.';
-  const like = `%${exerciseName.trim().toLowerCase()}%`;
+  const like = likeContains(exerciseName.trim().toLowerCase());
   const original = db.get<{ id: number; name: string }>(
-    sql`SELECT id, name FROM exercises WHERE lower(name) LIKE ${like} ORDER BY length(name) ASC LIMIT 1`
+    sql`SELECT id, name FROM exercises WHERE lower(name) LIKE ${like} ESCAPE '\\' ORDER BY length(name) ASC LIMIT 1`
   );
   if (!original) return `No exercise found matching "${exerciseName}".`;
 
