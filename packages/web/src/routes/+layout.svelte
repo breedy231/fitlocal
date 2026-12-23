@@ -1,6 +1,6 @@
 <script lang="ts">
   import '../app.css';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import Toast from '$lib/Toast.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { onQueueChange } from '$lib/offline-queue';
@@ -32,7 +32,7 @@
   });
 
   function isActive(href: string): boolean {
-    const path = $page.url.pathname;
+    const path = page.url.pathname;
     if (href === '/') return path === '/';
     return path.startsWith(href);
   }

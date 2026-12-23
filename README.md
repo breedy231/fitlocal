@@ -92,7 +92,7 @@ Generate Workout                          Log Workout                    Reports
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | SvelteKit 2.15, Svelte 5, Tailwind CSS, TypeScript |
+| **Frontend** | SvelteKit 3, Svelte 5, Tailwind CSS, TypeScript |
 | **Backend** | Fastify 5.2, Drizzle ORM 0.38, TypeScript |
 | **Database** | SQLite (better-sqlite3) with WAL mode |
 | **PWA** | Service worker, IndexedDB offline queue, manifest |

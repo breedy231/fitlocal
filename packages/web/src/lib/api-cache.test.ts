@@ -4,9 +4,9 @@ import { relatedPrefixes } from './api-cache.svelte';
 // api-cache.svelte.ts keeps module-level state (cache, in-flight map,
 // refreshers), so every test gets a fresh copy of the module via
 // vi.resetModules() and a dynamic import. `./api` is mocked so no test touches
-// the network, and `$app/environment` says we are in the browser.
+// the network, and `$app/env` says we are in the browser.
 vi.mock('./api', () => ({ api: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 type CacheMod = typeof import('./api-cache.svelte');
 

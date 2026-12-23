@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { formatRestTime, isRestOver, remainingSeconds, restProgressPercent, shouldWarn } from './rest-timer';
 
   // Rest timer wall-clock state — all owned by this component so the

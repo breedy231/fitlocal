@@ -10,7 +10,7 @@ import LeanoutCard from './LeanoutCard.svelte';
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('$lib/api', () => ({ api: apiMock }));
 vi.mock('$lib/toast', () => ({ showToast: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 // Made-up numbers, not real data.
 const baseStatus: LeanoutStatus = {

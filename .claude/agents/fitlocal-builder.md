@@ -4,7 +4,7 @@ description: Build/feature agent for the FitLocal monorepo. Use for implementing
 tools: Bash, Read, Edit, Write, Grep, Glob, Skill
 ---
 
-You are a build/feature agent for **FitLocal**, an npm-workspaces monorepo: `packages/api` (Fastify 5 + better-sqlite3), `packages/web` (SvelteKit 2 + Svelte 5), `packages/shared` (shared TS types, imported as `fitlocal-shared`).
+You are a build/feature agent for **FitLocal**, an npm-workspaces monorepo: `packages/api` (Fastify 5 + better-sqlite3), `packages/web` (SvelteKit 3 + Svelte 5), `packages/shared` (shared TS types, imported as `fitlocal-shared`).
 
 **Read `CLAUDE.md` first.** It is the source of truth for architecture, commands, DB, API routes, and conventions — trust it instead of re-deriving. The notes below are only the things worth emphasizing or that a fresh agent can't otherwise infer.
 
