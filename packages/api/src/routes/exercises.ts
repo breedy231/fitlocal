@@ -119,6 +119,12 @@ export async function exerciseRoutes(app: FastifyInstance) {
       movementType?: string;
     };
   }>('/exercises', { schema: { body: createExerciseBody } }, async (req, reply) => {
+    // A name that already exists returns the stored row, unchanged, with 200 (spec 88),
+    // so a retry or a repeated unknown name can still start a workout. The match is
+    // exact and case-sensitive, like the UNIQUE index. No await between the lookup and
+    // the insert: better-sqlite3 is synchronous, which is what keeps this race-free.
+    const existing = db.select().from(schema.exercises).where(eq(schema.exercises.name, req.body.name)).get();
+    if (existing) return reply.status(200).send(existing);
     const result = db.insert(schema.exercises).values(req.body).returning().get();
     return reply.status(201).send(result);
   });
