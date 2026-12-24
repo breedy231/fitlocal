@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // Pins what the History page does today (rows, expand, single and bulk delete,
 // edit-mode selection, search, calendar tap) so later changes to it show up as
-// test failures. All data is made up. Deliberately NOT pinned: how many detail
-// requests the page makes, stale searches, and the text of an empty or failed
-// list, because later steps change those on purpose. The detail request counts
-// are pinned in "History opening a workout" at the end of this file.
+// test failures. All data is made up. The detail request counts are pinned in
+// "History opening a workout", and stale searches, fresh list data and the
+// empty/failed messages in "History list matches the search, fresh data and
+// failures", both at the end of this file.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import { invalidateCache } from '$lib/api-cache.svelte';
@@ -42,6 +42,8 @@ const aSet = (id: number, weId: number, reps: number, completed: boolean) => ({
 });
 // The list the mock server answers GET /workouts with (a test may swap in a longer one).
 let currentList: typeof listItems = listItems;
+// Exercise names a workout's detail has now (ids above 1), to show a refreshed detail.
+let renamed = new Map<number, string>();
 const detailFor = (id: number) => {
   const item = currentList.find(w => w.id === id)!;
   const exercises =
@@ -50,7 +52,7 @@ const detailFor = (id: number) => {
           { id: 11, workoutId: 1, exerciseId: 101, displayOrder: 0, supersetGroup: null, restSeconds: 90, exercise: exRef(101, 'Test Bench Press'), sets: [aSet(1, 11, 8, true), aSet(2, 11, 7, true)] },
           { id: 12, workoutId: 1, exerciseId: 102, displayOrder: 1, supersetGroup: null, restSeconds: 90, exercise: exRef(102, 'Test Cable Fly'), sets: [aSet(3, 12, 12, true), aSet(4, 12, 11, false)] },
         ]
-      : [{ id: id * 10, workoutId: id, exerciseId: 200 + id, displayOrder: 0, supersetGroup: null, restSeconds: 90, exercise: exRef(200 + id, `Test Lift ${id}`), sets: [aSet(id * 100, id * 10, 5, true)] }];
+      : [{ id: id * 10, workoutId: id, exerciseId: 200 + id, displayOrder: 0, supersetGroup: null, restSeconds: 90, exercise: exRef(200 + id, renamed.get(id) ?? `Test Lift ${id}`), sets: [aSet(id * 100, id * 10, 5, true)] }];
   return { ...item, exercises };
 };
 
@@ -64,6 +66,13 @@ let unexpectedPaths: string[] = [];
 let gates = new Map<number, Promise<void>>();
 // How many more detail requests for an id fail before one succeeds.
 let detailFailures = new Map<number, number>();
+// Search answers by search text (searchResult is the fallback), with gates and failures.
+let searchBy = new Map<string, typeof listItems>();
+let searchGates = new Map<string, Promise<void>>();
+let searchFailures = new Map<string, number>();
+// GET /workouts waits for this promise, or fails this many more times.
+let listGate: Promise<void> | null = null;
+let listFailures = 0;
 
 function serve(path: string, options?: RequestInit): unknown {
   const method = (options?.method ?? 'GET').toUpperCase();
@@ -78,8 +87,28 @@ function serve(path: string, options?: RequestInit): unknown {
     }
   }
   if (method === 'GET') {
-    if (path === '/workouts') return currentList;
-    if (path.startsWith('/workouts?exerciseName=')) return searchResult;
+    if (path === '/workouts') {
+      if (listFailures > 0) {
+        listFailures--;
+        throw new Error('Server said no');
+      }
+      return listGate ? listGate.then(() => currentList) : currentList;
+    }
+    if (path.startsWith('/workouts?exerciseName=')) {
+      const term = decodeURIComponent(path.slice('/workouts?exerciseName='.length));
+      const answer = searchBy.get(term) ?? searchResult;
+      const gate = searchGates.get(term);
+      // The gate comes first, so a held request can still fail once it is let through.
+      const reply = () => {
+        const failsLeft = searchFailures.get(term) ?? 0;
+        if (failsLeft > 0) {
+          searchFailures.set(term, failsLeft - 1);
+          throw new Error('Server said no');
+        }
+        return answer;
+      };
+      return gate ? gate.then(reply) : reply();
+    }
     const one = path.match(/^\/workouts\/(\d+)$/);
     if (one) {
       const id = Number(one[1]);
@@ -132,6 +161,12 @@ beforeEach(() => {
   currentList = listItems;
   gates = new Map();
   detailFailures = new Map();
+  renamed = new Map();
+  searchBy = new Map();
+  searchGates = new Map();
+  searchFailures = new Map();
+  listGate = null;
+  listFailures = 0;
   apiMock.mockReset();
   // Reject BEFORE invalidating: invalidateCache('/') makes pages from earlier
   // tests fetch again, and an answer there would fill the cache for this test.
@@ -457,5 +492,360 @@ describe('History opening a workout', () => {
     await openRow(1);
     const hit = await within(rowOf(1)).findByText('Bench', { selector: 'span' });
     expect(hit.className).toContain('text-green-400');
+  });
+});
+
+describe('History list matches the search, fresh data and failures', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const searchPath = (term: string) => `/workouts?exerciseName=${encodeURIComponent(term)}`;
+  const searchCalls = (term: string) => apiMock.mock.calls.filter(([p]) => p === searchPath(term)).length;
+  const listCalls = () => apiMock.mock.calls.filter(([p]) => p === '/workouts').length;
+  const detailCalls = (id: number) => apiMock.mock.calls.filter(([p]) => p === `/workouts/${id}`).length;
+  const clearButton = () => searchBox().parentElement!.querySelector('button') as HTMLButtonElement;
+  const spinnerShowing = () => searchBox().parentElement!.querySelector('.animate-spin') !== null;
+  /** Hold back the search answer for a term; call the returned function to let it through. */
+  function holdSearch(term: string) {
+    let letThrough!: () => void;
+    searchGates.set(term, new Promise<void>(resolve => { letThrough = resolve; }));
+    return letThrough;
+  }
+  const newItem = { ...base, id: 4, date: dateOf(3), notes: 'fresh day', exerciseCount: 1, setCount: 1, completedSetCount: 1 };
+  function renderWithoutWaiting() {
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => serve(path, options));
+    return render(HistoryPage);
+  }
+
+  it('an older search answer arriving last changes neither the list nor the spinner', async () => {
+    searchBy.set('ben', [listItems[2]]);
+    searchBy.set('bench', [listItems[0]]);
+    const letBen = holdSearch('ben');
+    await renderHistory();
+    await typeSearch('ben');
+    await vi.waitFor(() => expect(searchCalls('ben')).toBe(1));
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+    expect(rowOf(1)).toBeTruthy();
+    expect(rowOf(3)).toBeNull();
+
+    letBen();
+    await settle();
+    expect(searchBox().value).toBe('bench');
+    expect(rowOf(1)).toBeTruthy();
+    expect(rowOf(3)).toBeNull();
+  });
+
+  it('an older answer that comes first leaves the list and the spinner alone until the newer one', async () => {
+    searchBy.set('ben', [listItems[2]]);
+    searchBy.set('bench', [listItems[0]]);
+    const letBen = holdSearch('ben');
+    const letBench = holdSearch('bench');
+    await renderHistory();
+    await typeSearch('ben');
+    await vi.waitFor(() => expect(searchCalls('ben')).toBe(1));
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(searchCalls('bench')).toBe(1));
+
+    letBen();
+    await settle();
+    expect(rowOf(2)).toBeTruthy(); // still the full list: nothing from "ben" was shown
+    expect(spinnerShowing()).toBe(true);
+
+    letBench();
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+    expect(rowOf(1)).toBeTruthy();
+    expect(spinnerShowing()).toBe(false);
+  });
+
+  it('an older search answering while the next text is still waiting on its pause changes nothing', async () => {
+    searchBy.set('ben', [listItems[2]]);
+    const letBen = holdSearch('ben');
+    await renderHistory();
+    await typeSearch('ben');
+    await vi.waitFor(() => expect(searchCalls('ben')).toBe(1));
+    await typeSearch('bench'); // its pause has not run out yet
+    letBen();
+    await settle();
+    expect(searchCalls('bench')).toBe(0);
+    expect(searchBox().value).toBe('bench');
+    expect(rowOf(2)).toBeTruthy(); // not the "ben" results: the box has moved on
+    expect(rowOf(3)).toBeTruthy();
+    expect(rowOf(1)).toBeTruthy();
+  });
+
+  it('an older search that fails after a newer one answered shows no error', async () => {
+    searchBy.set('bench', [listItems[0]]);
+    searchFailures.set('ben', 1);
+    const letBen = holdSearch('ben');
+    await renderHistory();
+    await typeSearch('ben');
+    await vi.waitFor(() => expect(searchCalls('ben')).toBe(1));
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+    letBen();
+    await settle();
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+    expect(rowOf(1)).toBeTruthy();
+  });
+
+  it('clearing the box cancels a search still waiting on its pause', async () => {
+    await renderHistory();
+    await typeSearch('bench');
+    await fireEvent.click(clearButton());
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(searchCalls('bench')).toBe(0);
+    expect(rowOf(1)).toBeTruthy();
+    expect(spinnerShowing()).toBe(false);
+  });
+
+  it('clearing the box ignores a search that was already sent', async () => {
+    searchBy.set('bench', [listItems[0]]);
+    const letBench = holdSearch('bench');
+    await renderHistory();
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(searchCalls('bench')).toBe(1));
+    await fireEvent.click(clearButton());
+    expect(spinnerShowing()).toBe(false);
+    letBench();
+    await settle();
+    expect(searchBox().value).toBe('');
+    expect(rowOf(2)).toBeTruthy();
+    expect(rowOf(3)).toBeTruthy();
+  });
+
+  it('a failed search says so and drops the earlier results; Try again repeats it', async () => {
+    searchBy.set('fly', [listItems[1]]);
+    searchBy.set('flyx', [listItems[0]]);
+    await renderHistory();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(1)).toBeNull());
+    expect(rowOf(2)).toBeTruthy();
+
+    searchFailures.set('flyx', 1);
+    await typeSearch('flyx');
+    await screen.findByText("Couldn't load your workouts.");
+    expect(rowOf(2)).toBeNull();
+    expect(screen.queryByText(/No workouts match/)).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry.className).toContain('min-h-[44px]');
+
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(rowOf(1)).toBeTruthy());
+    expect(searchCalls('flyx')).toBe(2);
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+  });
+
+  it('clearing the box after a failed search brings back the full list with no message', async () => {
+    searchFailures.set('fly', 1);
+    await renderHistory();
+    await typeSearch('fly');
+    await screen.findByText("Couldn't load your workouts.");
+    await fireEvent.click(clearButton());
+    await vi.waitFor(() => expect(rowOf(1)).toBeTruthy());
+    expect(rowOf(3)).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+  });
+
+  it('Try again shows it is working, and a second failure leaves the message in place', async () => {
+    searchFailures.set('fly', 2);
+    await renderHistory();
+    await typeSearch('fly');
+    await screen.findByText("Couldn't load your workouts.");
+    const letThrough = holdSearch('fly');
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const busy = await screen.findByRole('button', { name: 'Trying again…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    letThrough();
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByText("Couldn't load your workouts.")).toBeTruthy();
+    expect(searchCalls('fly')).toBe(2);
+  });
+
+  it('a first load that fails says so instead of "No workout history yet."; Try again shows the list', async () => {
+    listFailures = 1;
+    renderWithoutWaiting();
+    await screen.findByText("Couldn't load your workouts.");
+    expect(screen.queryByText('No workout history yet.')).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry.className).toContain('min-h-[44px]');
+
+    await fireEvent.click(retry);
+    await screen.findByText(labelOf(3));
+    expect(rowOf(2)).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+    expect(listCalls()).toBe(2);
+  });
+
+  it('a search with no matches names the text', async () => {
+    searchResult = [];
+    await renderHistory();
+    await typeSearch('zzz');
+    await screen.findByText('No workouts match "zzz".');
+    expect(screen.queryByText('No workout history yet.')).toBeNull();
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+  });
+
+  it('a list that really is empty still says "No workout history yet."', async () => {
+    currentList = [];
+    renderWithoutWaiting();
+    await screen.findByText('No workout history yet.');
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+  });
+
+  it('a failed refresh with the list on screen stays silent', async () => {
+    await renderHistory();
+    listFailures = 1;
+    invalidateCache('/workouts'); // drops the cache; the page keeps what it shows
+    await settle();
+    expect(screen.queryByText("Couldn't load your workouts.")).toBeNull();
+    expect(rowOf(1)).toBeTruthy();
+  });
+
+  it('a list cached over a minute ago is shown, then replaced by the new answer', async () => {
+    const first = renderWithoutWaiting();
+    await screen.findByText(labelOf(3));
+    first.unmount();
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    try {
+      currentList = [newItem, ...listItems];
+      render(HistoryPage);
+      expect(rowOf(1)).toBeTruthy(); // the cached list, straight away
+      await vi.waitFor(() => expect(rowOf(4)).toBeTruthy());
+      expect(rowOf(3)).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a refresh during a search leaves the results alone; clearing shows the new list', async () => {
+    searchBy.set('fly', [listItems[1]]);
+    await renderHistory();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(1)).toBeNull());
+
+    currentList = [newItem, ...listItems];
+    invalidateCache('/workouts');
+    await vi.waitFor(() => expect(listCalls()).toBe(2));
+    await settle();
+    expect(rowOf(4)).toBeNull();
+    expect(rowOf(2)).toBeTruthy();
+    expect(rowOf(1)).toBeNull();
+
+    await fireEvent.click(clearButton());
+    await vi.waitFor(() => expect(rowOf(4)).toBeTruthy());
+    expect(rowOf(1)).toBeTruthy();
+  });
+
+  it('new list data re-requests the open row and keeps its old detail until the new one arrives', async () => {
+    await renderHistory();
+    await openRow(2);
+    await within(rowOf(2)).findByText('Test Lift 2');
+
+    renamed.set(2, 'Renamed Lift');
+    let release!: () => void;
+    gates.set(2, new Promise<void>(resolve => { release = resolve; }));
+    invalidateCache('/workouts');
+    await vi.waitFor(() => expect(detailCalls(2)).toBe(2));
+    expect(within(rowOf(2)).getByText('Test Lift 2')).toBeTruthy();
+    expect(rowOf(2).querySelector('.animate-spin')).toBeNull();
+
+    release();
+    await within(rowOf(2)).findByText('Renamed Lift');
+    expect(within(rowOf(2)).queryByText('Test Lift 2')).toBeNull();
+  });
+
+  it('a list refresh while the open row is still loading does not leave it spinning', async () => {
+    let release!: () => void;
+    gates.set(2, new Promise<void>(resolve => { release = resolve; }));
+    await renderHistory();
+    await openRow(2);
+    await vi.waitFor(() => expect(detailCalls(2)).toBe(1));
+
+    renamed.set(2, 'Renamed Lift');
+    invalidateCache('/workouts');
+    await vi.waitFor(() => expect(detailCalls(2)).toBe(2)); // the first answer is now out of date
+    release();
+    await within(rowOf(2)).findByText('Renamed Lift');
+    expect(rowOf(2).querySelector('.animate-spin')).toBeNull();
+  });
+
+  it('a late search answer that still lists a row deleted meanwhile does not show it', async () => {
+    searchBy.set('fly', [listItems[1], listItems[2]]);
+    const letFly = holdSearch('fly');
+    await renderHistory();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(searchCalls('fly')).toBe(1));
+    await openRow(2);
+    await fireEvent.click(await within(rowOf(2)).findByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(singleDialog()).getByRole('button', { name: 'Delete' }));
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+
+    letFly();
+    await vi.waitFor(() => expect(rowOf(1)).toBeNull()); // the search answer replaced the full list
+    expect(rowOf(2)).toBeNull();
+    expect(rowOf(3)).toBeTruthy();
+  });
+
+  it('if the open row cannot be refreshed, its old sets stay under a note with Try again', async () => {
+    await renderHistory();
+    await openRow(2);
+    await within(rowOf(2)).findByText('Test Lift 2');
+
+    renamed.set(2, 'Renamed Lift');
+    detailFailures.set(2, 1);
+    invalidateCache('/workouts');
+    await within(rowOf(2)).findByText("Couldn't refresh this workout.");
+    expect(within(rowOf(2)).getByText('Test Lift 2')).toBeTruthy();
+
+    await fireEvent.click(within(rowOf(2)).getByRole('button', { name: 'Try again' }));
+    await within(rowOf(2)).findByText('Renamed Lift');
+    expect(within(rowOf(2)).queryByText("Couldn't refresh this workout.")).toBeNull();
+  });
+
+  it('a closed row whose detail was stored asks again when opened after a refresh', async () => {
+    await renderHistory();
+    await openRow(2);
+    await within(rowOf(2)).findByText('Test Lift 2');
+    await openRow(2); // close
+    renamed.set(2, 'Renamed Lift');
+    invalidateCache('/workouts');
+    await vi.waitFor(() => expect(listCalls()).toBe(2));
+    await settle();
+    expect(detailCalls(2)).toBe(1); // closed rows are not requested
+    await openRow(2);
+    await within(rowOf(2)).findByText('Renamed Lift');
+    expect(detailCalls(2)).toBe(2);
+  });
+
+  it('selected rows that are gone from the new list leave the selection', async () => {
+    await renderHistory();
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await fireEvent.click(rowHeader(1));
+    await fireEvent.click(rowHeader(3));
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (2)');
+
+    currentList = [listItems[0], listItems[1]];
+    invalidateCache('/workouts');
+    await vi.waitFor(() => expect(rowOf(3)).toBeNull());
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (1)');
+  });
+
+  it('a deleted row does not come back when a list requested before the delete arrives', async () => {
+    await renderHistory();
+    let release!: () => void;
+    listGate = new Promise<void>(resolve => { release = resolve; });
+    invalidateCache('/workouts'); // the refresh is on its way, still holding row 2
+    await vi.waitFor(() => expect(listCalls()).toBe(2));
+
+    await openRow(2);
+    await fireEvent.click(await within(rowOf(2)).findByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(singleDialog()).getByRole('button', { name: 'Delete' }));
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+
+    release();
+    await settle();
+    expect(rowOf(2)).toBeNull();
+    expect(rowOf(1)).toBeTruthy();
+    expect(rowOf(3)).toBeTruthy();
   });
 });
