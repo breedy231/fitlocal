@@ -149,15 +149,23 @@
   <!-- Grid: [set#] [reps] [weight] [✓] — compact 4-col layout for iPhone viewport -->
   <!-- 44px tap targets = exact iOS HIG minimum -->
   <div class="grid items-center gap-x-0.5 py-2 {index > 0 ? 'border-t border-neutral-800/50' : ''} {set.isWarmup ? 'opacity-70' : ''}" style="grid-template-columns: 18px minmax(0,4fr) minmax(0,5fr) 44px">
-    <!-- Set number + last performance -->
-    <div class="text-center">
+    <!-- Set number + last performance. The column is 18px; the negative margin borrows the
+         card's left padding so a weight like 137.5 fits without shrinking the inputs. -->
+    <div class="text-center -ml-2.5">
       {#if set.isWarmup}
         <span class="text-[10px] font-bold text-amber-500/80">W</span>
       {:else}
         <span class="text-xs text-neutral-500">{index + 1}</span>
       {/if}
       {#if lastSet}
-        <div class="text-[9px] text-neutral-600 leading-tight mt-0.5" title="Last session">{lastSet.weightKg ? `${kgToLbs(lastSet.weightKg)}×` : ''}{lastSet.reps}</div>
+        <div class="text-[9px] text-neutral-600 leading-tight tracking-tight tabular-nums whitespace-nowrap mt-0.5" title="Last session" data-testid="last-session">
+          {#if lastSet.weightKg}
+            <div>{kgToLbs(lastSet.weightKg)}</div>
+            <div>×{lastSet.reps}</div>
+          {:else}
+            {lastSet.reps}
+          {/if}
+        </div>
       {/if}
     </div>
 
