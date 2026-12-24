@@ -181,12 +181,12 @@ export async function workoutRoutes(app: FastifyInstance) {
     if (workoutIds) {
       workouts = await db.select().from(schema.workouts)
         .where(sql`${schema.workouts.id} IN (${sql.join(workoutIds.map(id => sql`${id}`), sql`, `)})`)
-        .orderBy(desc(schema.workouts.date))
+        .orderBy(desc(schema.workouts.date), desc(schema.workouts.id))
         .limit(limit)
         .offset(offset);
     } else {
       workouts = await db.select().from(schema.workouts)
-        .orderBy(desc(schema.workouts.date))
+        .orderBy(desc(schema.workouts.date), desc(schema.workouts.id))
         .limit(limit)
         .offset(offset);
     }
