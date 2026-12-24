@@ -3,7 +3,8 @@
 // edit-mode selection, search, calendar tap) so later changes to it show up as
 // test failures. All data is made up. Deliberately NOT pinned: how many detail
 // requests the page makes, stale searches, and the text of an empty or failed
-// list, because later steps change those on purpose.
+// list, because later steps change those on purpose. The detail request counts
+// are pinned in "History opening a workout" at the end of this file.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import { invalidateCache } from '$lib/api-cache.svelte';
@@ -39,8 +40,10 @@ const aSet = (id: number, weId: number, reps: number, completed: boolean) => ({
   id, workoutExerciseId: weId, reps, weightKg: 60, isWarmup: false, rpe: null, multiplier: null,
   durationSeconds: null, distanceMeters: null, resistance: null, completed,
 });
+// The list the mock server answers GET /workouts with (a test may swap in a longer one).
+let currentList: typeof listItems = listItems;
 const detailFor = (id: number) => {
-  const item = listItems.find(w => w.id === id)!;
+  const item = currentList.find(w => w.id === id)!;
   const exercises =
     id === 1
       ? [
@@ -57,6 +60,10 @@ let deleteError: Error | null = null;
 let bulkError: Error | null = null;
 // Paths the page requested that this mock doesn't know; each test checks the list is empty.
 let unexpectedPaths: string[] = [];
+// Detail requests for these ids wait until the promise stored here is resolved.
+let gates = new Map<number, Promise<void>>();
+// How many more detail requests for an id fail before one succeeds.
+let detailFailures = new Map<number, number>();
 
 function serve(path: string, options?: RequestInit): unknown {
   const method = (options?.method ?? 'GET').toUpperCase();
@@ -71,10 +78,20 @@ function serve(path: string, options?: RequestInit): unknown {
     }
   }
   if (method === 'GET') {
-    if (path === '/workouts') return listItems;
+    if (path === '/workouts') return currentList;
     if (path.startsWith('/workouts?exerciseName=')) return searchResult;
     const one = path.match(/^\/workouts\/(\d+)$/);
-    if (one) return detailFor(Number(one[1]));
+    if (one) {
+      const id = Number(one[1]);
+      const failsLeft = detailFailures.get(id) ?? 0;
+      if (failsLeft > 0) {
+        detailFailures.set(id, failsLeft - 1);
+        throw new Error('Server said no');
+      }
+      const gate = gates.get(id);
+      if (gate) return gate.then(() => detailFor(id));
+      return detailFor(id);
+    }
     if (path.startsWith('/reports/calendar')) {
       return { days: [1, 2, 3].map(d => ({ date: dateOf(d), workoutCount: 1, totalSets: 3, primaryMuscles: [] })) };
     }
@@ -112,11 +129,16 @@ beforeEach(() => {
   deleteError = null;
   bulkError = null;
   unexpectedPaths = [];
+  currentList = listItems;
+  gates = new Map();
+  detailFailures = new Map();
   apiMock.mockReset();
   // Reject BEFORE invalidating: invalidateCache('/') makes pages from earlier
   // tests fetch again, and an answer there would fill the cache for this test.
   apiMock.mockRejectedValue(new Error('no mock set up'));
   invalidateCache('/');
+  // Those refetches are calls too; drop them so a test counts only its own page's requests.
+  apiMock.mockClear();
   // jsdom has no scrollIntoView; the calendar tap calls it.
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -292,5 +314,148 @@ describe('History calendar', () => {
     expect(within(rowOf(1)).getByRole('button', { name: 'Delete' })).toBeTruthy();
     expect(within(rowOf(2)).queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+});
+
+describe('History opening a workout', () => {
+  /** A list of 50 workouts, ids 1 to 50. */
+  const fifty = Array.from({ length: 50 }, (_, i) => ({
+    ...base, id: i + 1, date: dateOf((i % 28) + 1), notes: `note ${i + 1}`, exerciseCount: 1, setCount: 1, completedSetCount: 1,
+  }));
+  /** GET requests whose path starts with /workouts. */
+  const workoutGets = () =>
+    apiMock.mock.calls.filter(([p, o]) => (p as string).startsWith('/workouts') && !(o as RequestInit | undefined)?.method).map(([p]) => p as string);
+  const detailGets = (id: number) => workoutGets().filter(p => p === `/workouts/${id}`);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  /** Hold back the detail answer for an id; call the returned function to let it through. */
+  function hold(id: number) {
+    let letThrough!: () => void;
+    gates.set(id, new Promise<void>(resolve => { letThrough = resolve; }));
+    return letThrough;
+  }
+
+  async function renderFifty() {
+    currentList = fifty;
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => serve(path, options));
+    render(HistoryPage);
+    await within(document.body).findByText('note 30');
+    await settle();
+  }
+
+  it('makes one /workouts request on load and one more per search', async () => {
+    searchResult = [fifty[4]];
+    await renderFifty();
+    expect(workoutGets()).toEqual(['/workouts']);
+
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(30)).toBeNull());
+    await settle();
+    expect(workoutGets()).toEqual(['/workouts', '/workouts?exerciseName=fly']);
+  });
+
+  it('opening a row far down the list requests its detail and shows its exercise', async () => {
+    await renderFifty();
+    await openRow(30);
+    await within(rowOf(30)).findByText('Test Lift 30');
+    expect(detailGets(30)).toHaveLength(1);
+    expect(within(rowOf(30)).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(within(rowOf(30)).getByText('Edit')).toBeTruthy();
+  });
+
+  it('closing and opening again uses the stored detail', async () => {
+    await renderFifty();
+    await openRow(30);
+    await within(rowOf(30)).findByText('Test Lift 30');
+    await openRow(30);
+    expect(within(rowOf(30)).queryByText('Test Lift 30')).toBeNull();
+    await openRow(30);
+    expect(within(rowOf(30)).getByText('Test Lift 30')).toBeTruthy();
+    expect(detailGets(30)).toHaveLength(1);
+  });
+
+  it('shows a spinner while loading, with Edit and Delete still there', async () => {
+    const letThrough = hold(30);
+    await renderFifty();
+    await openRow(30);
+    await vi.waitFor(() => expect(detailGets(30)).toHaveLength(1));
+    const row = rowOf(30);
+    expect(row.querySelector('.animate-spin')).not.toBeNull();
+    expect(within(row).getByText('Edit')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    letThrough();
+    await within(row).findByText('Test Lift 30');
+    expect(row.querySelector('.animate-spin')).toBeNull();
+  });
+
+  it('a failed detail says so, keeps Edit and Delete, and Try again loads it', async () => {
+    detailFailures.set(30, 1);
+    await renderFifty();
+    await openRow(30);
+    await within(rowOf(30)).findByText("Couldn't load this workout.");
+    expect(within(rowOf(30)).getByText('Edit')).toBeTruthy();
+    expect(within(rowOf(30)).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    const retry = within(rowOf(30)).getByRole('button', { name: 'Try again' });
+    expect(retry.className).toContain('min-h-[44px]');
+
+    await fireEvent.click(retry);
+    await within(rowOf(30)).findByText('Test Lift 30');
+    expect(within(rowOf(30)).queryByText("Couldn't load this workout.")).toBeNull();
+    expect(detailGets(30)).toHaveLength(2);
+  });
+
+  it('two rows opened quickly: each answer lands in its own row, even when the first answers last', async () => {
+    const letThroughA = hold(1);
+    await renderFifty();
+    await openRow(1);
+    await vi.waitFor(() => expect(detailGets(1)).toHaveLength(1));
+    await openRow(2);
+    await within(rowOf(2)).findByText('Test Lift 2');
+
+    letThroughA();
+    await settle();
+    // A answered last; B's row still shows B's exercise, and A's answer is not in it.
+    expect(within(rowOf(2)).getByText('Test Lift 2')).toBeTruthy();
+    expect(within(rowOf(2)).queryByText('Test Bench Press')).toBeNull();
+    // A was closed while loading; it keeps its result and opens without a new request.
+    await openRow(1);
+    expect(within(rowOf(1)).getByText('Test Bench Press')).toBeTruthy();
+    expect(within(rowOf(1)).queryByText('Test Lift 2')).toBeNull();
+    expect(detailGets(1)).toHaveLength(1);
+  });
+
+  it('does not start a second request for a workout that is still loading', async () => {
+    const letThrough = hold(30);
+    await renderFifty();
+    await openRow(30);
+    await vi.waitFor(() => expect(detailGets(30)).toHaveLength(1));
+    await openRow(30);
+    await openRow(30);
+    letThrough();
+    await within(rowOf(30)).findByText('Test Lift 30');
+    expect(detailGets(30)).toHaveLength(1);
+  });
+
+  it('a calendar tap loads the workout the same way', async () => {
+    await renderHistory();
+    const day = await screen.findByRole('button', { name: '3' });
+    await vi.waitFor(() => expect((day as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(day);
+    await within(rowOf(1)).findByText('Test Bench Press');
+    const asked = () => apiMock.mock.calls.filter(([p]) => p === '/workouts/1').length;
+    expect(asked()).toBe(1);
+    // Close it by its header and open it again: no new request.
+    await openRow(1);
+    await openRow(1);
+    expect(asked()).toBe(1);
+  });
+
+  it('highlights the searched exercise name in an opened row', async () => {
+    searchResult = [listItems[0]];
+    await renderHistory();
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowOf(2)).toBeNull());
+    await openRow(1);
+    const hit = await within(rowOf(1)).findByText('Bench', { selector: 'span' });
+    expect(hit.className).toContain('text-green-400');
   });
 });

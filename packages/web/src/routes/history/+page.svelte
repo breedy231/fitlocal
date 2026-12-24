@@ -10,11 +10,13 @@
   import { CARDIO_PATTERN } from 'fitlocal-shared';
   import { kgToLbs } from '$lib/workout/weight-units';
 
-  // Workouts start as list items, optionally enriched with full detail after lazy fetch.
-  type Workout = WorkoutListItem & Partial<Pick<WorkoutDetail, 'exercises'>>;
-
   const workoutCache = cachedGet<WorkoutListItem[]>('/workouts');
-  let workouts: Workout[] = $state([]);
+  let workouts: WorkoutListItem[] = $state([]);
+  // Full detail (exercises and sets) of the workouts opened so far, by workout id.
+  // Kept apart from the list so a new list or search never loses or mixes them up.
+  let details: Record<number, WorkoutDetail> = $state({});
+  // Ids whose detail is being fetched, or failed on the last try.
+  let detailStatus: Record<number, 'loading' | 'error'> = $state({});
   let loading = $derived(workoutCache.loading && workouts.length === 0);
   let expandedId: number | null = $state(null);
   let cardView = $state(false);
@@ -60,8 +62,28 @@
     return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  /** Fetch a workout's detail once. Does nothing if it is stored or already on its way. */
+  async function loadDetail(id: number) {
+    if (details[id] || detailStatus[id] === 'loading') return;
+    detailStatus[id] = 'loading';
+    try {
+      const detail = await api<WorkoutDetail>(`/workouts/${id}`);
+      details[id] = detail;
+      delete detailStatus[id];
+    } catch {
+      detailStatus[id] = 'error';
+    }
+  }
+
+  /** Open a row (from a tap on it or on the calendar) and make sure its detail is loading or loaded. */
+  function openRow(id: number) {
+    expandedId = id;
+    loadDetail(id);
+  }
+
   function toggleExpand(id: number) {
-    expandedId = expandedId === id ? null : id;
+    if (expandedId === id) expandedId = null;
+    else openRow(id);
   }
 
   function toggleSelect(id: number) {
@@ -83,30 +105,13 @@
     const cached = workoutCache.data;
     if (cached && workouts.length === 0 && !searchQuery) {
       workouts = cached;
-      enrichWorkouts(cached);
     }
   });
-
-  async function enrichWorkouts(data: Workout[]) {
-    try {
-      const detailed = await Promise.all(
-        data.slice(0, 20).map(w => api<Workout>(`/workouts/${w.id}`).catch(() => w))
-      );
-      for (const d of detailed) {
-        const idx = workouts.findIndex(w => w.id === d.id);
-        if (idx !== -1) workouts[idx] = { ...workouts[idx], ...d };
-      }
-    } catch {
-      // API not running
-    }
-  }
 
   async function loadWorkouts(exerciseName?: string) {
     try {
       const params = exerciseName ? `?exerciseName=${encodeURIComponent(exerciseName)}` : '';
-      const data = await api<Workout[]>(`/workouts${params}`);
-      workouts = data;
-      await enrichWorkouts(data);
+      workouts = await api<WorkoutListItem[]>(`/workouts${params}`);
     } catch {
       // API not running
     } finally {
@@ -134,6 +139,7 @@
     try {
       await api(`/workouts/${id}`, { method: 'DELETE' });
       workouts = workouts.filter(w => w.id !== id);
+      delete details[id];
       deleteConfirmId = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -152,6 +158,7 @@
         body: JSON.stringify({ ids }),
       });
       workouts = workouts.filter(w => !selectedIds.has(w.id));
+      for (const id of ids) delete details[id];
       selectedIds = new Set();
       editMode = false;
       bulkDeleteConfirm = false;
@@ -221,7 +228,7 @@
       onNavigate={onCalendarNavigate}
       onDayClick={(date) => {
         const w = workouts.find(w => w.date === date);
-        if (w) { expandedId = w.id; document.getElementById(`workout-${w.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (w) { openRow(w.id); document.getElementById(`workout-${w.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       }}
     />
   </section>
@@ -264,8 +271,8 @@
                 </div>
               </div>
               <div class="flex items-center gap-3 text-sm text-neutral-500">
-                <span>{workout.exerciseCount ?? workout.exercises?.length ?? 0} exercises</span>
-                <span>{#if workout.completedSetCount != null && workout.setCount != null && workout.completedSetCount < workout.setCount}{workout.completedSetCount}/{/if}{workout.setCount ?? workout.exercises?.reduce((sum, e) => sum + (e.sets?.length ?? 0), 0) ?? 0} sets</span>
+                <span>{workout.exerciseCount} exercises</span>
+                <span>{#if workout.completedSetCount != null && workout.completedSetCount < workout.setCount}{workout.completedSetCount}/{/if}{workout.setCount} sets</span>
                 {#if !editMode}
                   <svg class="w-4 h-4 transition-transform {expandedId === workout.id ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -276,6 +283,7 @@
           </button>
 
           {#if !editMode && expandedId === workout.id}
+            {@const detail = details[workout.id]}
             <div class="px-4 pb-4">
               {#if workout.startedAt}
                 <div class="pt-2">
@@ -283,7 +291,7 @@
                 </div>
               {/if}
               <!-- View toggle: detailed list vs. styled card -->
-              {#if workout.exercises}
+              {#if detail}
                 <div class="flex justify-end pt-2 pb-3 border-t border-neutral-800">
                   <div class="inline-flex rounded-lg overflow-hidden border border-neutral-700 text-xs">
                     <button
@@ -302,13 +310,27 @@
                 </div>
               {/if}
 
-              {#if cardView && workout.exercises}
-                <div class="pb-3">
-                  <WorkoutCard workout={workout as WorkoutDetail} />
+              {#if !detail && detailStatus[workout.id] === 'error'}
+                <div role="alert" class="py-3 flex items-center justify-between gap-3 border-t border-neutral-800">
+                  <p class="text-sm text-neutral-400">Couldn't load this workout.</p>
+                  <button
+                    onclick={() => loadDetail(workout.id)}
+                    class="min-h-[44px] px-4 rounded-lg text-sm font-medium bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors"
+                  >
+                    Try again
+                  </button>
                 </div>
-              {:else if workout.exercises}
+              {:else if !detail}
+                <div role="status" aria-label="Loading workout" class="flex justify-center py-4 border-t border-neutral-800">
+                  <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+                </div>
+              {:else if cardView}
+                <div class="pb-3">
+                  <WorkoutCard workout={detail} />
+                </div>
+              {:else}
                 <div class="pb-3 space-y-3">
-                  {#each workout.exercises as we}
+                  {#each detail.exercises as we}
                     <div>
                       <div class="text-sm font-medium text-neutral-300 mb-1">
                         {#if searchQuery && we.exercise?.name?.toLowerCase().includes(searchQuery.toLowerCase())}
