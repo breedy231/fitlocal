@@ -18,7 +18,7 @@
   let recovered: WorkoutListItem[] | null = $state.raw(null);
   let retrying = $state(false);
   // The latest search answer: `items` is null when that search failed. Null = no search shown.
-  let search: { term: string; items: WorkoutListItem[] | null } | null = $state.raw(null);
+  let search = $state.raw<{ term: string; items: WorkoutListItem[] | null } | null>(null);
   // Ids deleted on this page. A list requested before the delete can still arrive after it;
   // the real `api()` also refetches /workouts after a DELETE, but that refetch may be
   // superseded, so deleted rows are filtered out of every list shown.
@@ -41,7 +41,7 @@
   // The text the rows on screen were found with (for highlighting); '' when not showing search results.
   let searchTerm = $derived(search && search.items ? search.term : '');
   // The full list never arrived ("not loading and no data": cachedGet doesn't report errors), or the search failed.
-  let listError =$derived(search ? search.items === null : !workoutCache.loading && !hasCachedList);
+  let listError = $derived(search ? search.items === null : !workoutCache.loading && !hasCachedList);
   let expandedId: number | null = $state(null);
   let cardView = $state(false);
   let deleteConfirmId: number | null = $state(null);
