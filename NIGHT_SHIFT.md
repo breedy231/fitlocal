@@ -20,7 +20,7 @@ npm run build                           # shared → api (tsc) → web (vite)
 npm run test:run -w packages/api
 npm run test:run -w packages/web
 npm run lint
-cd packages/web && npx svelte-check@4 --threshold error   # only if you touched a .svelte file
+npm run check -w packages/web           # svelte-check; installed, needs no network. Always run it after a .svelte edit
 ```
 
 Single API test file: `npx vitest run packages/api/src/lib/<file>.test.ts`.

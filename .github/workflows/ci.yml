@@ -101,6 +101,11 @@ jobs:
           # 31 characters: one under the minimum.
           refuse short "short-dummy-key-0123456789abcde" 'FATAL: FITLOCAL_API_KEY is too short'
 
+      # Nothing else type-checks .svelte files. The night agent and the merge gate run the
+      # same command, so a type error shows here too instead of only blocking a night PR.
+      - name: Type-check Svelte files
+        run: npm run check -w packages/web
+
       - name: Run API unit tests
         run: npm run test:run -w packages/api
 

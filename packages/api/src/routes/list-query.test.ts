@@ -106,6 +106,52 @@ describe('GET /workouts limit / offset validation', () => {
   });
 });
 
+describe('GET /workouts has one fixed order: date, then id, both newest first', () => {
+  // Five workouts on one date, inserted out of id order, with a newer date on top.
+  const SAME_DATE_IDS = [9005, 9001, 9004, 9002, 9003]; // insertion order
+  const NEWER_DATE = '2031-03-02';
+  const SAME_DATE = '2031-03-01';
+  let newerId: number;
+
+  const pageIds = async (qs: string) =>
+    (await get(`/workouts?${qs}`)).json().map((w: { id: number }) => w.id) as number[];
+
+  beforeAll(() => {
+    const curl = (sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get('LQ Axb Curl') as { id: number }).id;
+    const insert = sqlite.prepare('INSERT INTO workouts (id, date) VALUES (?, ?)');
+    const addEx = sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)');
+    for (const id of SAME_DATE_IDS) {
+      insert.run(id, SAME_DATE);
+      addEx.run(id, curl);
+    }
+    newerId = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(NEWER_DATE).lastInsertRowid);
+  });
+
+  afterAll(() => {
+    sqlite.prepare(`DELETE FROM workouts WHERE id IN (${[...SAME_DATE_IDS, newerId].join(',')})`).run();
+  });
+
+  it('pages of 2 at offsets 0, 2, 4 give each id once, same-date ids descending', async () => {
+    const all = [
+      ...(await pageIds('limit=2&offset=0')),
+      ...(await pageIds('limit=2&offset=2')),
+      ...(await pageIds('limit=2&offset=4')),
+    ];
+    expect(all).toEqual([newerId, 9005, 9004, 9003, 9002, 9001]);
+  });
+
+  it('the exerciseName query has the same order', async () => {
+    const all = [
+      ...(await pageIds('limit=2&offset=0&exerciseName=axb')),
+      ...(await pageIds('limit=2&offset=2&exerciseName=axb')),
+      ...(await pageIds('limit=2&offset=4&exerciseName=axb')),
+    ];
+    // The older fixture workouts also match 'axb'; they come after the five new ones.
+    expect(all.slice(0, 5)).toEqual([9005, 9004, 9003, 9002, 9001]);
+    expect(new Set(all).size).toBe(all.length);
+  });
+});
+
 describe('GET /workouts?exerciseName= treats % and _ literally', () => {
   it('matches a plain case-insensitive substring', async () => {
     const res = await get('/workouts?exerciseName=axb');

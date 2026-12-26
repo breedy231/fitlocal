@@ -14,13 +14,6 @@
   let importing = $state(false);
   let importResult = $state('');
 
-  function getApiBase(): string {
-    if (typeof window === 'undefined') return 'http://localhost:3001';
-    const { hostname, port, protocol } = window.location;
-    if (port === '5173') return '/api';
-    return `${protocol}//${hostname}${port ? ':' + port : ''}/api`;
-  }
-
   async function loadData() {
     programsCache.refresh();
     activeCache.refresh();
@@ -35,16 +28,10 @@
     importResult = '';
     try {
       const buffer = await file.arrayBuffer();
-      const res = await fetch(`${getApiBase()}/programs/import-pdf`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: buffer,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(err.error || `Import failed: ${res.status}`);
-      }
-      const result = await res.json();
+      const result = await api<{ name: string; daysImported: number; exercisesImported: number }>(
+        '/programs/import-pdf',
+        { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: buffer },
+      );
       importResult = `Imported "${result.name}" — ${result.daysImported} days, ${result.exercisesImported} exercises`;
       showToast(importResult, 'success');
       await loadData();

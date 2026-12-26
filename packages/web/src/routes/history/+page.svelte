@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '$lib/api';
   import { cachedGet } from '$lib/api-cache.svelte';
+  import { createLatestGuard } from '$lib/latest-request';
   import CalendarHeatmap from '$lib/CalendarHeatmap.svelte';
   import WorkoutCard from '$lib/workout/WorkoutCard.svelte';
   import SplitsTable from '$lib/workout/SplitsTable.svelte';
@@ -10,12 +12,36 @@
   import { CARDIO_PATTERN } from 'fitlocal-shared';
   import { kgToLbs } from '$lib/workout/weight-units';
 
-  // Workouts start as list items, optionally enriched with full detail after lazy fetch.
-  type Workout = WorkoutListItem & Partial<Pick<WorkoutDetail, 'exercises'>>;
-
   const workoutCache = cachedGet<WorkoutListItem[]>('/workouts');
-  let workouts: Workout[] = $state([]);
-  let loading = $derived(workoutCache.loading && workouts.length === 0);
+  // The full list, fetched by hand when the cache has none (a first load that failed
+  // and was retried). `workoutCache.data` wins whenever it is set.
+  let recovered: WorkoutListItem[] | null = $state.raw(null);
+  let retrying = $state(false);
+  // The latest search answer: `items` is null when that search failed. Null = no search shown.
+  let search = $state.raw<{ term: string; items: WorkoutListItem[] | null } | null>(null);
+  // Ids deleted on this page. A list requested before the delete can still arrive after it;
+  // the real `api()` also refetches /workouts after a DELETE, but that refetch may be
+  // superseded, so deleted rows are filtered out of every list shown.
+  let removedIds: Set<number> = $state(new Set());
+  // What the box shows: search results when a search was answered, else the full list.
+  let workouts = $derived.by(() => {
+    const source = search ? (search.items ?? []) : (workoutCache.data ?? recovered ?? []);
+    return removedIds.size > 0 ? source.filter(w => !removedIds.has(w.id)) : source;
+  });
+  // Full detail (exercises and sets) of the workouts opened so far, by workout id.
+  // Kept apart from the list so a new list or search never loses or mixes them up.
+  let details: Record<number, WorkoutDetail> = $state({});
+  // Ids whose detail is being fetched, or failed on the last try.
+  let detailStatus: Record<number, 'loading' | 'error'> = $state({});
+  // Counts the full lists received; a detail request answered after a newer list is ignored.
+  let listGen = 0;
+  let lastList: WorkoutListItem[] | null = null;
+  let hasCachedList = $derived(workoutCache.data !== null || recovered !== null);
+  let loading = $derived(!search && workoutCache.loading && !hasCachedList);
+  // The text the rows on screen were found with (for highlighting); '' when not showing search results.
+  let searchTerm = $derived(search && search.items ? search.term : '');
+  // The full list never arrived ("not loading and no data": cachedGet doesn't report errors), or the search failed.
+  let listError = $derived(search ? search.items === null : !workoutCache.loading && !hasCachedList);
   let expandedId: number | null = $state(null);
   let cardView = $state(false);
   let deleteConfirmId: number | null = $state(null);
@@ -23,6 +49,7 @@
   let searchQuery = $state('');
   let searching = $state(false);
   let searchTimeout: ReturnType<typeof setTimeout> | null = null;
+  const searchGuard = createLatestGuard();
 
   // Multi-select edit mode
   let editMode = $state(false);
@@ -60,8 +87,36 @@
     return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  /**
+   * Fetch a workout's detail. Does nothing if it is stored or already on its way,
+   * unless `force` (a refresh: the stored detail stays on screen until the new one arrives).
+   * An answer that comes after a newer list arrived, or for a row deleted meanwhile, is dropped
+   * without touching anything: the request that replaced it owns the state.
+   */
+  async function loadDetail(id: number, force = false) {
+    if (!force && (details[id] || detailStatus[id] === 'loading')) return;
+    const gen = listGen;
+    detailStatus[id] = 'loading';
+    try {
+      const detail = await api<WorkoutDetail>(`/workouts/${id}`);
+      if (gen !== listGen || removedIds.has(id)) return;
+      details[id] = detail;
+      delete detailStatus[id];
+    } catch {
+      if (gen !== listGen || removedIds.has(id)) return;
+      detailStatus[id] = 'error';
+    }
+  }
+
+  /** Open a row (from a tap on it or on the calendar) and make sure its detail is loading or loaded. */
+  function openRow(id: number) {
+    expandedId = id;
+    loadDetail(id);
+  }
+
   function toggleExpand(id: number) {
-    expandedId = expandedId === id ? null : id;
+    if (expandedId === id) expandedId = null;
+    else openRow(id);
   }
 
   function toggleSelect(id: number) {
@@ -78,62 +133,106 @@
     }
   }
 
-  // Populate from cache immediately when data arrives
-  $effect(() => {
-    const cached = workoutCache.data;
-    if (cached && workouts.length === 0 && !searchQuery) {
-      workouts = cached;
-      enrichWorkouts(cached);
+  /** A new full list arrived (a refresh, not the first one on screen): make what hangs off it current. */
+  function onListChanged(list: WorkoutListItem[] | null) {
+    if (!list || list === lastList) return;
+    lastList = list;
+    listGen++;
+    // Selected rows that no longer exist (in the full list or the search results) leave the selection.
+    const known = new Set([...list, ...(search?.items ?? [])].map(w => w.id));
+    if ([...selectedIds].some(id => !known.has(id))) {
+      selectedIds = new Set([...selectedIds].filter(id => known.has(id)));
     }
+    // Stored sets may be older than this list: drop them, but keep the open row's on screen
+    // while it is asked for again.
+    for (const key of Object.keys(details)) {
+      const id = Number(key);
+      if (id !== expandedId) delete details[id];
+    }
+    detailStatus = {};
+    if (expandedId !== null && !removedIds.has(expandedId)) loadDetail(expandedId, true);
+  }
+
+  // Follow the full list each time it changes. Only the list is tracked: a refresh that
+  // arrives during a search does not touch the search results (`workouts` shows them).
+  $effect(() => {
+    const list = workoutCache.data ?? recovered;
+    untrack(() => onListChanged(list));
   });
 
-  async function enrichWorkouts(data: Workout[]) {
+  /** Ask for the workouts matching `term`. Only the newest search may change the page. */
+  async function runSearch(term: string) {
+    const isLatest = searchGuard.begin();
+    searching = true;
     try {
-      const detailed = await Promise.all(
-        data.slice(0, 20).map(w => api<Workout>(`/workouts/${w.id}`).catch(() => w))
-      );
-      for (const d of detailed) {
-        const idx = workouts.findIndex(w => w.id === d.id);
-        if (idx !== -1) workouts[idx] = { ...workouts[idx], ...d };
-      }
+      const items = await api<WorkoutListItem[]>(`/workouts?exerciseName=${encodeURIComponent(term)}`);
+      if (!isLatest()) return;
+      search = { term, items };
     } catch {
-      // API not running
+      if (!isLatest()) return;
+      search = { term, items: null };
+    } finally {
+      if (isLatest()) searching = false;
     }
   }
 
-  async function loadWorkouts(exerciseName?: string) {
-    try {
-      const params = exerciseName ? `?exerciseName=${encodeURIComponent(exerciseName)}` : '';
-      const data = await api<Workout[]>(`/workouts${params}`);
-      workouts = data;
-      await enrichWorkouts(data);
-    } catch {
-      // API not running
-    } finally {
-      searching = false;
-    }
+  /** Back to the full list: cancel a search waiting on its pause and ignore one already sent. */
+  function resetSearch() {
+    if (searchTimeout) clearTimeout(searchTimeout);
+    searchTimeout = null;
+    searchGuard.begin();
+    searching = false;
+    search = null;
   }
 
   function onSearchInput(value: string) {
     searchQuery = value;
+    if (value === '') {
+      resetSearch();
+      return;
+    }
+    // The box has moved on: a search already sent for older text must not show its answer
+    // while this text waits for its pause.
+    searchGuard.begin();
     if (searchTimeout) clearTimeout(searchTimeout);
     searchTimeout = setTimeout(() => {
-      searching = true;
-      loadWorkouts(searchQuery || undefined);
+      searchTimeout = null;
+      runSearch(value);
     }, 300);
   }
 
   function clearSearch() {
     searchQuery = '';
-    searching = true;
-    loadWorkouts();
+    resetSearch();
+  }
+
+  /** "Try again" in the failed box: repeat the search in the box, or ask for the full list. */
+  async function retry() {
+    if (search) {
+      if (searchTimeout) clearTimeout(searchTimeout);
+      searchTimeout = null;
+      runSearch(searchQuery);
+      return;
+    }
+    // Asked for directly (not through workoutCache.refresh()) because that gives no sign of
+    // when it ended, and the button has to show that it is working. The answer goes to
+    // `recovered`, which the page uses while the cache has no list.
+    retrying = true;
+    try {
+      recovered = await api<WorkoutListItem[]>('/workouts');
+    } catch {
+      // the failed box stays
+    } finally {
+      retrying = false;
+    }
   }
 
   async function deleteWorkout(id: number) {
     deleting = true;
     try {
       await api(`/workouts/${id}`, { method: 'DELETE' });
-      workouts = workouts.filter(w => w.id !== id);
+      removedIds = new Set([...removedIds, id]);
+      delete details[id];
       deleteConfirmId = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -151,7 +250,8 @@
         method: 'DELETE',
         body: JSON.stringify({ ids }),
       });
-      workouts = workouts.filter(w => !selectedIds.has(w.id));
+      removedIds = new Set([...removedIds, ...ids]);
+      for (const id of ids) delete details[id];
       selectedIds = new Set();
       editMode = false;
       bulkDeleteConfirm = false;
@@ -221,7 +321,7 @@
       onNavigate={onCalendarNavigate}
       onDayClick={(date) => {
         const w = workouts.find(w => w.date === date);
-        if (w) { expandedId = w.id; document.getElementById(`workout-${w.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (w) { openRow(w.id); document.getElementById(`workout-${w.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       }}
     />
   </section>
@@ -230,9 +330,24 @@
     <div class="flex justify-center py-12">
       <div class="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
     </div>
+  {:else if listError}
+    <div class="rounded-xl p-6 text-center" style="background-color: #1a1a1a;">
+      <p role="alert" class="text-neutral-400">Couldn't load your workouts.</p>
+      <button
+        onclick={retry}
+        disabled={searching || retrying}
+        class="mt-3 inline-flex min-h-[44px] items-center px-4 rounded-lg text-sm font-medium bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors disabled:opacity-50"
+      >
+        {searching || retrying ? 'Trying again…' : 'Try again'}
+      </button>
+    </div>
   {:else if workouts.length === 0}
     <div class="rounded-xl p-6 text-center" style="background-color: #1a1a1a;">
-      <p class="text-neutral-500">No workout history yet.</p>
+      {#if search}
+        <p class="text-neutral-500 break-words">No workouts match "{search.term}".</p>
+      {:else}
+        <p class="text-neutral-500">No workout history yet.</p>
+      {/if}
     </div>
   {:else}
     <div class="space-y-2">
@@ -264,8 +379,8 @@
                 </div>
               </div>
               <div class="flex items-center gap-3 text-sm text-neutral-500">
-                <span>{workout.exerciseCount ?? workout.exercises?.length ?? 0} exercises</span>
-                <span>{#if workout.completedSetCount != null && workout.setCount != null && workout.completedSetCount < workout.setCount}{workout.completedSetCount}/{/if}{workout.setCount ?? workout.exercises?.reduce((sum, e) => sum + (e.sets?.length ?? 0), 0) ?? 0} sets</span>
+                <span>{workout.exerciseCount} exercises</span>
+                <span>{#if workout.completedSetCount != null && workout.completedSetCount < workout.setCount}{workout.completedSetCount}/{/if}{workout.setCount} sets</span>
                 {#if !editMode}
                   <svg class="w-4 h-4 transition-transform {expandedId === workout.id ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -276,6 +391,7 @@
           </button>
 
           {#if !editMode && expandedId === workout.id}
+            {@const detail = details[workout.id]}
             <div class="px-4 pb-4">
               {#if workout.startedAt}
                 <div class="pt-2">
@@ -283,7 +399,7 @@
                 </div>
               {/if}
               <!-- View toggle: detailed list vs. styled card -->
-              {#if workout.exercises}
+              {#if detail}
                 <div class="flex justify-end pt-2 pb-3 border-t border-neutral-800">
                   <div class="inline-flex rounded-lg overflow-hidden border border-neutral-700 text-xs">
                     <button
@@ -302,19 +418,36 @@
                 </div>
               {/if}
 
-              {#if cardView && workout.exercises}
-                <div class="pb-3">
-                  <WorkoutCard workout={workout as WorkoutDetail} />
+              {#if detailStatus[workout.id] === 'error'}
+                <div role="alert" class="py-3 flex items-center justify-between gap-3 border-t border-neutral-800">
+                  <p class="text-sm text-neutral-400">{detail ? "Couldn't refresh this workout." : "Couldn't load this workout."}</p>
+                  <button
+                    onclick={() => loadDetail(workout.id, true)}
+                    class="min-h-[44px] px-4 rounded-lg text-sm font-medium bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors"
+                  >
+                    Try again
+                  </button>
                 </div>
-              {:else if workout.exercises}
+              {/if}
+              {#if !detail}
+                {#if detailStatus[workout.id] !== 'error'}
+                  <div role="status" aria-label="Loading workout" class="flex justify-center py-4 border-t border-neutral-800">
+                    <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                {/if}
+              {:else if cardView}
+                <div class="pb-3">
+                  <WorkoutCard workout={detail} />
+                </div>
+              {:else}
                 <div class="pb-3 space-y-3">
-                  {#each workout.exercises as we}
+                  {#each detail.exercises as we}
                     <div>
                       <div class="text-sm font-medium text-neutral-300 mb-1">
-                        {#if searchQuery && we.exercise?.name?.toLowerCase().includes(searchQuery.toLowerCase())}
+                        {#if searchTerm && we.exercise?.name?.toLowerCase().includes(searchTerm.toLowerCase())}
                           {@const name = we.exercise.name}
-                          {@const idx = name.toLowerCase().indexOf(searchQuery.toLowerCase())}
-                          {name.slice(0, idx)}<span class="text-green-400 font-semibold">{name.slice(idx, idx + searchQuery.length)}</span>{name.slice(idx + searchQuery.length)}
+                          {@const idx = name.toLowerCase().indexOf(searchTerm.toLowerCase())}
+                          {name.slice(0, idx)}<span class="text-green-400 font-semibold">{name.slice(idx, idx + searchTerm.length)}</span>{name.slice(idx + searchTerm.length)}
                         {:else}
                           {we.exercise?.name ?? 'Unknown exercise'}
                         {/if}
