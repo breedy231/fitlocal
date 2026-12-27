@@ -4,7 +4,8 @@
 // test failures. All data is made up. The detail request counts are pinned in
 // "History opening a workout", and stale searches, fresh list data and the
 // empty/failed messages in "History list matches the search, fresh data and
-// failures", both at the end of this file.
+// failures"; paging to older workouts (a stub IntersectionObserver, 120 made-up
+// workouts) in "History reaches older workouts", all at the end of this file.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import { invalidateCache } from '$lib/api-cache.svelte';
@@ -73,6 +74,10 @@ let searchFailures = new Map<string, number>();
 // GET /workouts waits for this promise, or fails this many more times.
 let listGate: Promise<void> | null = null;
 let listFailures = 0;
+// Later pages (limit and offset in the path): held until this promise resolves, or failing this many more times.
+let pageGate: Promise<void> | null = null;
+let pageFailures = 0;
+const PAGE = 50;
 
 function serve(path: string, options?: RequestInit): unknown {
   const method = (options?.method ?? 'GET').toUpperCase();
@@ -92,7 +97,22 @@ function serve(path: string, options?: RequestInit): unknown {
         listFailures--;
         throw new Error('Server said no');
       }
-      return listGate ? listGate.then(() => currentList) : currentList;
+      // Like the real server: one page of 50.
+      return listGate ? listGate.then(() => currentList.slice(0, PAGE)) : currentList.slice(0, PAGE);
+    }
+    const paged = path.match(/^\/workouts\?limit=(\d+)&offset=(\d+)(?:&exerciseName=(.*))?$/);
+    if (paged) {
+      const limit = Number(paged[1]);
+      const offset = Number(paged[2]);
+      const all = paged[3] === undefined ? currentList : (searchBy.get(decodeURIComponent(paged[3])) ?? searchResult);
+      const reply = () => {
+        if (pageFailures > 0) {
+          pageFailures--;
+          throw new Error('Server said no');
+        }
+        return all.slice(offset, offset + limit);
+      };
+      return pageGate ? pageGate.then(reply) : reply();
     }
     if (path.startsWith('/workouts?exerciseName=')) {
       const term = decodeURIComponent(path.slice('/workouts?exerciseName='.length));
@@ -105,7 +125,7 @@ function serve(path: string, options?: RequestInit): unknown {
           searchFailures.set(term, failsLeft - 1);
           throw new Error('Server said no');
         }
-        return answer;
+        return answer.slice(0, PAGE);
       };
       return gate ? gate.then(reply) : reply();
     }
@@ -167,6 +187,8 @@ beforeEach(() => {
   searchFailures = new Map();
   listGate = null;
   listFailures = 0;
+  pageGate = null;
+  pageFailures = 0;
   apiMock.mockReset();
   // Reject BEFORE invalidating: invalidateCache('/') makes pages from earlier
   // tests fetch again, and an answer there would fill the cache for this test.
@@ -847,5 +869,358 @@ describe('History list matches the search, fresh data and failures', () => {
     expect(rowOf(2)).toBeNull();
     expect(rowOf(1)).toBeTruthy();
     expect(rowOf(3)).toBeTruthy();
+  });
+});
+
+describe('History reaches older workouts', () => {
+  // Stand-in for the browser's IntersectionObserver: a test says when the empty marker
+  // after the last row is near the screen.
+  class FakeObserver {
+    static all: FakeObserver[] = [];
+    disconnected = false;
+    targets = new Set<Element>();
+    constructor(public callback: IntersectionObserverCallback, public options?: IntersectionObserverInit) {
+      FakeObserver.all.push(this);
+    }
+    observe(el: Element) { this.targets.add(el); }
+    unobserve(el: Element) { this.targets.delete(el); }
+    disconnect() { this.disconnected = true; this.targets.clear(); }
+    takeRecords() { return []; }
+  }
+  const live = () => FakeObserver.all.filter(o => !o.disconnected && o.targets.size > 0);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  /** The marker comes near the screen. */
+  async function reachEnd() {
+    for (const o of live()) {
+      o.callback(
+        [...o.targets].map(target => ({ isIntersecting: true, target }) as unknown as IntersectionObserverEntry),
+        o as unknown as IntersectionObserver,
+      );
+    }
+    await settle();
+  }
+  const rowIds = () => [...document.querySelectorAll('[id^="workout-"]')].map(e => Number(e.id.slice('workout-'.length)));
+  const pagePaths = () => apiMock.mock.calls.map(([p]) => p as string).filter(p => p.startsWith('/workouts?limit='));
+  const failedBox = "Couldn't load older workouts.";
+  const clearSearchBox = () => fireEvent.click(searchBox().parentElement!.querySelector('button') as HTMLButtonElement);
+  const dayButton = async (name: string) => {
+    const day = await screen.findByRole('button', { name });
+    await vi.waitFor(() => expect((day as HTMLButtonElement).disabled).toBe(false));
+    return day;
+  };
+
+  // 120 workouts, newest first: ids 120..1. Ids 120..12 are on day 3, id 11 alone on day 2,
+  // ids 10..1 on day 1; so number 110 in the list (id 11) is the only one of its date.
+  const made = (id: number) => ({
+    ...base, id, date: dateOf(id >= 12 ? 3 : id === 11 ? 2 : 1), notes: `note ${id}`, exerciseCount: 1, setCount: 1, completedSetCount: 1,
+  });
+  const many = Array.from({ length: 120 }, (_, i) => made(120 - i));
+  // 60 search matches, with ids of their own so a test can tell them from the full list.
+  const matches = Array.from({ length: 60 }, (_, i) => made(500 - i));
+
+  /** Render with the 120 workouts (many rows share a date, so wait for the newest one by id). */
+  async function renderMany() {
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => serve(path, options));
+    render(HistoryPage);
+    await vi.waitFor(() => expect(rowOf(120)).toBeTruthy());
+  }
+
+  beforeEach(() => {
+    FakeObserver.all = [];
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    currentList = many;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for offset 50, then 100, then nothing more, and shows all 120 rows once', async () => {
+    await renderMany();
+    expect(rowIds()).toHaveLength(50);
+    expect(pagePaths()).toEqual([]);
+
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50']);
+
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(120));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50', '/workouts?limit=50&offset=100']);
+
+    await reachEnd();
+    await settle();
+    expect(pagePaths()).toHaveLength(2);
+    expect(rowIds()).toEqual(many.map(w => w.id));
+    expect(live()).toHaveLength(0); // nothing left to watch for
+  });
+
+  it('asks for one page at a time', async () => {
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    await renderMany();
+    await reachEnd();
+    await reachEnd();
+    await reachEnd();
+    expect(pagePaths()).toHaveLength(1);
+    release();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths()).toHaveLength(1);
+  });
+
+  it('shows the existing spinner while a page loads', async () => {
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    await renderMany();
+    expect(document.querySelector('.animate-spin')).toBeNull();
+    await reachEnd();
+    await vi.waitFor(() => expect(document.querySelector('.animate-spin')).not.toBeNull());
+    release();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    await vi.waitFor(() => expect(document.querySelector('.animate-spin')).toBeNull());
+  });
+
+  it('does nothing without IntersectionObserver', async () => {
+    vi.unstubAllGlobals();
+    const saved = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+    delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+    try {
+      await renderMany();
+      await settle();
+      expect(rowIds()).toHaveLength(50);
+      expect(pagePaths()).toEqual([]);
+    } finally {
+      (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = saved;
+    }
+  });
+
+  it('lets go of the observer when the page closes', async () => {
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => serve(path, options));
+    const view = render(HistoryPage);
+    await vi.waitFor(() => expect(rowOf(120)).toBeTruthy());
+    await vi.waitFor(() => expect(live().length).toBeGreaterThan(0));
+    view.unmount();
+    expect(live()).toHaveLength(0);
+  });
+
+  it('with one of 100 loaded rows deleted: 99 stay after the refresh, and the next page asks for offset 99', async () => {
+    await renderMany();
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+
+    await openRow(118);
+    await fireEvent.click(await within(rowOf(118)).findByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(singleDialog()).getByRole('button', { name: 'Delete' }));
+    await vi.waitFor(() => expect(rowOf(118)).toBeNull());
+    // What the real api() does after a DELETE: the server's list is shorter and the first page is asked for again.
+    currentList = many.filter(w => w.id !== 118);
+    invalidateCache('/workouts');
+    await settle();
+    expect(rowIds()).toHaveLength(99);
+    expect(new Set(rowIds()).size).toBe(99);
+
+    await reachEnd();
+    await vi.waitFor(() => expect(pagePaths()).toContain('/workouts?limit=50&offset=99'));
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(119));
+  });
+
+  it('a calendar tap on a day that is not loaded loads pages until it is, then opens it', async () => {
+    await renderMany();
+    expect(rowOf(11)).toBeNull();
+    await fireEvent.click(await dayButton('2'));
+    await vi.waitFor(() => expect(rowOf(11)).toBeTruthy());
+    await within(rowOf(11)).findByText('Test Lift 11');
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50', '/workouts?limit=50&offset=100']);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it('a calendar tap during a search clears it and then reaches the day', async () => {
+    searchBy.set('fly', matches);
+    await renderMany();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(500)).toBeTruthy());
+    await fireEvent.click(await dayButton('2'));
+    await vi.waitFor(() => expect(rowOf(11)).toBeTruthy());
+    await within(rowOf(11)).findByText('Test Lift 11');
+    expect(searchBox().value).toBe('');
+    expect(pagePaths().every(p => !p.includes('exerciseName'))).toBe(true);
+  });
+
+  it('a calendar tap stops when the last loaded date is already before the day', async () => {
+    // Day 2 is on the calendar but its workout is not in the list: the list jumps from day 3 to day 1.
+    currentList = many.map(w => (w.id === 11 ? { ...w, date: dateOf(1) } : w));
+    await renderMany();
+    await fireEvent.click(await dayButton('2'));
+    await settle();
+    // Page 2 (offset 50) still ends on day 3; page 3 (offset 100) ends on day 1, before day 2: stop there.
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50', '/workouts?limit=50&offset=100']);
+    expect(rowIds()).toHaveLength(120);
+    expect(document.querySelector('[aria-label="Loading workout"]')).toBeNull();
+    expect(unexpectedPaths).toEqual([]);
+  });
+
+  it('a search starting cancels a calendar tap that is still loading', async () => {
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    searchBy.set('fly', [made(120)]);
+    await renderMany();
+    await fireEvent.click(await dayButton('2'));
+    await vi.waitFor(() => expect(pagePaths()).toHaveLength(1));
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowIds()).toEqual([120]));
+    release();
+    await settle();
+    expect(pagePaths()).toHaveLength(1);
+    expect(rowIds()).toEqual([120]);
+  });
+
+  it('a search with 60 matches loads its second page with the search in it', async () => {
+    searchBy.set('fly', matches);
+    await renderMany();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(500)).toBeTruthy());
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(60));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50&exerciseName=fly']);
+    await reachEnd();
+    await settle();
+    expect(pagePaths()).toHaveLength(1); // 10 rows is a short page: the last one
+  });
+
+  it('clearing a search that had 60 matches shows exactly the first page; the next request says offset 50', async () => {
+    searchBy.set('fly', matches);
+    await renderMany();
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(500)).toBeTruthy());
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(60));
+
+    await clearSearchBox();
+    await vi.waitFor(() => expect(rowIds()).toEqual(many.slice(0, 50).map(w => w.id)));
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths().at(-1)).toBe('/workouts?limit=50&offset=50');
+  });
+
+  it('a full list paged to 100, searched and cleared, starts again from the first page', async () => {
+    searchBy.set('fly', [made(120)]);
+    await renderMany();
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowIds()).toEqual([120]));
+    await clearSearchBox();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(50));
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths().at(-1)).toBe('/workouts?limit=50&offset=50');
+  });
+
+  it('a page of an old search that arrives after the search changed is dropped', async () => {
+    searchBy.set('ben', matches);
+    searchBy.set('bench', [made(119)]);
+    await renderMany();
+    await typeSearch('ben');
+    await vi.waitFor(() => expect(rowOf(500)).toBeTruthy());
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    await reachEnd();
+    await vi.waitFor(() => expect(pagePaths()).toHaveLength(1));
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowIds()).toEqual([119]));
+    release();
+    await settle();
+    expect(rowIds()).toEqual([119]);
+  });
+
+  it('a search during a page load, then clearing it, still lets the list load its next page', async () => {
+    searchBy.set('fly', [made(500)]);
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    await renderMany();
+    await reachEnd();
+    await vi.waitFor(() => expect(pagePaths()).toHaveLength(1));
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowIds()).toEqual([500]));
+    await clearSearchBox();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(50));
+    release(); // the old page answers now and is dropped
+    await settle();
+    expect(rowIds()).toHaveLength(50);
+    pageGate = null;
+    await reachEnd();
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50', '/workouts?limit=50&offset=50']);
+  });
+
+  it('a failed page of a search keeps the results; Try again asks for that page with the text encoded', async () => {
+    searchBy.set('a&b', matches);
+    await renderMany();
+    await typeSearch('a&b');
+    await vi.waitFor(() => expect(rowOf(500)).toBeTruthy());
+    pageFailures = 1;
+    await reachEnd();
+    await screen.findByText(failedBox);
+    expect(rowIds()).toHaveLength(50);
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(60));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50&exerciseName=a%26b', '/workouts?limit=50&offset=50&exerciseName=a%26b']);
+  });
+
+  it('a calendar tap that hits a failed page says so, and Try again goes on to the day', async () => {
+    pageFailures = 1;
+    await renderMany();
+    await fireEvent.click(await dayButton('2'));
+    await screen.findByText(failedBox);
+    expect(rowOf(11)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(rowOf(11)).toBeTruthy());
+    await within(rowOf(11)).findByText('Test Lift 11');
+    expect(screen.queryByText(failedBox)).toBeNull();
+    expect(pagePaths()).toEqual([
+      '/workouts?limit=50&offset=50',
+      '/workouts?limit=50&offset=50',
+      '/workouts?limit=50&offset=100',
+    ]);
+  });
+
+  it('a page asked for before a delete is dropped, and the next one counts the rows left', async () => {
+    let release!: () => void;
+    pageGate = new Promise<void>(resolve => { release = resolve; });
+    await renderMany();
+    await openRow(119);
+    await within(rowOf(119)).findByText('Test Lift 119');
+    await reachEnd();
+    await vi.waitFor(() => expect(pagePaths()).toHaveLength(1));
+    await fireEvent.click(within(rowOf(119)).getByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(singleDialog()).getByRole('button', { name: 'Delete' }));
+    await vi.waitFor(() => expect(rowOf(119)).toBeNull());
+    currentList = many.filter(w => w.id !== 119);
+    pageGate = null;
+    release(); // the first page answer (chosen with the old count) arrives late
+    await settle();
+    expect(rowIds()).toHaveLength(49);
+    await reachEnd();
+    await vi.waitFor(() => expect(pagePaths()).toContain('/workouts?limit=50&offset=49'));
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(99));
+  });
+
+  it('a failed second page keeps the rows, says so, and Try again loads it', async () => {
+    pageFailures = 1;
+    await renderMany();
+    await reachEnd();
+    const box = await screen.findByText(failedBox);
+    expect(rowIds()).toHaveLength(50);
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(again.className).toContain('min-h-[44px]');
+    // No retry by itself, however often the end comes near.
+    await reachEnd();
+    await settle();
+    expect(pagePaths()).toHaveLength(1);
+
+    await fireEvent.click(again);
+    await vi.waitFor(() => expect(rowIds()).toHaveLength(100));
+    expect(pagePaths()).toEqual(['/workouts?limit=50&offset=50', '/workouts?limit=50&offset=50']);
+    expect(box.isConnected).toBe(false);
+    expect(screen.queryByText(failedBox)).toBeNull();
   });
 });
