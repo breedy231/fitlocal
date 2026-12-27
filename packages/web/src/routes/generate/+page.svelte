@@ -10,7 +10,7 @@
   import { showToast } from '$lib/toast';
   import { pickProfileId } from '$lib/equipment-profile';
   import { createLatestGuard } from '$lib/latest-request';
-  import { cardioBlockToAdd, pickCardioExercise } from '$lib/workout/add-cardio';
+  import { CARDIO_ONLY_CHOICES, cardioBlockToAdd, cardioOnlyMinutes, cardioOnlyStart, pickCardioExercise } from '$lib/workout/add-cardio';
   import { hasWeight, kgToLbs } from '$lib/workout/weight-units';
   import { planCardioMinutes, startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
   import type {
@@ -217,6 +217,37 @@
       showToast(e.message || 'Could not add cardio', 'error');
     } finally {
       addingCardio = false;
+    }
+  }
+
+  // Cardio-only session: one tap on a machine starts it. The minutes can be changed while logging.
+  let startingCardio: string | null = $state(null);
+  async function startCardioOnly(name: string) {
+    if (startingCardio) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast('Connect to Wi-Fi to start workout', 'error');
+      return;
+    }
+    startingCardio = name;
+    try {
+      // Returns the exercise with this name if there is one, else creates it.
+      const exercise = await api<{ id: number }>('/exercises', { method: 'POST', body: JSON.stringify({ name }) });
+      const d = new Date();
+      const now = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const created = await api<{ id: number }>('/workouts/start', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: now,
+          notes: 'cardio day',
+          locationProfile: selectedProfile?.name ?? null,
+          exercises: cardioOnlyStart(exercise.id, cardioOnlyMinutes(duration)),
+        }),
+      });
+      goto(`/log/${created.id}`);
+    } catch (e: any) {
+      showToast(e.message || 'Failed to start workout', 'error');
+    } finally {
+      startingCardio = null;
     }
   }
 
@@ -877,7 +908,7 @@
     {/each}
   </div>
   <p class="text-xs text-neutral-500 uppercase tracking-wider mb-1.5">Classic</p>
-  <div class="grid grid-cols-3 gap-3 mb-6">
+  <div class="grid grid-cols-3 gap-3 mb-3">
     {#each [['upper', 'Upper'], ['lower', 'Lower'], ['fullbody', 'Full Body']] as [type, label]}
       <button
         onclick={() => selectDay(type)}
@@ -886,6 +917,21 @@
         style="background-color: {dayType === type ? '#22c55e15' : '#1a1a1a'};"
       >
         {label}
+      </button>
+    {/each}
+  </div>
+
+  <!-- Cardio only: starts right away -->
+  <p class="text-xs text-neutral-500 uppercase tracking-wider mb-1.5">Cardio only · {cardioOnlyMinutes(duration)} min</p>
+  <div class="grid grid-cols-3 gap-3 mb-6">
+    {#each CARDIO_ONLY_CHOICES as { label, name }}
+      <button
+        onclick={() => startCardioOnly(name)}
+        disabled={startingCardio !== null}
+        class="py-4 rounded-xl text-center font-semibold transition-all min-h-[48px] text-neutral-300 hover:text-white disabled:opacity-50"
+        style="background-color: #1a1a1a;"
+      >
+        {startingCardio === name ? 'Starting...' : label}
       </button>
     {/each}
   </div>
