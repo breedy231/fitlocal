@@ -23,3 +23,5 @@
 - packages/web/src/lib/InjuryCard.svelte:103 runSearch has the same stale-answer race that spec 97 fixed in ExclusionsCard (guard with createLatestGuard(), cancel the pending timer on add).
 - packages/web/src/lib/settings/ExclusionsCard.svelte:112 "Remove" button and the search-result rows are under the 44px tap target; left as is in spec 97, which asked for the same look.
 - packages/web/src/lib/exercise-names.ts:30 name lookups (GET) have no timeout, so a hung connection leaves the cards on "Loading…" (api.ts only times out writes).
+- packages/shared/src/cardio.ts:19 CARDIO_PATTERN matches strength names "Walking Barbell Lunge", "Walking Dumbbell Lunge" (only "walking lunge" is excluded) and "Bike Crunch"; with spec 98 these now get cardio rep range 1x1 and weight 0 in progression. Needs a decision on narrowing the pattern.
+- packages/api/src/lib/progression.ts:111 classifyExercise calls a bare "Cardio" exercise accessory, while programs.ts counts it as cardio (spec 98 keeps the extra `\bcardio\b` check in the route only).
