@@ -122,7 +122,9 @@ export async function workoutSessionRoutes(app: FastifyInstance) {
             ? body.slice(0, 200)
             : JSON.stringify(body ?? null).slice(0, 300),
       };
-      req.log.warn(debug, 'workout-sessions: no parseable sessions in payload');
+      // The preview is a slice of the body (health data): only the sender sees it.
+      const { preview: _preview, ...loggable } = debug;
+      req.log.warn(loggable, 'workout-sessions: no parseable sessions in payload');
       return reply.status(400).send({ error: 'No valid workout sessions in payload', debug });
     }
 
