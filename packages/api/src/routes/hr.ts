@@ -35,7 +35,9 @@ export async function hrRoutes(app: FastifyInstance) {
         topLevelKeys: body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body).slice(0, 10) : null,
         preview: typeof body === 'string' ? body.slice(0, 200) : JSON.stringify(body ?? null).slice(0, 300),
       };
-      req.log.warn(debug, 'hr-samples: no valid samples in payload');
+      // The preview is a slice of the body (health data): only the sender sees it.
+      const { preview: _preview, ...loggable } = debug;
+      req.log.warn(loggable, 'hr-samples: no valid samples in payload');
       return reply.status(400).send({ error: 'No valid HR samples in payload', debug });
     }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import { getApiBase, getAuthHeaders } from '$lib/api';
+  import { invalidateAfterMutation } from '$lib/api-cache.svelte';
   import { ASSISTANT_MAX_MESSAGE_CHARS } from 'fitlocal-shared';
 
   interface ToolChip { name: string; summary: string; }
@@ -148,6 +149,10 @@
           } else if (evt.type === 'tool') {
             cur.tools = [...(cur.tools ?? []), { name: evt.name, summary: evt.summary }];
             messages = messages;
+            // The server sends this after the tool ran, and the page's fetch
+            // bypasses api(), so clear the health caches here (home cut card).
+            // The event can't say the tool failed; a needless refresh is harmless.
+            if (evt.name === 'log_body_weight') invalidateAfterMutation('/health/sync');
           } else if (evt.type === 'done') {
             conversationId = evt.conversationId;
             // Turn finished: the same words sent later are a new message.

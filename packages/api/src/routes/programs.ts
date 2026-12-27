@@ -7,6 +7,7 @@ import { idParams } from '../lib/http.js';
 import { localDate, mondayOf, daysBetween } from '../lib/session-window.js';
 import { fuzzyMatchExercise, loadMatchCandidates, matchForPdfImport } from '../lib/exercise-name-match.js';
 import { PERFORMED_EXERCISE } from '../lib/performed-sets.js';
+import { CARDIO_PATTERN } from 'fitlocal-shared';
 
 // Runtime validation (#82). Deliberately permissive (additionalProperties:
 // true at every level): this validates external user JSON whose optional
@@ -367,25 +368,26 @@ export async function programRoutes(app: FastifyInstance) {
         // Count cardio workouts this calendar week (Mon-Sun)
         const mondayStr = mondayOf(today);
 
-        const cardioCount = db.all<{ cnt: number }>(sql`
-          SELECT COUNT(DISTINCT w.id) as cnt
+        // Select names and filter in JS: CARDIO_PATTERN is the one rule, and
+        // a workout with two cardio exercises still counts once.
+        const performed = db.all<{ id: number; name: string }>(sql`
+          SELECT DISTINCT w.id AS id, e.name AS name
           FROM workouts w
           JOIN workout_exercises we ON we.workout_id = w.id
           JOIN exercises e ON we.exercise_id = e.id
           WHERE w.date >= ${mondayStr}
             AND ${PERFORMED_EXERCISE()}
-            AND (lower(e.name) GLOB '*treadmill*'
-              OR lower(e.name) GLOB '*elliptical*'
-              OR lower(e.name) GLOB '*cycling*'
-              OR lower(e.name) GLOB '*rowing*'
-              OR lower(e.name) GLOB '*cardio*'
-              OR lower(e.name) GLOB '*swimming*')
         `);
+        // An imported program may call its exercise just "Cardio", which the
+        // shared pattern doesn't match; keep counting those.
+        const cardioWorkouts = new Set(
+          performed.filter((r) => CARDIO_PATTERN.test(r.name) || /\bcardio\b/i.test(r.name)).map((r) => r.id),
+        );
 
         cardio = {
           week: currentWeek,
           sessions: weekPlan.sessions,
-          completedThisWeek: cardioCount[0]?.cnt ?? 0,
+          completedThisWeek: cardioWorkouts.size,
         };
       }
     }

@@ -10,6 +10,7 @@ import { getMusclesForExercise } from '../recovery.js';
 import { PERFORMED_SET } from '../performed-sets.js';
 import { localDate } from '../dates.js';
 import { likeContains } from '../sql-like.js';
+import { saveHealthDay } from '../health-store.js';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -67,15 +68,8 @@ function logBodyWeight(lbs: number): string {
   }
   const date = localDate();
   const kg = Math.round(lbsToKg(lbs) * 100) / 100;
-  // Idempotent upsert by today's date — same logic as POST /health/sync.
-  const existing = db.all<{ id: number }>(
-    sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`
-  );
-  if (existing.length > 0) {
-    db.run(sql`UPDATE health_snapshots SET body_weight_kg = ${kg} WHERE date = ${date}`);
-  } else {
-    db.run(sql`INSERT INTO health_snapshots (date, body_weight_kg) VALUES (${date}, ${kg})`);
-  }
+  // Idempotent upsert by today's date; the day's other columns stay as they are.
+  saveHealthDay(db, date, { bodyWeightKg: kg });
   return `Logged body weight: ${round1(lbs)} lbs for ${date}.`;
 }
 

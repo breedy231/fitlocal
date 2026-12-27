@@ -79,7 +79,9 @@ function parseRecordLine(line: string): RawSample | null {
   if (!valueMatch || !dateMatch) return null;
 
   const value = parseFloat(valueMatch[1]);
-  if (isNaN(value)) return null;
+  // Below zero is a broken source, not data: it must not enter a sum, an
+  // average or latestByMetric. Zero stays; the writer treats it as "not sent".
+  if (isNaN(value) || value < 0) return null;
 
   // Use the local date from the string (YYYY-MM-DD) to avoid UTC timezone shift
   const date = extractLocalDate(dateMatch[1]);

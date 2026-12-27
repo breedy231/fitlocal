@@ -294,7 +294,7 @@ describe('cardio block', () => {
     expect((await getActive()).cardio?.completedThisWeek).toBe(2);
   });
 
-  // The route classifies cardio with its own GLOB list, not CARDIO_PATTERN.
+  // The route uses the shared CARDIO_PATTERN, plus a bare "Cardio" check (spec 98).
   it.each(['Treadmill Run', 'Elliptical Trainer', 'Cycling Intervals', 'Rowing Machine', 'Easy Cardio', 'Swimming Laps'])(
     'counts a "%s" workout',
     async (name) => {
@@ -303,6 +303,44 @@ describe('cardio block', () => {
       expect((await getActive()).cardio?.completedThisWeek).toBe(1);
     },
   );
+
+  it('counts a Running workout and a Stationary Bike workout as 2', async () => {
+    activateProgram([], { cardioPlan: PLAN, startDate: addDays(TODAY, -8) });
+    logSets(addExercise('ActiveTest Running'), '2099-12-14', [1], 0);
+    logSets(addExercise('ActiveTest Stationary Bike'), '2099-12-15', [1], 0);
+    expect((await getActive()).cardio?.completedThisWeek).toBe(2);
+  });
+
+  it('counts one workout holding two cardio exercises once', async () => {
+    activateProgram([], { cardioPlan: PLAN, startDate: addDays(TODAY, -8) });
+    const workoutId = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run('2099-12-14').lastInsertRowid);
+    for (const [i, name] of ['ActiveTest Running', 'ActiveTest Stationary Bike'].entries()) {
+      const weId = Number(
+        sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, ?)').run(workoutId, addExercise(name), i).lastInsertRowid,
+      );
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, completed) VALUES (?, 1, 0, 1)').run(weId);
+    }
+    expect((await getActive()).cardio?.completedThisWeek).toBe(1);
+  });
+
+  it('counts an exercise named just "Cardio"', async () => {
+    activateProgram([], { cardioPlan: PLAN, startDate: addDays(TODAY, -8) });
+    logSets(addExercise('Cardio'), '2099-12-14', [1], 0);
+    expect((await getActive()).cardio?.completedThisWeek).toBe(1);
+  });
+
+  it('does not count "Cable Crunch"', async () => {
+    activateProgram([], { cardioPlan: PLAN, startDate: addDays(TODAY, -8) });
+    logSets(addExercise('ActiveTest Cable Crunch'), '2099-12-14', [15], 20);
+    expect((await getActive()).cardio?.completedThisWeek).toBe(0);
+  });
+
+  it('a program day listing "Running" gets the cardio rep range and weight 0', async () => {
+    activateProgram([{ name: 'Running' }]);
+    const [ex] = (await getActive()).day.exercises;
+    expect(ex.repRange).toEqual({ min: 1, max: 1, jump: 0 });
+    expect(ex.suggestedWeightKg).toBe(0);
+  });
 
   it('does not count a strength workout', async () => {
     activateProgram([], { cardioPlan: PLAN, startDate: addDays(TODAY, -8) });

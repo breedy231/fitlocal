@@ -5,6 +5,7 @@ import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } fr
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
 import { localDate, addDays, isCalendarDate } from '../lib/dates.js';
 import { parseAutoExport, type AutoExportPayload } from '../lib/health-auto-export.js';
+import { saveHealthDay, type HealthDay } from '../lib/health-store.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // steps is number (not integer): HealthKit sends float aggregates.
@@ -146,31 +147,11 @@ export async function healthRoutes(app: FastifyInstance) {
     const { date, bodyFatPct, ...numbers } = req.body;
     if (!isCalendarDate(date)) return reply.status(400).send(BAD_DATE);
     // Same rule as /health/sync: a null, missing or zero value means "not
-    // sent" (zero is never a real reading for these metrics), and body fat
-    // goes through normalizeBodyFatPct. Only what is left is written.
-    const fields: Record<string, number> = {};
-    for (const [key, value] of Object.entries(numbers)) {
-      if (value) fields[key] = value;
-    }
-    const fat = normalizeBodyFatPct(bodyFatPct);
-    if (fat != null) fields.bodyFatPct = fat;
-
-    // One row per day (unique index on date): when the day already has a row,
-    // from a Health sync say, merge into it and leave every other column alone.
-    const existing = db
-      .select({ id: schema.healthSnapshots.id })
-      .from(schema.healthSnapshots)
-      .where(eq(schema.healthSnapshots.date, date))
-      .get();
-    if (existing) {
-      if (Object.keys(fields).length > 0) {
-        db.update(schema.healthSnapshots).set(fields).where(eq(schema.healthSnapshots.id, existing.id)).run();
-      }
-      const merged = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.id, existing.id)).get();
-      return reply.status(200).send(merged);
-    }
-    const result = db.insert(schema.healthSnapshots).values({ date, ...fields }).returning().get();
-    return reply.status(201).send(result);
+    // sent", and body fat goes through normalizeBodyFatPct. saveHealthDay
+    // writes only what is left, merging into the day's row when it has one.
+    const action = saveHealthDay(db, date, { ...numbers, bodyFatPct: normalizeBodyFatPct(bodyFatPct) });
+    const row = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.date, date)).get();
+    return reply.status(action === 'inserted' ? 201 : 200).send(row);
   });
 
   // iOS Shortcut / HealthKit sync endpoint (idempotent — upserts one day's row, today by default)
@@ -249,35 +230,16 @@ export async function healthRoutes(app: FastifyInstance) {
       `health/sync for ${date} — fields: ${present.join(', ') || 'none'}`
     );
 
-    const existing = db.all<{ id: number }>(
-      sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`
-    );
-
-    if (existing.length > 0) {
-      db.run(sql`UPDATE health_snapshots SET
-        resting_hr = COALESCE(${restingHr ?? null}, resting_hr),
-        hrv = COALESCE(${hrv ?? null}, hrv),
-        sleep_hours = COALESCE(${sleepHours ?? null}, sleep_hours),
-        steps = COALESCE(${steps ?? null}, steps),
-        body_weight_kg = COALESCE(${bodyWeightKg ?? null}, body_weight_kg),
-        calories = COALESCE(${calories ?? null}, calories),
-        protein_g = COALESCE(${proteinG ?? null}, protein_g),
-        body_fat_pct = COALESCE(${bodyFatPct}, body_fat_pct),
-        lean_mass_kg = COALESCE(${leanMassKg}, lean_mass_kg),
-        waist_cm = COALESCE(${waistCm}, waist_cm)
-        WHERE date = ${date}`);
+    const action = saveHealthDay(db, date, fields);
+    if (action === 'updated') {
+      // Raw row (snake_case keys) on purpose: that is what this branch has always answered.
       const updated = db.all<Record<string, unknown>>(
         sql`SELECT * FROM health_snapshots WHERE date = ${date} LIMIT 1`
       );
       req.log.info({ date, action: 'updated', fields: present }, `health/sync updated existing row for ${date}`);
       return reply.status(200).send({ ...updated[0], ignoredFields });
     }
-
-    const result = db
-      .insert(schema.healthSnapshots)
-      .values({ date, hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm })
-      .returning()
-      .get();
+    const result = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.date, date)).get()!;
     req.log.info({ date, action: 'inserted', id: result.id, fields: present }, `health/sync inserted new row for ${date}`);
     return reply.status(201).send({ ...result, ignoredFields });
   });
@@ -307,34 +269,13 @@ export async function healthRoutes(app: FastifyInstance) {
     const dates = snapshots.map(s => s.date).sort();
     req.log.info({ count: snapshots.length, dateRange: `${dates[0]} → ${dates[dates.length - 1]}`, dates }, `health/sync-batch: ${snapshots.length} snapshots`);
 
+    // saveHealthDay drops null and zero ("not sent"), so a day of zeros never
+    // overwrites what is stored; a new day still gets its row.
     const results = db.transaction((tx) => {
-      return snapshots.map((s) => {
-        const existing = tx.all<{ id: number }>(
-          sql`SELECT id FROM health_snapshots WHERE date = ${s.date} LIMIT 1`
-        );
-
-        if (existing.length > 0) {
-          tx.run(sql`UPDATE health_snapshots SET
-            resting_hr = COALESCE(${s.restingHr ?? null}, resting_hr),
-            hrv = COALESCE(${s.hrv ?? null}, hrv),
-            sleep_hours = COALESCE(${s.sleepHours ?? null}, sleep_hours),
-            steps = COALESCE(${s.steps ?? null}, steps),
-            body_weight_kg = COALESCE(${s.bodyWeightKg ?? null}, body_weight_kg),
-            calories = COALESCE(${s.calories ?? null}, calories),
-            protein_g = COALESCE(${s.proteinG ?? null}, protein_g),
-            body_fat_pct = COALESCE(${normalizeBodyFatPct(s.bodyFatPct)}, body_fat_pct),
-            lean_mass_kg = COALESCE(${s.leanMassKg ?? null}, lean_mass_kg),
-            waist_cm = COALESCE(${s.waistCm ?? null}, waist_cm)
-            WHERE date = ${s.date}`);
-          return { date: s.date, action: 'updated' };
-        } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g, body_fat_pct, lean_mass_kg, waist_cm)
-            VALUES (${s.date}, ${s.restingHr ?? null}, ${s.hrv ?? null}, ${s.sleepHours ?? null},
-                    ${s.steps ?? null}, ${s.bodyWeightKg ?? null}, ${s.calories ?? null}, ${s.proteinG ?? null},
-                    ${normalizeBodyFatPct(s.bodyFatPct)}, ${s.leanMassKg ?? null}, ${s.waistCm ?? null})`);
-          return { date: s.date, action: 'inserted' };
-        }
-      });
+      return snapshots.map((s) => ({
+        date: s.date,
+        action: saveHealthDay(tx, s.date, { ...s, bodyFatPct: normalizeBodyFatPct(s.bodyFatPct) }),
+      }));
     });
 
     const inserted = results.filter(r => r.action === 'inserted').length;
@@ -368,14 +309,8 @@ export async function healthRoutes(app: FastifyInstance) {
         const sent = Math.round(days.get(date)!.steps ?? 0);
         if (sent === 0) continue;
         const existing = tx.all<{ steps: number | null }>(sql`SELECT steps FROM health_snapshots WHERE date = ${date} LIMIT 1`);
-        if (existing.length > 0) {
-          const steps = wholeDays.has(date) ? sent : Math.max(sent, existing[0].steps ?? 0);
-          tx.run(sql`UPDATE health_snapshots SET steps = ${steps} WHERE date = ${date}`);
-          applied.push({ date, action: 'updated', steps });
-        } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, steps) VALUES (${date}, ${sent})`);
-          applied.push({ date, action: 'inserted', steps: sent });
-        }
+        const steps = existing.length > 0 && !wholeDays.has(date) ? Math.max(sent, existing[0].steps ?? 0) : sent;
+        applied.push({ date, action: saveHealthDay(tx, date, { steps }), steps });
       }
     });
 
@@ -401,40 +336,50 @@ export async function healthRoutes(app: FastifyInstance) {
     const { type, samples } = req.body;
     req.log.info({ type, sampleCount: samples.length }, `health/import-samples: ${samples.length} ${type} samples`);
 
-    const columnMap: Record<string, string> = {
+    const fieldMap: Record<string, keyof HealthDay> = {
       hrv: 'hrv',
-      restingHr: 'resting_hr',
-      sleep: 'sleep_hours',
+      restingHr: 'restingHr',
+      sleep: 'sleepHours',
       steps: 'steps',
-      bodyWeight: 'body_weight_kg',
+      bodyWeight: 'bodyWeightKg',
       calories: 'calories',
-      bodyFat: 'body_fat_pct',
-      leanMass: 'lean_mass_kg',
-      waist: 'waist_cm',
+      bodyFat: 'bodyFatPct',
+      leanMass: 'leanMassKg',
+      waist: 'waistCm',
     };
-    const column = columnMap[type];
-    if (!column) {
-      return reply.status(400).send({ error: `Unknown type: ${type}. Valid: ${Object.keys(columnMap).join(', ')}` });
+    const field = fieldMap[type];
+    if (!field) {
+      return reply.status(400).send({ error: `Unknown type: ${type}. Valid: ${Object.keys(fieldMap).join(', ')}` });
     }
 
     // Aggregate by date: avg for hrv/restingHr, sum for steps/sleep/calories, latest for bodyWeight
     // A sample is filed under the day written at the start of its date (a
-    // timestamp keeps its own calendar day). One whose day is not a real date
-    // is skipped and counted, not stored under a junk key.
-    const byDate = new Map<string, number[]>();
+    // timestamp keeps its own calendar day). One whose day is not a real date,
+    // or whose value is below zero, is skipped and counted, not stored. A zero
+    // means "not sent": it is dropped without a count, before any average or
+    // pick of the latest. One bad sample never refuses the request.
+    const byDate = new Map<string, Array<{ at: string; value: number }>>();
     let samplesSkipped = 0;
     for (const s of samples) {
       const dateKey = (s.date ?? '').slice(0, 10); // normalize to YYYY-MM-DD
-      if (!isCalendarDate(dateKey) || s.value == null || isNaN(s.value)) {
+      if (!isCalendarDate(dateKey) || s.value == null || isNaN(s.value) || s.value < 0) {
         samplesSkipped++;
         continue;
       }
+      if (s.value === 0) continue;
       if (!byDate.has(dateKey)) byDate.set(dateKey, []);
-      byDate.get(dateKey)!.push(s.value);
+      byDate.get(dateKey)!.push({ at: s.date, value: s.value });
     }
 
+    // The reading with the greatest date text; on a tie the later one in the list.
+    // Plain text compare (spec 94): timestamps with different UTC offsets, or a
+    // date with no time next to one with a time, are not ordered as instants.
+    const latestOf = (readings: Array<{ at: string; value: number }>) =>
+      readings.reduce((best, r) => (r.at >= best.at ? r : best)).value;
+
     const aggregated = new Map<string, number>();
-    for (const [date, values] of byDate) {
+    for (const [date, readings] of byDate) {
+      const values = readings.map(r => r.value);
       let agg: number;
       switch (type) {
         case 'steps':
@@ -445,10 +390,10 @@ export async function healthRoutes(app: FastifyInstance) {
         case 'bodyWeight':
         case 'leanMass':
         case 'waist':
-          agg = values[values.length - 1]; // latest reading
+          agg = latestOf(readings); // latest reading
           break;
         case 'bodyFat': {
-          const pct = normalizeBodyFatPct(values[values.length - 1]);
+          const pct = normalizeBodyFatPct(latestOf(readings));
           if (pct == null) continue; // implausible reading: skip the day
           agg = pct;
           break;
@@ -457,7 +402,9 @@ export async function healthRoutes(app: FastifyInstance) {
           agg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
           break;
       }
-      aggregated.set(date, Math.round(agg * 100) / 100);
+      const rounded = Math.round(agg * 100) / 100;
+      if (rounded === 0) continue; // nothing left to store for this day
+      aggregated.set(date, rounded);
     }
 
     // Upsert all dates in a transaction
@@ -465,16 +412,8 @@ export async function healthRoutes(app: FastifyInstance) {
       let inserted = 0;
       let updated = 0;
       for (const [date, value] of aggregated) {
-        const existing = tx.all<{ id: number }>(
-          sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`
-        );
-        if (existing.length > 0) {
-          tx.run(sql`UPDATE health_snapshots SET ${sql.raw(column)} = ${value} WHERE date = ${date}`);
-          updated++;
-        } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, ${sql.raw(column)}) VALUES (${date}, ${value})`);
-          inserted++;
-        }
+        if (saveHealthDay(tx, date, { [field]: value }) === 'inserted') inserted++;
+        else updated++;
       }
       return { inserted, updated };
     });
@@ -528,31 +467,8 @@ export async function healthRoutes(app: FastifyInstance) {
       let updated = 0;
 
       for (const s of snapshots) {
-        const existing = tx.all<{ id: number }>(
-          sql`SELECT id FROM health_snapshots WHERE date = ${s.date} LIMIT 1`
-        );
-
-        if (existing.length > 0) {
-          tx.run(sql`UPDATE health_snapshots SET
-            resting_hr = COALESCE(${s.restingHr}, resting_hr),
-            hrv = COALESCE(${s.hrv}, hrv),
-            sleep_hours = COALESCE(${s.sleepHours}, sleep_hours),
-            steps = COALESCE(${s.steps}, steps),
-            body_weight_kg = COALESCE(${s.bodyWeightKg}, body_weight_kg),
-            calories = COALESCE(${s.calories}, calories),
-            protein_g = COALESCE(${s.proteinG}, protein_g),
-            body_fat_pct = COALESCE(${s.bodyFatPct}, body_fat_pct),
-            lean_mass_kg = COALESCE(${s.leanMassKg}, lean_mass_kg),
-            waist_cm = COALESCE(${s.waistCm}, waist_cm)
-            WHERE date = ${s.date}`);
-          updated++;
-        } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, resting_hr, hrv, sleep_hours, steps, body_weight_kg, calories, protein_g, body_fat_pct, lean_mass_kg, waist_cm)
-            VALUES (${s.date}, ${s.restingHr}, ${s.hrv}, ${s.sleepHours},
-                    ${s.steps}, ${s.bodyWeightKg}, ${s.calories}, ${s.proteinG},
-                    ${s.bodyFatPct}, ${s.leanMassKg}, ${s.waistCm})`);
-          inserted++;
-        }
+        if (saveHealthDay(tx, s.date, s) === 'inserted') inserted++;
+        else updated++;
       }
 
       return { inserted, updated };

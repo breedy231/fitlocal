@@ -4,7 +4,7 @@ import type * as schemaTypes from '../schema/index.js';
 import { getMusclesForExercise } from './recovery.js';
 import { localDate } from './session-window.js';
 import { PERFORMED_SET } from './performed-sets.js';
-import { deloadWeightKg, progressWeightKg, snapKgToPlateGrid, type ProgressionDirective } from 'fitlocal-shared';
+import { CARDIO_PATTERN, deloadWeightKg, progressWeightKg, snapKgToPlateGrid, type ProgressionDirective } from 'fitlocal-shared';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -106,10 +106,9 @@ function layoffResult(
 const BARBELL_COMPOUND = /barbell\s*(bench|squat|deadlift|overhead\s*press|row|pendlay|hip\s*thrust|front\s*squat|incline\s*bench|romanian\s*deadlift)|bench\s*press\s*\(barbell\)|squat\s*\(barbell\)/i;
 const DUMBBELL_COMPOUND = /dumbbell\s*(press|row|lunge|fly|curl|bench|squat|shoulder\s*press|floor\s*press)|arnold\s*press/i;
 const BODYWEIGHT = /bodyweight|pull.?up|push.?up|dip|chin.?up|muscle.?up|pistol|l-sit|plank|crunch|dead.?bug|windshield|russian\s*twist|toe\s*toucher|vertical\s*knee/i;
-const CARDIO = /treadmill|elliptical|cycling|rowing/i;
 
 export function classifyExercise(name: string): ExerciseClass {
-  if (CARDIO.test(name)) return 'cardio';
+  if (CARDIO_PATTERN.test(name)) return 'cardio';
   if (BODYWEIGHT.test(name)) return 'bodyweight';
   if (BARBELL_COMPOUND.test(name)) return 'barbell_compound';
   if (DUMBBELL_COMPOUND.test(name)) return 'dumbbell_compound';

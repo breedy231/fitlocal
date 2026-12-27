@@ -45,6 +45,21 @@ describe('classifyExercise', () => {
   it('classifies crunch as bodyweight', () => {
     expect(classifyExercise('Cable Crunch')).toBe('bodyweight');
   });
+
+  // Spec 98: the shared CARDIO_PATTERN is the one rule.
+  it.each(['Treadmill Walk Test', 'Running', 'Stationary Bike', 'Stair Stepper', 'Hiking', 'Swimming'])(
+    'classifies "%s" as cardio',
+    (name) => {
+      expect(classifyExercise(name)).toBe('cardio');
+    },
+  );
+
+  it.each(['Bicycle Crunch', 'Walking Lunge', 'Mountain Climber', 'Barbell Row'])(
+    'does not classify "%s" as cardio',
+    (name) => {
+      expect(classifyExercise(name)).not.toBe('cardio');
+    },
+  );
 });
 
 describe('getRepRange', () => {

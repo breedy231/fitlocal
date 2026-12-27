@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, tick } from 'svelte';
   import { api } from '$lib/api';
   import { cachedGet } from '$lib/api-cache.svelte';
   import { createLatestGuard } from '$lib/latest-request';
+  import { appendPage, mergeFirstPage } from '$lib/history-list';
   import CalendarHeatmap from '$lib/CalendarHeatmap.svelte';
   import WorkoutCard from '$lib/workout/WorkoutCard.svelte';
   import SplitsTable from '$lib/workout/SplitsTable.svelte';
@@ -18,16 +19,39 @@
   let recovered: WorkoutListItem[] | null = $state.raw(null);
   let retrying = $state(false);
   // The latest search answer: `items` is null when that search failed. Null = no search shown.
-  let search = $state.raw<{ term: string; items: WorkoutListItem[] | null } | null>(null);
+  // `end` is true when the last page that arrived was short: there are no older matches.
+  let search = $state.raw<{ term: string; items: WorkoutListItem[] | null; end: boolean } | null>(null);
   // Ids deleted on this page. A list requested before the delete can still arrive after it;
   // the real `api()` also refetches /workouts after a DELETE, but that refetch may be
   // superseded, so deleted rows are filtered out of every list shown.
   let removedIds: Set<number> = $state(new Set());
+  const PAGE_SIZE = 50;
+  // The full list with older pages added. Null = only the first page (`workoutCache.data` /
+  // `recovered`) is loaded. The first page comes from the shared cache; later pages are
+  // fetched by hand and kept here.
+  let fullList: WorkoutListItem[] | null = $state.raw(null);
+  // A later page of the full list came back short: there is nothing older.
+  let fullEnded = $state(false);
   // What the box shows: search results when a search was answered, else the full list.
   let workouts = $derived.by(() => {
-    const source = search ? (search.items ?? []) : (workoutCache.data ?? recovered ?? []);
+    const source = search ? (search.items ?? []) : (fullList ?? workoutCache.data ?? recovered ?? []);
     return removedIds.size > 0 ? source.filter(w => !removedIds.has(w.id)) : source;
   });
+  // Paging of whatever the box shows (the full list, or the search results).
+  let loadingMore = $state(false);
+  let moreError = $state(false);
+  let hasMore = $derived.by(() => {
+    if (search) return search.items !== null && !search.end;
+    const first = workoutCache.data ?? recovered;
+    return first !== null && first.length >= PAGE_SIZE && !fullEnded;
+  });
+  const pageGuard = createLatestGuard();
+  const jumpGuard = createLatestGuard();
+  // The page request on its way, so a second ask joins it (one request at a time).
+  let pagePromise: Promise<boolean> | null = null;
+  let sentinel: HTMLElement | null = $state(null);
+  // The day of a calendar tap that is still loading pages (or stopped on a failed page), so Try again can go on.
+  let jumpDate: string | null = null;
   // Full detail (exercises and sets) of the workouts opened so far, by workout id.
   // Kept apart from the list so a new list or search never loses or mixes them up.
   let details: Record<number, WorkoutDetail> = $state({});
@@ -138,8 +162,10 @@
     if (!list || list === lastList) return;
     lastList = list;
     listGen++;
+    // A new first page while older pages are loaded: keep those pages under it.
+    if (fullList) fullList = mergeFirstPage(list, fullList, PAGE_SIZE);
     // Selected rows that no longer exist (in the full list or the search results) leave the selection.
-    const known = new Set([...list, ...(search?.items ?? [])].map(w => w.id));
+    const known = new Set([...(fullList ?? list), ...(search?.items ?? [])].map(w => w.id));
     if ([...selectedIds].some(id => !known.has(id))) {
       selectedIds = new Set([...selectedIds].filter(id => known.has(id)));
     }
@@ -160,17 +186,31 @@
     untrack(() => onListChanged(list));
   });
 
+  /** Drop whatever page request, calendar jump or page error belongs to what the box showed before. */
+  function cancelPaging() {
+    pageGuard.begin();
+    jumpGuard.begin();
+    jumpDate = null;
+    pagePromise = null;
+    loadingMore = false;
+    moreError = false;
+  }
+
   /** Ask for the workouts matching `term`. Only the newest search may change the page. */
   async function runSearch(term: string) {
     const isLatest = searchGuard.begin();
+    cancelPaging();
     searching = true;
     try {
       const items = await api<WorkoutListItem[]>(`/workouts?exerciseName=${encodeURIComponent(term)}`);
       if (!isLatest()) return;
-      search = { term, items };
+      // A new search starts again from its first page alone; the full list does too when it comes back.
+      fullList = null;
+      fullEnded = false;
+      search = { term, items, end: items.length < PAGE_SIZE };
     } catch {
       if (!isLatest()) return;
-      search = { term, items: null };
+      search = { term, items: null, end: true };
     } finally {
       if (isLatest()) searching = false;
     }
@@ -181,7 +221,11 @@
     if (searchTimeout) clearTimeout(searchTimeout);
     searchTimeout = null;
     searchGuard.begin();
+    cancelPaging();
     searching = false;
+    // Back to the first page alone: older pages loaded before the search are not kept.
+    fullList = null;
+    fullEnded = false;
     search = null;
   }
 
@@ -194,6 +238,7 @@
     // The box has moved on: a search already sent for older text must not show its answer
     // while this text waits for its pause.
     searchGuard.begin();
+    cancelPaging();
     if (searchTimeout) clearTimeout(searchTimeout);
     searchTimeout = setTimeout(() => {
       searchTimeout = null;
@@ -204,6 +249,129 @@
   function clearSearch() {
     searchQuery = '';
     resetSearch();
+  }
+
+  /**
+   * Load the next page of what the box shows (the full list, or the search results).
+   * Resolves true when a page was added. A second call while one is on its way joins it,
+   * so there is one request at a time. A failure keeps the rows and sets `moreError`;
+   * nothing retries by itself.
+   */
+  function loadMore(): Promise<boolean> {
+    if (pagePromise) return pagePromise;
+    if (!hasMore || moreError || searching || searchTimeout) return Promise.resolve(false);
+    const isLatest = pageGuard.begin();
+    const current = search;
+    const base = current ? (current.items ?? []) : (fullList ?? workoutCache.data ?? recovered ?? []);
+    // Rows loaded that the server still has: deleted ones are gone from its list too.
+    const offset = base.filter(w => !removedIds.has(w.id)).length;
+    let path = `/workouts?limit=${PAGE_SIZE}&offset=${offset}`;
+    if (current) path += `&exerciseName=${encodeURIComponent(current.term)}`;
+    loadingMore = true;
+    const mine: Promise<boolean> = (async () => {
+      try {
+        const page = await api<WorkoutListItem[]>(path);
+        if (!isLatest()) return false;
+        const end = page.length < PAGE_SIZE;
+        if (current) {
+          search = { term: current.term, items: appendPage(search?.items ?? [], page), end };
+        } else {
+          fullList = appendPage(fullList ?? workoutCache.data ?? recovered ?? [], page);
+          if (end) fullEnded = true;
+        }
+        return true;
+      } catch {
+        if (isLatest()) moreError = true;
+        return false;
+      } finally {
+        if (isLatest()) {
+          loadingMore = false;
+          pagePromise = null;
+        }
+      }
+    })();
+    pagePromise = mine;
+    return mine;
+  }
+
+  /** "Try again" after a later page failed; a calendar tap that was waiting on it goes on. */
+  function retryMore() {
+    moreError = false;
+    if (jumpDate) onDayTap(jumpDate);
+    else loadMore();
+  }
+
+  /**
+   * A page requested before a delete may skip a row (the server's list got shorter after the
+   * offset was chosen): drop it, and the next page asks again with the new count.
+   * (A workout deleted on another device can still skip one row; a reload fixes that.)
+   */
+  function dropPageInFlight() {
+    pageGuard.begin();
+    pagePromise = null;
+    loadingMore = false;
+  }
+
+  // Watch the empty marker after the last row; when it comes within about one screen of the
+  // viewport, load the next page. Made again after every page and every failure so a marker
+  // that is still near the screen asks again (the observer only reports a change).
+  $effect(() => {
+    // Tracked: the marker, the paging state and the number of rows.
+    const el = sentinel;
+    void loadingMore; void moreError; void searching; void workouts.length;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      entries => { if (entries.some(e => e.isIntersecting)) loadMore(); },
+      { rootMargin: `0px 0px ${window.innerHeight}px 0px` },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  /** Open a row from a calendar tap and bring it into view. */
+  async function showRow(id: number) {
+    openRow(id);
+    await tick();
+    document.getElementById(`workout-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /**
+   * A calendar tap on a day with a workout. When that workout is not loaded yet, clear any
+   * search and load older pages one after another until the date is loaded, the last loaded
+   * date is before it, or the list ends. A later tap or a search cancels it.
+   */
+  async function onDayTap(date: string) {
+    const shown = workouts.find(w => w.date === date);
+    if (shown) {
+      jumpGuard.begin();
+      jumpDate = null;
+      showRow(shown.id);
+      return;
+    }
+    if (search || searchQuery) clearSearch();
+    const isCurrent = jumpGuard.begin();
+    jumpDate = date;
+    try {
+      await walkTo(date, isCurrent);
+    } finally {
+      if (isCurrent() && !moreError) jumpDate = null;
+    }
+  }
+
+  /** The loop of a calendar tap: one page at a time until `date` is loaded, passed, or the list ends. */
+  async function walkTo(date: string, isCurrent: () => boolean) {
+    while (isCurrent()) {
+      const loaded = (fullList ?? workoutCache.data ?? recovered ?? []).filter(w => !removedIds.has(w.id));
+      const hit = loaded.find(w => w.date === date);
+      if (hit) {
+        showRow(hit.id);
+        return;
+      }
+      const last = loaded[loaded.length - 1];
+      if (last && last.date < date) return;
+      if (!hasMore) return;
+      if (!(await loadMore())) return;
+    }
   }
 
   /** "Try again" in the failed box: repeat the search in the box, or ask for the full list. */
@@ -232,6 +400,7 @@
     try {
       await api(`/workouts/${id}`, { method: 'DELETE' });
       removedIds = new Set([...removedIds, id]);
+      dropPageInFlight();
       delete details[id];
       deleteConfirmId = null;
     } catch (err) {
@@ -251,6 +420,7 @@
         body: JSON.stringify({ ids }),
       });
       removedIds = new Set([...removedIds, ...ids]);
+      dropPageInFlight();
       for (const id of ids) delete details[id];
       selectedIds = new Set();
       editMode = false;
@@ -319,10 +489,7 @@
       month={calMonth}
       days={calendarDays}
       onNavigate={onCalendarNavigate}
-      onDayClick={(date) => {
-        const w = workouts.find(w => w.date === date);
-        if (w) { openRow(w.id); document.getElementById(`workout-${w.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-      }}
+      onDayClick={onDayTap}
     />
   </section>
 
@@ -351,7 +518,7 @@
     </div>
   {:else}
     <div class="space-y-2">
-      {#each workouts as workout}
+      {#each workouts as workout (workout.id)}
         <div id="workout-{workout.id}" class="rounded-xl overflow-hidden" style="background-color: #1a1a1a;">
           <button
             onclick={() => editMode ? toggleSelect(workout.id) : toggleExpand(workout.id)}
@@ -505,6 +672,26 @@
         </div>
       {/each}
     </div>
+    {#if moreError}
+      <div role="alert" class="py-3 flex items-center justify-between gap-3">
+        <p class="text-sm text-neutral-400">Couldn't load older workouts.</p>
+        <button
+          onclick={retryMore}
+          class="min-h-[44px] px-4 rounded-lg text-sm font-medium bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors"
+        >
+          Try again
+        </button>
+      </div>
+    {:else if hasMore}
+      <!-- Empty marker: when it comes near the screen the next page loads by itself. -->
+      <div bind:this={sentinel}>
+        {#if loadingMore}
+          <div role="status" aria-label="Loading older workouts" class="flex justify-center py-4">
+            <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+          </div>
+        {/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
