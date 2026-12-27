@@ -161,7 +161,7 @@
     {#if cardioExercises.length > 0}
       <section class="mt-5">
         <h3 class="metadata text-[11px] uppercase tracking-[0.2em] mb-2" style="color: var(--secondary);">
-          Cardio Finisher
+          {cardioExercises.length === workout.exercises.length ? 'Cardio' : 'Cardio Finisher'}
         </h3>
         <div class="space-y-2.5">
           {#each cardioExercises as ex}

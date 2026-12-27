@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cardioBlockToAdd, pickCardioExercise } from './add-cardio';
+import { isCardioName } from './exercise-kind';
+import { CARDIO_ONLY_CHOICES, cardioBlockToAdd, cardioOnlyMinutes, cardioOnlyStart, pickCardioExercise } from './add-cardio';
 
 const ex = (id: number, name: string) => ({ id, name });
 
@@ -32,5 +33,22 @@ describe('cardioBlockToAdd', () => {
       id: 9, name: 'Treadmill', suggestedSets: 1, suggestedReps: 1, suggestedWeightKg: 0,
       lastPerformedDaysAgo: 0, isFocus: false, isCardio: true, suggestedDurationSec: 2700, restSeconds: 0,
     });
+  });
+});
+
+describe('cardio-only start', () => {
+  it.each(CARDIO_ONLY_CHOICES.map((c) => c.name))('%s is a cardio exercise', (name) => {
+    expect(isCardioName(name)).toBe(true);
+  });
+
+  it('uses the session length, up to 45 minutes', () => {
+    expect(cardioOnlyMinutes(30)).toBe(30);
+    expect(cardioOnlyMinutes(90)).toBe(45);
+  });
+
+  it('is one set whose reps are the minutes', () => {
+    expect(cardioOnlyStart(335, 30)).toEqual([
+      { exerciseId: 335, displayOrder: 0, supersetGroup: null, sets: [{ reps: 30, weightKg: 0 }] },
+    ]);
   });
 });
