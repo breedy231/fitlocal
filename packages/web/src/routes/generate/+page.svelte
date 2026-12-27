@@ -223,7 +223,7 @@
   // Cardio-only session: one tap on a machine starts it. The minutes can be changed while logging.
   let startingCardio: string | null = $state(null);
   async function startCardioOnly(name: string) {
-    if (startingCardio) return;
+    if (startingCardio || quickStarting || starting) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       showToast('Connect to Wi-Fi to start workout', 'error');
       return;
@@ -243,7 +243,8 @@
           exercises: cardioOnlyStart(exercise.id, cardioOnlyMinutes(duration)),
         }),
       });
-      goto(`/log/${created.id}`);
+      // Awaited, so the buttons stay off until the log page is up.
+      await goto(`/log/${created.id}`);
     } catch (e: any) {
       showToast(e.message || 'Failed to start workout', 'error');
     } finally {
@@ -843,7 +844,7 @@
     <!-- Quick Start — generate + start in one tap using last-used defaults -->
     <button
       onclick={quickStartFreestyle}
-      disabled={quickStarting}
+      disabled={quickStarting || startingCardio !== null}
       class="w-full font-semibold text-lg py-5 rounded-xl mb-4 disabled:opacity-50"
       style="background-color: #22c55e; color: #0f0f0f;"
     >
@@ -927,7 +928,7 @@
     {#each CARDIO_ONLY_CHOICES as { label, name }}
       <button
         onclick={() => startCardioOnly(name)}
-        disabled={startingCardio !== null}
+        disabled={startingCardio !== null || quickStarting || starting}
         class="py-4 rounded-xl text-center font-semibold transition-all min-h-[48px] text-neutral-300 hover:text-white disabled:opacity-50"
         style="background-color: #1a1a1a;"
       >
@@ -1016,7 +1017,7 @@
 
     <button
       onclick={startWorkout}
-      disabled={starting}
+      disabled={starting || startingCardio !== null}
       class="w-full font-semibold text-lg py-4 rounded-xl disabled:opacity-50"
       style="background-color: #22c55e; color: #0f0f0f;"
     >
