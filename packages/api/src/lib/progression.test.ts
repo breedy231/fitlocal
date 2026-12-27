@@ -54,7 +54,7 @@ describe('classifyExercise', () => {
     },
   );
 
-  it.each(['Bicycle Crunch', 'Walking Lunge', 'Mountain Climber', 'Barbell Row'])(
+  it.each(['Bicycle Crunch', 'Bike Crunch', 'Walking Lunge', 'Walking Barbell Lunge', 'Walking Dumbbell Lunge', 'Mountain Climber', 'Barbell Row'])(
     'does not classify "%s" as cardio',
     (name) => {
       expect(classifyExercise(name)).not.toBe('cardio');

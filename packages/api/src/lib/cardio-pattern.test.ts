@@ -15,6 +15,8 @@ describe('CARDIO_PATTERN', () => {
     'Running',
     'Running - Treadmill',
     'Stair Stepper',
+    'Stationary Bike',
+    'Bike',
     'Swimming',
     'Walking',
     'Walking - Treadmill',
@@ -25,6 +27,10 @@ describe('CARDIO_PATTERN', () => {
   const NOT_CARDIO = [
     'Walking Lunge',
     'Dumbbell Walking Lunge',
+    'Walking Barbell Lunge',
+    'Walking Dumbbell Lunge',
+    'Walking Lunges',
+    'Bike Crunch',
     'Crunches',
     'Cable Crunch',
     'Bicycle Crunch', // "cycl" inside bicycle
