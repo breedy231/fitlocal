@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { showToast } from '$lib/toast';
+  import { loadExerciseNames, type ExerciseName } from '$lib/exercise-names';
   import {
     INJURY_PATTERNS,
     INJURY_PATTERN_LABELS,
@@ -11,31 +12,29 @@
     type InjuryPreview,
   } from 'fitlocal-shared';
 
-  interface ExerciseResult { id: number; name: string }
 
   let active: InjuryRestriction | null = $state(null);
   let loaded = $state(false);
+  // The avoid/allow lists have their names. Save waits for this: a list that is
+  // still filling in must never be written back short.
+  let listsLoaded = $state(false);
+  let loadError = $state(false);
   let saving = $state(false);
 
   let label = $state('');
   let notes = $state('');
   let patterns: InjuryPattern[] = $state([]);
   let muscles: string[] = $state([]);
-  let avoidList: ExerciseResult[] = $state([]);
-  let allowList: ExerciseResult[] = $state([]);
+  let avoidList: ExerciseName[] = $state([]);
+  let allowList: ExerciseName[] = $state([]);
 
   let preview: InjuryPreview['excluded'] = $state([]);
   let showPreview = $state(false);
 
   let search = $state('');
-  let searchResults: ExerciseResult[] = $state([]);
+  let searchResults: ExerciseName[] = $state([]);
   let searchTimeout: ReturnType<typeof setTimeout> | null = null;
   let previewTimeout: ReturnType<typeof setTimeout> | null = null;
-
-  async function namesFor(ids: number[]): Promise<ExerciseResult[]> {
-    const rows = await Promise.all(ids.map(id => api<ExerciseResult>(`/exercises/${id}`).catch(() => null)));
-    return rows.filter((r): r is ExerciseResult => r !== null).map(r => ({ id: r.id, name: r.name }));
-  }
 
   function fill(r: InjuryRestriction | null) {
     label = r?.label ?? '';
@@ -44,17 +43,32 @@
     muscles = r ? [...r.avoidMuscles] : [];
   }
 
-  onMount(async () => {
+  async function load() {
+    loaded = false;
+    loadError = false;
+    listsLoaded = false;
     try {
       active = await api<InjuryRestriction | null>('/injury');
-      fill(active);
-      if (active) {
-        [avoidList, allowList] = await Promise.all([namesFor(active.avoidExerciseIds), namesFor(active.allowExerciseIds)]);
-      }
-    } catch { /* offline — card stays empty */ }
+    } catch {
+      // Not the same as "no injury": showing an empty form here would let a save replace the stored one.
+      loadError = true;
+      loaded = true;
+      return;
+    }
+    fill(active);
+    if (active) {
+      // loadExerciseNames never throws: a failed lookup keeps its id under an "Exercise #id" name.
+      [avoidList, allowList] = await Promise.all([
+        loadExerciseNames(active.avoidExerciseIds),
+        loadExerciseNames(active.allowExerciseIds),
+      ]);
+    }
+    listsLoaded = true;
     loaded = true;
     refreshPreview();
-  });
+  }
+
+  onMount(load);
 
   function rules() {
     return {
@@ -88,11 +102,11 @@
   async function runSearch(q: string) {
     if (!q.trim()) { searchResults = []; return; }
     try {
-      searchResults = await api<ExerciseResult[]>(`/exercises/search?q=${encodeURIComponent(q)}`);
+      searchResults = await api<ExerciseName[]>(`/exercises/search?q=${encodeURIComponent(q)}`);
     } catch { searchResults = []; }
   }
 
-  function addTo(list: 'avoid' | 'allow', ex: ExerciseResult) {
+  function addTo(list: 'avoid' | 'allow', ex: ExerciseName) {
     const item = { id: ex.id, name: ex.name };
     // An exercise lives in at most one list.
     avoidList = avoidList.filter(e => e.id !== ex.id);
@@ -158,6 +172,12 @@
 
   {#if !loaded}
     <p class="text-sm text-neutral-500">Loading…</p>
+  {:else if loadError}
+    <p class="text-sm text-red-400 mb-3" role="alert">Couldn't load your injury settings.</p>
+    <button
+      onclick={load}
+      class="py-3 px-4 rounded-lg bg-neutral-800 text-neutral-300 text-sm min-h-[48px]"
+    >Try again</button>
   {:else}
     <div class="space-y-4">
       <input
@@ -269,7 +289,7 @@
       <div class="flex gap-2">
         <button
           onclick={save}
-          disabled={saving}
+          disabled={saving || !listsLoaded}
           class="flex-1 py-3 px-4 rounded-lg bg-green-600 text-white font-medium text-sm min-h-[48px] disabled:opacity-50"
         >{saving ? 'Saving…' : active ? 'Update Restrictions' : 'Save Restrictions'}</button>
         {#if active}

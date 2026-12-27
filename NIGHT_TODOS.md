@@ -20,3 +20,6 @@
 - packages/web/src/routes/history/+page.svelte bulkDelete: rows selected before a search stay selected while hidden, and Delete Selected sends them too (pre-existing; spec 91 code review).
 - packages/api/src/lib/assistant/tools.ts:65: log_body_weight with a tiny positive weight (under ~0.011 lbs) rounds to 0 kg, which saveHealthDay drops, yet the reply says "Logged body weight"; reject kg <= 0 in the guard.
 - packages/web/src/lib/settings/GoalCards.svelte (Cut Phase dates): a row already holding a malformed cut date (stored before spec 73) is no longer resent, but stays stored and shows blank in the date input; no cleanup migration exists.
+- packages/web/src/lib/InjuryCard.svelte:103 runSearch has the same stale-answer race that spec 97 fixed in ExclusionsCard (guard with createLatestGuard(), cancel the pending timer on add).
+- packages/web/src/lib/settings/ExclusionsCard.svelte:112 "Remove" button and the search-result rows are under the 44px tap target; left as is in spec 97, which asked for the same look.
+- packages/web/src/lib/exercise-names.ts:30 name lookups (GET) have no timeout, so a hung connection leaves the cards on "Loading…" (api.ts only times out writes).
