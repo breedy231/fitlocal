@@ -8,7 +8,6 @@
 - packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).
 - packages/api/src/lib/injury.ts:22 OVERHEAD regex misses 'Seated Dumbbell Press' (overhead pattern keeps it; only freeweight_push removes it) — noticed in spec 67 review, not changed
 - packages/web/src/lib/components/WeightTrendChart.svelte:30, packages/api/src/routes/goals.ts:~144,~254 targetWeightKg/targetCalories of 0 are accepted (spec 73) but charted as a 0 lbs line / treated as unset; decide whether 0 should be valid.
-- packages/web/src/routes/settings/+page.svelte:88-89 resends stored cut dates on every save; a row already holding a malformed date (stored before spec 73) now 400s every cut-card save until cleared. No cleanup migration exists.
 - packages/api/src/lib/http.ts:15 validation `details` are raw AJV paths ("body/reps must be >= 0"); since spec 74 they appear verbatim in toasts. Consider friendlier wording.
 - packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
 - packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.
@@ -20,3 +19,4 @@
 - packages/web/src/routes/history/+page.svelte:229 the calendar day tap looks in the shown list, so a day hidden by an active search does nothing (spec 91 review).
 - packages/web/src/routes/history/+page.svelte bulkDelete: rows selected before a search stay selected while hidden, and Delete Selected sends them too (pre-existing; spec 91 code review).
 - packages/api/src/lib/assistant/tools.ts:65: log_body_weight with a tiny positive weight (under ~0.011 lbs) rounds to 0 kg, which saveHealthDay drops, yet the reply says "Logged body weight"; reject kg <= 0 in the guard.
+- packages/web/src/lib/settings/GoalCards.svelte (Cut Phase dates): a row already holding a malformed cut date (stored before spec 73) is no longer resent, but stays stored and shows blank in the date input; no cleanup migration exists.
