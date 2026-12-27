@@ -20,3 +20,4 @@
 - packages/web/src/routes/history/+page.svelte:196-220 the search spinner and the clear (x) button are both absolute right-3, so they overlap while a search is pending; the search input also has no aria-label (designer review of spec 91).
 - packages/web/src/routes/history/+page.svelte:229 the calendar day tap looks in the shown list, so a day hidden by an active search does nothing (spec 91 review).
 - packages/web/src/routes/history/+page.svelte bulkDelete: rows selected before a search stay selected while hidden, and Delete Selected sends them too (pre-existing; spec 91 code review).
+- packages/api/src/lib/assistant/tools.ts:65: log_body_weight with a tiny positive weight (under ~0.011 lbs) rounds to 0 kg, which saveHealthDay drops, yet the reply says "Logged body weight"; reject kg <= 0 in the guard.

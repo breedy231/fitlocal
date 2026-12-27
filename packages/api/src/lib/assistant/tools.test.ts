@@ -6,7 +6,6 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import Database from 'better-sqlite3';
 import type DatabaseType from 'better-sqlite3';
 import { localDate } from '../dates.js';
 
@@ -21,34 +20,15 @@ let tools: typeof import('./tools.js');
 let context: typeof import('./context.js');
 
 beforeAll(async () => {
-  // db.ts creates indexes on these tables at import time, so they must exist
-  // first. Build + seed on a pre-connection, then let the singleton open it.
-  const seed = new Database(TMP_DB);
-  seed.pragma('journal_mode = WAL');
-  seed.exec(`
-    CREATE TABLE workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, notes TEXT);
-    CREATE TABLE exercises (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
-    CREATE TABLE workout_exercises (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      workout_id INTEGER NOT NULL, exercise_id INTEGER NOT NULL, display_order INTEGER DEFAULT 0
-    );
-    CREATE TABLE sets (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, workout_exercise_id INTEGER NOT NULL,
-      reps INTEGER, weight_kg REAL, duration_seconds INTEGER, distance_meters REAL, completed INTEGER DEFAULT 0
-    );
-    CREATE TABLE health_snapshots (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, body_weight_kg REAL,
-      hrv REAL, sleep_hours REAL, calories INTEGER, protein_g REAL
-    );
-    CREATE TABLE user_goals (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, maintenance_calories INTEGER, target_calories INTEGER,
-      target_protein_g REAL, target_weight_kg REAL, cut_start_date TEXT, cut_end_date TEXT,
-      goal_mode TEXT, goal_mode_start_date TEXT
-    );
-  `);
+  // Schema comes from migrate.ts on the temp DB (so tables match production),
+  // then the singleton db.js opens the same file.
+  process.env.DATABASE_PATH = TMP_DB;
+  await import('../../migrate.js');
+  const dbmod = await import('../../db.js');
+  sqlite = dbmod.sqlite;
 
   // Seed: a bench press with two completed sessions.
-  seed.exec(`
+  sqlite.exec(`
     INSERT INTO exercises (id, name) VALUES
       (1, 'Barbell Bench Press'),
       (2, 'Dumbbell Bench Press'),
@@ -63,11 +43,7 @@ beforeAll(async () => {
       (1, 5, 60, 1), (1, 5, 60, 1),
       (2, 5, 62.5, 1);
   `);
-  seed.close();
 
-  process.env.DATABASE_PATH = TMP_DB;
-  const dbmod = await import('../../db.js');
-  sqlite = dbmod.sqlite;
   tools = await import('./tools.js');
   context = await import('./context.js');
 });
@@ -96,6 +72,19 @@ describe('log_body_weight', () => {
     expect(count.c).toBe(1);
     const updated = sqlite.prepare('SELECT body_weight_kg FROM health_snapshots WHERE date = ?').get(localDate()) as { body_weight_kg: number };
     expect(updated.body_weight_kg).toBeCloseTo(81.2, 1); // 179 * 0.45359237
+  });
+
+  it('keeps the other columns of the day and replaces only the weight', () => {
+    const day = '2099-03-04';
+    sqlite.prepare('INSERT INTO health_snapshots (date, steps, calories, hrv, body_weight_kg) VALUES (?, ?, ?, ?, ?)').run(day, 4321, 2345, 55, 100);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(`${day}T18:00:00Z`));
+    tools.executeAssistantTool('log_body_weight', { lbs: 181 });
+    tools.executeAssistantTool('log_body_weight', { lbs: 179 });
+    const rows = sqlite.prepare('SELECT * FROM health_snapshots WHERE date = ?').all(day) as Record<string, number>[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ steps: 4321, calories: 2345, hrv: 55 });
+    expect(rows[0].body_weight_kg).toBeCloseTo(81.2, 1); // 179 lbs
   });
 
   it('dates the row by the Central day, not the UTC day (8:30 pm CST)', () => {

@@ -5,6 +5,7 @@ import { parseHealthExportZip, computeLatestByMetric, computeMissingMetrics } fr
 import { lbsToKg, inchesToCm, normalizeBodyFatPct } from 'fitlocal-shared';
 import { localDate, addDays, isCalendarDate } from '../lib/dates.js';
 import { parseAutoExport, type AutoExportPayload } from '../lib/health-auto-export.js';
+import { saveHealthDay } from '../lib/health-store.js';
 
 // Runtime validation (#82) — see routes/sets.ts for the conventions.
 // steps is number (not integer): HealthKit sends float aggregates.
@@ -146,31 +147,11 @@ export async function healthRoutes(app: FastifyInstance) {
     const { date, bodyFatPct, ...numbers } = req.body;
     if (!isCalendarDate(date)) return reply.status(400).send(BAD_DATE);
     // Same rule as /health/sync: a null, missing or zero value means "not
-    // sent" (zero is never a real reading for these metrics), and body fat
-    // goes through normalizeBodyFatPct. Only what is left is written.
-    const fields: Record<string, number> = {};
-    for (const [key, value] of Object.entries(numbers)) {
-      if (value) fields[key] = value;
-    }
-    const fat = normalizeBodyFatPct(bodyFatPct);
-    if (fat != null) fields.bodyFatPct = fat;
-
-    // One row per day (unique index on date): when the day already has a row,
-    // from a Health sync say, merge into it and leave every other column alone.
-    const existing = db
-      .select({ id: schema.healthSnapshots.id })
-      .from(schema.healthSnapshots)
-      .where(eq(schema.healthSnapshots.date, date))
-      .get();
-    if (existing) {
-      if (Object.keys(fields).length > 0) {
-        db.update(schema.healthSnapshots).set(fields).where(eq(schema.healthSnapshots.id, existing.id)).run();
-      }
-      const merged = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.id, existing.id)).get();
-      return reply.status(200).send(merged);
-    }
-    const result = db.insert(schema.healthSnapshots).values({ date, ...fields }).returning().get();
-    return reply.status(201).send(result);
+    // sent", and body fat goes through normalizeBodyFatPct. saveHealthDay
+    // writes only what is left, merging into the day's row when it has one.
+    const action = saveHealthDay(db, date, { ...numbers, bodyFatPct: normalizeBodyFatPct(bodyFatPct) });
+    const row = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.date, date)).get();
+    return reply.status(action === 'inserted' ? 201 : 200).send(row);
   });
 
   // iOS Shortcut / HealthKit sync endpoint (idempotent — upserts one day's row, today by default)
@@ -249,35 +230,16 @@ export async function healthRoutes(app: FastifyInstance) {
       `health/sync for ${date} — fields: ${present.join(', ') || 'none'}`
     );
 
-    const existing = db.all<{ id: number }>(
-      sql`SELECT id FROM health_snapshots WHERE date = ${date} LIMIT 1`
-    );
-
-    if (existing.length > 0) {
-      db.run(sql`UPDATE health_snapshots SET
-        resting_hr = COALESCE(${restingHr ?? null}, resting_hr),
-        hrv = COALESCE(${hrv ?? null}, hrv),
-        sleep_hours = COALESCE(${sleepHours ?? null}, sleep_hours),
-        steps = COALESCE(${steps ?? null}, steps),
-        body_weight_kg = COALESCE(${bodyWeightKg ?? null}, body_weight_kg),
-        calories = COALESCE(${calories ?? null}, calories),
-        protein_g = COALESCE(${proteinG ?? null}, protein_g),
-        body_fat_pct = COALESCE(${bodyFatPct}, body_fat_pct),
-        lean_mass_kg = COALESCE(${leanMassKg}, lean_mass_kg),
-        waist_cm = COALESCE(${waistCm}, waist_cm)
-        WHERE date = ${date}`);
+    const action = saveHealthDay(db, date, fields);
+    if (action === 'updated') {
+      // Raw row (snake_case keys) on purpose: that is what this branch has always answered.
       const updated = db.all<Record<string, unknown>>(
         sql`SELECT * FROM health_snapshots WHERE date = ${date} LIMIT 1`
       );
       req.log.info({ date, action: 'updated', fields: present }, `health/sync updated existing row for ${date}`);
       return reply.status(200).send({ ...updated[0], ignoredFields });
     }
-
-    const result = db
-      .insert(schema.healthSnapshots)
-      .values({ date, hrv, restingHr, sleepHours, steps, bodyWeightKg, calories, proteinG, bodyFatPct, leanMassKg, waistCm })
-      .returning()
-      .get();
+    const result = db.select().from(schema.healthSnapshots).where(eq(schema.healthSnapshots.date, date)).get()!;
     req.log.info({ date, action: 'inserted', id: result.id, fields: present }, `health/sync inserted new row for ${date}`);
     return reply.status(201).send({ ...result, ignoredFields });
   });
@@ -368,14 +330,8 @@ export async function healthRoutes(app: FastifyInstance) {
         const sent = Math.round(days.get(date)!.steps ?? 0);
         if (sent === 0) continue;
         const existing = tx.all<{ steps: number | null }>(sql`SELECT steps FROM health_snapshots WHERE date = ${date} LIMIT 1`);
-        if (existing.length > 0) {
-          const steps = wholeDays.has(date) ? sent : Math.max(sent, existing[0].steps ?? 0);
-          tx.run(sql`UPDATE health_snapshots SET steps = ${steps} WHERE date = ${date}`);
-          applied.push({ date, action: 'updated', steps });
-        } else {
-          tx.run(sql`INSERT INTO health_snapshots (date, steps) VALUES (${date}, ${sent})`);
-          applied.push({ date, action: 'inserted', steps: sent });
-        }
+        const steps = existing.length > 0 && !wholeDays.has(date) ? Math.max(sent, existing[0].steps ?? 0) : sent;
+        applied.push({ date, action: saveHealthDay(tx, date, { steps }), steps });
       }
     });
 
