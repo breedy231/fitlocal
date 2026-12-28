@@ -40,3 +40,25 @@ request fails. Each web step also moves its card out of the page.
 5. 97 keeps ids that could not be looked up; moves the exclusions card.
 
 **Single fixes: 98, 99.** The cardio rule and the overhead injury rule.
+
+## Queue, a01 to a12 (added 2026-12-28)
+
+Names sort as text and 99 is used, so numbering goes on as `a01-`, `a02-`, ... (a08 is a gap: it became a draft.)
+The runner takes any `.md` that is not `draft-*` or this file, and letters sort
+after digits. After `a99-`, use `b01-`.
+
+**Safety and data loss first: a01 to a03.** a01 keeps a root-level test run off
+the dev database, a02 stops bulk delete from removing hidden rows, a03 makes
+routine delete ask.
+
+**Project: imports (a04, a05, in order).** The Obsidian import turns the app's own
+effort lines into exercises; both importers lose what a cardio session shows.
+
+**Single fixes: a06 to a12.** Routine text, progression after a zero-weight set,
+Training Balance, past challenges, PDF import errors,
+rest labels.
+
+New drafts: `draft-pdf-import-in-production.md`, `draft-fitbod-multiplier.md`.
+
+Checked and not re-proposed: assisted lifts have no e1RM on purpose (spec 59);
+the Fitbod UTC offset rule is decided (spec 47).
