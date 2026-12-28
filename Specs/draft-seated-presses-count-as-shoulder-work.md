@@ -1,4 +1,9 @@
-# a08: Seated and standing free-weight presses count as shoulder work
+# Draft: seated and standing free-weight presses count as shoulder work
+
+**Question for Brendan:** should seated and standing dumbbell or barbell presses count as shoulder work instead of
+chest? It changes muscle reports and recovery for past workouts, and generated workouts may use them in a shoulder
+slot. Recommendation: yes. Spec 99 already treats them as overhead presses for injuries.
+
 
 No dependencies. Edits `packages/api/src/lib/recovery.ts`, `lib/injury.ts`,
 `lib/progression.ts` and their tests. Follows spec 99 (injury rules).

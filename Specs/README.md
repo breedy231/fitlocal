@@ -43,7 +43,7 @@ request fails. Each web step also moves its card out of the page.
 
 ## Queue, a01 to a12 (added 2026-12-28)
 
-Names sort as text and 99 is used, so numbering goes on as `a01-`, `a02-`, ...
+Names sort as text and 99 is used, so numbering goes on as `a01-`, `a02-`, ... (a08 is a gap: it became a draft.)
 The runner takes any `.md` that is not `draft-*` or this file, and letters sort
 after digits. After `a99-`, use `b01-`.
 
@@ -55,7 +55,7 @@ routine delete ask.
 effort lines into exercises; both importers lose what a cardio session shows.
 
 **Single fixes: a06 to a12.** Routine text, progression after a zero-weight set,
-shoulder muscle mapping, Training Balance, past challenges, PDF import errors,
+Training Balance, past challenges, PDF import errors,
 rest labels.
 
 New drafts: `draft-pdf-import-in-production.md`, `draft-fitbod-multiplier.md`.
