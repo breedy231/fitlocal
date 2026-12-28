@@ -19,7 +19,11 @@ export type ExerciseFilter = (ex: RestrictableExercise) => boolean;
 // Anything with load above the head: presses, overhead extensions/curls,
 // pullovers, Olympic-style lifts, overhead carries/lunges. Pull-ups and
 // pulldowns are deliberately NOT here — they are pulling, not loading overhead.
-const OVERHEAD = /overhead|shoulder.?press|military|\bohp\b|arnold|push.?press|jerk|thruster|snatch|landmine.?press|front.?press|\bz.?press|pike|handstand|pull.?over/i;
+// Seated/standing free-weight presses ("Seated Dumbbell Press", "Barbell Seated
+// Press") are shoulder presses, so they match in either word order. A bare
+// "Dumbbell Press" stays out because it usually means the flat bench press, and
+// so does "Machine Seated Press", which can be a chest press.
+const OVERHEAD = /overhead|shoulder.?press|military|\bohp\b|arnold|push.?press|jerk|thruster|snatch|landmine.?press|front.?press|\bz.?press|pike|handstand|pull.?over|\b(?:seated|standing)[\s-]+(?:dumbbell|barbell|kettlebell)[\s-]+press\b|\b(?:dumbbell|barbell|kettlebell)[\s-]+(?:seated|standing)[\s-]+press\b/i;
 
 // Pushing movement words. Narrowed to upper-body push via muscle groups below,
 // so leg press / calf press / glute kickback never match.
