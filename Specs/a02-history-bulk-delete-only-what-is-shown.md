@@ -23,6 +23,8 @@ happens to a selected row from an older page, because a search drops loaded page
 3. After a delete, behave as today (selection cleared, edit mode off).
 4. Do not remove hidden rows from `selectedIds`: clearing the search shows them
    selected again.
+5. Remove the `NIGHT_TODOS.md` line about history `bulkDelete` and rows selected
+   before a search (spec 91 code review).
 
 Edge cases: every selected row hidden (button disabled, no count); a search that
 is still loading (the old rows are on screen, so they are what counts).

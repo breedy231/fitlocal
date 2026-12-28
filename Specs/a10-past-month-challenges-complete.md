@@ -16,10 +16,12 @@ month's. A past month with `completed = 0` and a met target stays that way in
 ## Scope
 
 1. In `GET /challenges/current`, first (before the "not enough data" returns),
-   take rows with month before the current one and not completed. When
+   take rows with month before the current one and not completed (`completed` is 0
+   or NULL). When
    `computeCurrentValue(type, month) >= targetValue`, set `completed` and
    `completedAt`.
-2. `completedAt` is `<date of the last performed workout in that month>T12:00:00.000Z`
+2. `completedAt` is `<date of the last performed workout in that month, first 10
+   characters>T12:00:00.000Z`
    (the style of the volume migration in `migrate.ts`).
 3. Never clear a completed flag, never touch targets, never create challenges for
    past months. A second request changes nothing.

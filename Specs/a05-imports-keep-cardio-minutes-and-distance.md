@@ -25,11 +25,12 @@ The app's convention is that for cardio `reps` holds minutes
    when `Resistance` is above 0.
 2. Both importers: when the exercise name matches `CARDIO_PATTERN` (from
    `fitlocal-shared`) and there is a duration above 0 and no reps, set
-   `reps = Math.round(seconds / 60)`. A plank or other timed non-cardio set keeps
+   `reps = Math.max(1, Math.round(seconds / 60))`. A plank or other timed non-cardio set keeps
    `reps` null.
 3. `/import/fitbod`: a parse error, or a non-empty file whose header lacks `Date`
    or `Exercise`, answers 400 `{ error: "This doesn't look like a Fitbod CSV export" }`
-   and writes nothing. A header-only file still imports nothing with 201.
+   and writes nothing. Pass `bom: true` to the parser, so a file saved with a
+   byte-order mark is not refused for its first column name. A header-only file still imports nothing with 201.
 
 Existing rows do not change, and a re-import still skips days that have a workout.
 Response shape is unchanged.
