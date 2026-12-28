@@ -78,6 +78,46 @@ describe('restrictionReasons — PT rules (overhead + free-weight push)', () => 
   });
 });
 
+describe('restrictionReasons — overhead rule alone', () => {
+  const OVERHEAD_ONLY: InjuryRestriction = { ...PT_RULES, avoidPatterns: ['overhead'] };
+  const overheadRemoves = (name: string, id = 1, r = OVERHEAD_ONLY) =>
+    restrictionReasons(ex(name, [], id), r).length > 0;
+
+  it.each([
+    'Seated Dumbbell Press',
+    'Seated Barbell Press',
+    'Standing Barbell Press',
+    'Standing Kettlebell Press',
+    'Dumbbell Seated Press',
+    'Barbell Seated Press',
+    'Dumbbell Seated Press Palms In',
+    'Kettlebell Seated Press',
+    'Standing-Dumbbell-Press',
+  ])('removes %s', (name) => {
+    expect(overheadRemoves(name)).toBe(true);
+  });
+
+  it.each([
+    // A bare "Dumbbell Press" usually means the flat bench press.
+    'Dumbbell Press',
+    'Incline Dumbbell Press',
+    // "Machine Seated Press" could be a chest press
+    'Machine Seated Press',
+    // Seated/standing, but not a free-weight press
+    'Seated Cable Row',
+    'Seated Dumbbell Curl',
+    'Seated Leg Press',
+    'Standing Calf Raise',
+  ])('keeps %s', (name) => {
+    expect(overheadRemoves(name)).toBe(false);
+  });
+
+  it('an allowed exercise id still wins over the rule', () => {
+    const r = { ...OVERHEAD_ONLY, allowExerciseIds: [7] };
+    expect(overheadRemoves('Seated Dumbbell Press', 7, r)).toBe(false);
+  });
+});
+
 describe('restrictionReasons — muscles and per-exercise overrides', () => {
   it('removes by avoided muscle', () => {
     const r = { ...PT_RULES, avoidPatterns: [], avoidMuscles: ['biceps'] };
