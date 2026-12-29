@@ -54,7 +54,7 @@ Monorepo with npm workspaces — three packages:
 
 **Data flow:** Web SPA → Fastify API (:3001) → SQLite file. In production, the API serves the built SPA via `@fastify/static`. In dev, they run on separate ports.
 
-**Production server:** Fly.io at `https://fitlocal-app.fly.dev`. Single `shared-cpu-1x` machine (ord region). DB is at `/app/fitlocal.db` inside the container, continuously replicated to Cloudflare R2 (`fitlocal-db` bucket) via Litestream. On cold start, Litestream restores from R2 before Node starts. Local dev DB lives at `fitlocal.db` in the project root (not `packages/fitlocal.db`).
+**Production server:** Fly.io at `https://fitlocal-app.fly.dev`. Single `shared-cpu-1x` machine (iad region). DB is at `/app/fitlocal.db` inside the container, continuously replicated to Cloudflare R2 (`fitlocal-db` bucket) via Litestream. On cold start, Litestream restores from R2 before Node starts. Local dev DB lives at `fitlocal.db` in the project root (not `packages/fitlocal.db`).
 
 **IMPORTANT: API route prefix.** Production (`NODE_ENV=production`) mounts all routes under `/api` (e.g., `/api/workouts`). Dev mode (`tsx watch`) has NO prefix (e.g., `/workouts`). Production = `https://fitlocal-app.fly.dev/api/...`. Dev = `http://localhost:3001/...`.
 
