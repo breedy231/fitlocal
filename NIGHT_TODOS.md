@@ -26,3 +26,4 @@
 - packages/web/src/routes/history/+page.svelte (bulk delete dialog heading and body): "Delete 1 Workouts" / "Delete 1 workouts?" is not singular for one row (spec a02 review).
 - packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
 - packages/web/src/routes/programs/+page.svelte:221,230: export/delete buttons are 28px (w-7 h-7), below the 44px tap target (a03 fixed this on routines only)
+- packages/api/src/lib/obsidian-import-db.ts:88 stores parsed RIR directly as rpe (RPE is normally 10 - RIR); check intent

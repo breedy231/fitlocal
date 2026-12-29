@@ -31,16 +31,22 @@ export interface ParsedWorkout {
 }
 
 // "3 sets x 8 reps x 135 lbs"  |  "3 sets x 15 reps" (bodyweight)
-const WORKING_RE = /^(\d+)\s*sets?\s*x\s*(\d+)\s*reps?(?:\s*x\s*([\d.]+)\s*lbs?)?\s*$/i;
+// The weight may be negative: an assisted machine counts the help as -lbs.
+const WORKING_RE = /^(\d+)\s*sets?\s*x\s*(\d+)\s*reps?(?:\s*x\s*(-?[\d.]+)\s*lbs?)?\s*$/i;
 // "8 reps x 95 lbs" — a single set line (warmup until the exercise has a working set)
-const SINGLE_RE = /^(\d+)\s*reps?\s*x\s*([\d.]+)\s*lbs?\s*$/i;
-// "1 reps in reserve" / "2 RIR"
-const RIR_RE = /^(\d+)\s*(?:reps?\s+in\s+reserve|rir)\b/i;
+const SINGLE_RE = /^(\d+)\s*reps?\s*x\s*(-?[\d.]+)\s*lbs?\s*$/i;
+// "12 reps" alone — one set, no weight
+const REPS_ONLY_RE = /^(\d+)\s*reps?\s*$/i;
+// "1 reps in reserve" / "2 RIR" / a range "1-2 reps in reserve (note)" (first number wins)
+const RIR_RE = /^(\d+)(?:\s*[-–]\s*\d+)?\s*(?:reps?\s+in\s+reserve|rir)\b/i;
 // cardio: "48 mins", "4.45 mi"
 const MINS_RE = /^([\d.]+)\s*min(?:ute)?s?\b/i;
+// cardio time that is not whole minutes: "12:30" (seconds 00-59)
+const CLOCK_RE = /^(\d+):([0-5]\d)$/;
 const MILES_RE = /^([\d.]+)\s*mi(?:les?)?\b/i;
 // lines we intentionally ignore as set data (e.g. "1.0 incline")
-const IGNORE_RE = /^[\d.]+\s*incline\b/i;
+// and "?" (the briefing's unknown duration)
+const IGNORE_RE = /^(?:[\d.]+\s*incline\b|\?$)/i;
 const DATE_RE = /(\d{4}-\d{2}-\d{2})/;
 
 /** Apply an RIR value to the working (non-warmup) sets of an exercise. */
@@ -102,10 +108,13 @@ export function parseObsidianWorkout(text: string): ParsedWorkout {
     // Cardio: minutes and miles of ONE session are written on two adjacent
     // lines. A duration-only line directly after a distance-only set (or the
     // reverse) completes that set; anything else starts a new set.
-    if ((m = line.match(MINS_RE))) {
+    // "M:SS" is the same duration written as a clock: M + SS/60 minutes.
+    const clock = line.match(CLOCK_RE);
+    const mins = clock ? null : line.match(MINS_RE);
+    if (clock || mins) {
       if (current) {
         const last = current.sets[current.sets.length - 1];
-        const value = parseFloat(m[1]);
+        const value = clock ? parseInt(clock[1], 10) + parseInt(clock[2], 10) / 60 : parseFloat(mins![1]);
         if (last && isCardioOnly(last, 'distanceMi')) last.durationMin = value;
         else current.sets.push({ durationMin: value });
       }
@@ -132,6 +141,12 @@ export function parseObsidianWorkout(text: string): ParsedWorkout {
       const set: ParsedSet = { reps: parseInt(m[1], 10), weightLbs: parseFloat(m[2]) };
       if (!hasWorking) set.isWarmup = true;
       current.sets.push(set);
+      continue;
+    }
+
+    if ((m = line.match(REPS_ONLY_RE))) {
+      if (!current) current = { name: 'Unknown', sets: [] };
+      current.sets.push({ reps: parseInt(m[1], 10) });
       continue;
     }
 

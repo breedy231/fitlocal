@@ -194,3 +194,67 @@ describe('parseObsidianWorkout cardio merging', () => {
     expect(after[1].sets).toHaveLength(3);
   });
 });
+
+// Text that scripts/daily-briefing.py writes must import without creating junk
+// exercises (each unknown name becomes a real exercise in the catalog).
+describe('parseObsidianWorkout reads the lines FitLocal itself writes', () => {
+  const parse = (body: string) => parseObsidianWorkout(`Push 2026-01-02\n${body}`).exercises;
+
+  it('accepts an RIR range with a hyphen or en dash and uses the first number', () => {
+    for (const line of ['1-2 reps in reserve', '1–2 reps in reserve', '1 - 2 RIR']) {
+      expect(parse(`Bench Press\n3 sets x 8 reps x 135 lbs\n${line}`)).toEqual([
+        { name: 'Bench Press', sets: [{ reps: 8, weightLbs: 135, rir: 1 }, { reps: 8, weightLbs: 135, rir: 1 }, { reps: 8, weightLbs: 135, rir: 1 }] },
+      ]);
+    }
+  });
+
+  it('ignores trailing text after the effort line', () => {
+    const ex = parse(
+      'Squat\n3 sets x 5 reps x 185 lbs\n3-4 reps in reserve (first time back on this lift)\n' +
+        'Row\n3 sets x 8 reps x 100 lbs\n2-3 reps in reserve (rebuild, week 2 back)',
+    );
+    expect(ex.map((e) => e.name)).toEqual(['Squat', 'Row']);
+    expect(ex[0].sets.map((s) => s.rir)).toEqual([3, 3, 3]);
+    expect(ex[1].sets.map((s) => s.rir)).toEqual([2, 2, 2]);
+  });
+
+  it('reads M:SS alone on a line as M + SS/60 minutes', () => {
+    expect(parse('Treadmill\n12:30')).toEqual([{ name: 'Treadmill', sets: [{ durationMin: 12.5 }] }]);
+  });
+
+  it('an M:SS line joins a distance-only set like a "mins" line does', () => {
+    expect(parse('Treadmill\n1.5 mi\n12:30')[0].sets).toEqual([{ durationMin: 12.5, distanceMi: 1.5 }]);
+    expect(parse('Treadmill\n12:30\n1.5 mi')[0].sets).toEqual([{ durationMin: 12.5, distanceMi: 1.5 }]);
+  });
+
+  it('accepts a negative weight (assisted machine) in the working and single-set lines', () => {
+    expect(parse('Assisted Pull Up\n8 reps x -70 lbs\n3 sets x 8 reps x -50 lbs\n2 RIR')).toEqual([
+      {
+        name: 'Assisted Pull Up',
+        sets: [
+          { reps: 8, weightLbs: -70, isWarmup: true },
+          { reps: 8, weightLbs: -50, rir: 2 },
+          { reps: 8, weightLbs: -50, rir: 2 },
+          { reps: 8, weightLbs: -50, rir: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it('reads "N reps" alone on a line as one set with no weight', () => {
+    expect(parse('Push Up\n12 reps')).toEqual([{ name: 'Push Up', sets: [{ reps: 12 }] }]);
+  });
+
+  it('ignores a line that is only "?" (unknown duration)', () => {
+    expect(parse('Treadmill\n?\nBike\n20 mins')).toEqual([
+      { name: 'Treadmill', sets: [] },
+      { name: 'Bike', sets: [{ durationMin: 20 }] },
+    ]);
+  });
+
+  it('still treats names with digits, colons or dashes inside other words as exercises', () => {
+    expect(parse('Test 90-90 Hold\n3 sets x 5 reps').map((e) => e.name)).toEqual(['Test 90-90 Hold']);
+    expect(parse('Zone 2: Bike\nWeek 1-2 Prep').map((e) => e.name)).toEqual(['Zone 2: Bike', 'Week 1-2 Prep']);
+    expect(parse('Bench Press\n12:75').map((e) => e.name)).toEqual(['Bench Press', '12:75']);
+  });
+});
