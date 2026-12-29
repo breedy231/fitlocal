@@ -5,18 +5,15 @@
 - packages/api/src/routes/recovery.ts:90 /training-load keeps only weight_kg > 0, so assisted sets add no training load.
 - packages/web/src/lib/api-cache.svelte.ts:16 refreshers is keyed by path, so only the last cachedGet instance per path is refetched; a per-path subscriber set would remove the adopt-from-cache workaround in doFetch (spec 50 review)
 - packages/shared/src/units.ts:56 progressWeightKg(-1, 2.5) crosses zero (about +1.13 kg, a positive load) for a small assistance; spec 60 leaves progress alone.
-- packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).
 - packages/web/src/lib/components/WeightTrendChart.svelte:30, packages/api/src/routes/goals.ts:~144,~254 targetWeightKg/targetCalories of 0 are accepted (spec 73) but charted as a 0 lbs line / treated as unset; decide whether 0 should be valid.
 - packages/api/src/lib/http.ts:15 validation `details` are raw AJV paths ("body/reps must be >= 0"); since spec 74 they appear verbatim in toasts. Consider friendlier wording.
 - packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
 - packages/web/src/routes/programs/[id]/+page.svelte:133 and packages/web/src/routes/generate/+page.svelte:680: `{#if ex.restSeconds}` hides a rest of 0; use `!= null` if 0 should show.
 - packages/api/src/routes/recovery.ts:171 /deload-check drops only the current week (spec 78 wording); a future-dated week with ticked sets would still count. `r.week < currentWeek` would cover both if that can happen.
 - packages/web/src/routes/generate/+page.svelte:82-84 a dead stored profile id is still sent if /equipment-profiles fails or a generate tap lands before it loads; the API (generate.ts:16) then applies no restriction. Possible fix: API rejects unknown profileId (spec 84 left it out).
-- vitest.config.ts (packages/api): `setupFiles` only loads when vitest runs from `packages/api` (`npm run test:run -w packages/api`). The root-level single-file command in CLAUDE.md/NIGHT_SHIFT.md (`npx vitest run packages/api/src/...`) finds no config, skips test-setup.ts, and still creates `<repo>/fitlocal.db` for the six files in spec 87. Needs a root vitest workspace or a doc change.
 - packages/web/src/routes/history/+page.svelte:378,389 (Edit link, Delete button in an open row) use py-2 (~36px), under the 44px tap-target rule (designer review of spec 90).
 - packages/web/src/routes/history/+page.svelte:196-220 the search spinner and the clear (x) button are both absolute right-3, so they overlap while a search is pending; the search input also has no aria-label (designer review of spec 91).
 - packages/web/src/routes/history/+page.svelte:229 the calendar day tap looks in the shown list, so a day hidden by an active search does nothing (spec 91 review).
-- packages/web/src/routes/history/+page.svelte bulkDelete: rows selected before a search stay selected while hidden, and Delete Selected sends them too (pre-existing; spec 91 code review).
 - packages/api/src/lib/assistant/tools.ts:65: log_body_weight with a tiny positive weight (under ~0.011 lbs) rounds to 0 kg, which saveHealthDay drops, yet the reply says "Logged body weight"; reject kg <= 0 in the guard.
 - packages/web/src/lib/settings/GoalCards.svelte (Cut Phase dates): a row already holding a malformed cut date (stored before spec 73) is no longer resent, but stays stored and shows blank in the date input; no cleanup migration exists.
 - packages/web/src/lib/InjuryCard.svelte:103 runSearch has the same stale-answer race that spec 97 fixed in ExclusionsCard (guard with createLatestGuard(), cancel the pending timer on add).
@@ -24,4 +21,9 @@
 - packages/web/src/lib/exercise-names.ts:30 name lookups (GET) have no timeout, so a hung connection leaves the cards on "Loading…" (api.ts only times out writes).
 - packages/shared/src/cardio.ts:19 CARDIO_PATTERN matches strength names "Walking Barbell Lunge", "Walking Dumbbell Lunge" (only "walking lunge" is excluded) and "Bike Crunch"; with spec 98 these now get cardio rep range 1x1 and weight 0 in progression. Needs a decision on narrowing the pattern.
 - packages/api/src/lib/progression.ts:111 classifyExercise calls a bare "Cardio" exercise accessory, while programs.ts counts it as cardio (spec 98 keeps the extra `\bcardio\b` check in the route only).
-- packages/api/src/lib/recovery.ts:30 getMusclesForExercise('Seated Dumbbell Press') returns ['chest'], so recovery and volume count it as chest work (found in spec 99; muscle mapping left alone).
+- packages/web/src/routes/history/+page.svelte (bulk delete dialog heading and body): "Delete 1 Workouts" / "Delete 1 workouts?" is not singular for one row (spec a02 review).
+- packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
+- packages/web/src/routes/programs/+page.svelte:221,230: export/delete buttons are 28px (w-7 h-7), below the 44px tap target (a03 fixed this on routines only)
+- packages/api/src/lib/obsidian-import-db.ts:88 stores parsed RIR directly as rpe (RPE is normally 10 - RIR); check intent
+- packages/api/src/routes/routines.ts:82-83 separator forms "Squat - 3x10" / "3x10 - Squat" keep a stray "-" in the stored name (same as before a06)
+- packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)

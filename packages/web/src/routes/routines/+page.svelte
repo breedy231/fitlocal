@@ -51,7 +51,8 @@
     }
   }
 
-  async function deleteRoutine(id: number) {
+  async function deleteRoutine(id: number, name: string) {
+    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
     try {
       await api(`/routines/${id}`, { method: 'DELETE' });
       routines = routines.filter(r => r.id !== id);
@@ -192,9 +193,10 @@
       {#each routines as routine}
         <div class="rounded-xl p-4 relative" style="background-color: #1a1a1a;">
           <button
-            onclick={() => deleteRoutine(routine.id)}
-            class="absolute top-3 right-3 w-7 h-7 rounded-lg flex items-center justify-center text-neutral-600 hover:text-red-400 hover:bg-neutral-800 transition-colors"
+            onclick={() => deleteRoutine(routine.id, routine.name)}
+            class="absolute top-1 right-1 w-11 h-11 rounded-lg flex items-center justify-center text-neutral-600 hover:text-red-400 hover:bg-neutral-800 transition-colors"
             title="Delete routine"
+            aria-label="Delete {routine.name}"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>

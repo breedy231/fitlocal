@@ -84,7 +84,7 @@ export async function programRoutes(app: FastifyInstance) {
   });
 
   // Import program from M&S PDF
-  app.post('/programs/import-pdf', { bodyLimit: 50 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/programs/import-pdf', async (req, reply) => {
     const pdfBuffer = Buffer.isBuffer(req.body)
       ? req.body
       : Buffer.from(req.body as string, 'binary');
@@ -93,62 +93,76 @@ export async function programRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid PDF data' });
     }
 
-    const parsed = parseMASPdf(pdfBuffer);
+    let parsed: ReturnType<typeof parseMASPdf>;
+    try {
+      parsed = parseMASPdf(pdfBuffer);
+    } catch (err) {
+      req.log.error({ err }, 'PDF import: could not parse the PDF');
+      // The shell answers 127 when the pdftotext command is not installed.
+      if ((err as { status?: number })?.status === 127) {
+        return reply.status(503).send({ error: "PDF import isn't available on this server. Use Import JSON." });
+      }
+      return reply.status(400).send({ error: "Couldn't read that PDF" });
+    }
 
     if (parsed.days.length === 0) {
       return reply.status(400).send({ error: 'No workout days found in PDF' });
     }
 
-    // Insert program
-    const program = db.insert(schema.programs).values({
-      name: parsed.name || 'Imported Program',
-      description: parsed.description,
-      daysPerWeek: parsed.daysPerWeek ?? parsed.days.length,
-      durationWeeks: parsed.durationWeeks,
-      source: parsed.source || 'muscleandstrength.com',
-    }).returning().get();
-
-    // The loops below only insert program rows, so the candidates never change.
+    // The inserts below only add program rows, so the candidates never change.
     const allExercises = loadMatchCandidates(db);
 
-    let totalExercises = 0;
-
-    for (let dayIdx = 0; dayIdx < parsed.days.length; dayIdx++) {
-      const pDay = parsed.days[dayIdx];
-
-      const day = db.insert(schema.programDays).values({
-        programId: program.id,
-        name: pDay.name,
-        dayOrder: dayIdx,
-        musclesFocus: pDay.musclesFocus,
+    // One transaction: if anything throws, no program, day or exercise row stays.
+    const result = db.transaction((tx) => {
+      const program = tx.insert(schema.programs).values({
+        name: parsed.name || 'Imported Program',
+        description: parsed.description,
+        daysPerWeek: parsed.daysPerWeek ?? parsed.days.length,
+        durationWeeks: parsed.durationWeeks,
+        source: parsed.source || 'muscleandstrength.com',
       }).returning().get();
 
-      for (let exIdx = 0; exIdx < pDay.exercises.length; exIdx++) {
-        const pEx = pDay.exercises[exIdx];
+      let totalExercises = 0;
 
-        // Link to an existing exercise (exact name with history, then fuzzy with history)
-        const match = matchForPdfImport(pEx.name, allExercises);
+      for (let dayIdx = 0; dayIdx < parsed.days.length; dayIdx++) {
+        const pDay = parsed.days[dayIdx];
 
-        db.insert(schema.programExercises).values({
-          programDayId: day.id,
-          exerciseName: pEx.name,
-          exerciseId: match ? match.id : null,
-          displayOrder: exIdx,
-          targetSets: pEx.sets,
-          targetReps: pEx.reps,
-          restSeconds: pEx.restSeconds,
-          notes: pEx.notes,
-        }).run();
+        const day = tx.insert(schema.programDays).values({
+          programId: program.id,
+          name: pDay.name,
+          dayOrder: dayIdx,
+          musclesFocus: pDay.musclesFocus,
+        }).returning().get();
 
-        totalExercises++;
+        for (let exIdx = 0; exIdx < pDay.exercises.length; exIdx++) {
+          const pEx = pDay.exercises[exIdx];
+
+          // Link to an existing exercise (exact name with history, then fuzzy with history)
+          const match = matchForPdfImport(pEx.name, allExercises);
+
+          tx.insert(schema.programExercises).values({
+            programDayId: day.id,
+            exerciseName: pEx.name,
+            exerciseId: match ? match.id : null,
+            displayOrder: exIdx,
+            targetSets: pEx.sets,
+            targetReps: pEx.reps,
+            restSeconds: pEx.restSeconds,
+            notes: pEx.notes,
+          }).run();
+
+          totalExercises++;
+        }
       }
-    }
+
+      return { id: program.id, name: program.name, exercisesImported: totalExercises };
+    });
 
     return reply.status(201).send({
-      id: program.id,
-      name: program.name,
+      id: result.id,
+      name: result.name,
       daysImported: parsed.days.length,
-      exercisesImported: totalExercises,
+      exercisesImported: result.exercisesImported,
       days: parsed.days.map(d => ({ name: d.name, musclesFocus: d.musclesFocus, exerciseCount: d.exercises.length })),
     });
   });

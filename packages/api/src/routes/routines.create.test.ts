@@ -79,6 +79,93 @@ describe('POST /routines with exercises', () => {
   });
 });
 
+describe('POST /routines reads common set lines (a06)', () => {
+  // The test DB has no exercises, so names come back exactly as parsed.
+  const parse = async (text: string) => {
+    const res = await create(text);
+    expect(res.statusCode).toBe(201);
+    return res.json().exercises as { exerciseName: string; targetSets: number; targetReps: string }[];
+  };
+
+  it.each([
+    ['Bench Press 3x8-12', 'Bench Press', 3, '8-12'],
+    ['3x8-12 Barbell Row', 'Barbell Row', 3, '8-12'],
+    ['Bench Press 4x8 - 12', 'Bench Press', 4, '8-12'],
+    ['4x8 – 12 Barbell Row', 'Barbell Row', 4, '8-12'],
+    ['Bench Press 3x8–12', 'Bench Press', 3, '8-12'],
+    ['Curl 3x10 reps', 'Curl', 3, '10'],
+    ['3x10 reps Curl', 'Curl', 3, '10'],
+    ['Lunge 3x10 each', 'Lunge', 3, '10 each'],
+    ['3x10 each Lunge', 'Lunge', 3, '10 each'],
+    ['Lunge 3x10 each side', 'Lunge', 3, '10 each side'],
+    ['3x10 each side Lunge', 'Lunge', 3, '10 each side'],
+    ['Lunge 3x10 reps each', 'Lunge', 3, '10 each'],
+    ['Lunge 3x8-12 EACH Side', 'Lunge', 3, '8-12 each side'],
+    ['Squat 3x5', 'Squat', 3, '5'],
+    ['3×5 Squat', 'Squat', 3, '5'],
+  ])('%s', async (line, name, sets, reps) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: name, targetSets: sets, targetReps: reps });
+  });
+
+  it.each([
+    ['1. Squat', 'Squat'],
+    ['12) Squat', 'Squat'],
+    ['- Deadlift', 'Deadlift'],
+    ['* Deadlift', 'Deadlift'],
+    ['• Deadlift', 'Deadlift'],
+  ])('strips the list marker from %s', async (line, name) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: name, targetSets: 3, targetReps: '10' });
+  });
+
+  it('strips a marker before a sets x reps line, in either order', async () => {
+    const out = await parse('1. 3x8-12 Barbell Row\n2) Bench Press 4x6\n- Lunge 3x10 each');
+    expect(out).toMatchObject([
+      { exerciseName: 'Barbell Row', targetSets: 3, targetReps: '8-12' },
+      { exerciseName: 'Bench Press', targetSets: 4, targetReps: '6' },
+      { exerciseName: 'Lunge', targetSets: 3, targetReps: '10 each' },
+    ]);
+  });
+
+  it.each(['1.5 Rep Squat', '90/90 Stretch', '-5 Squat', '123. Squat'])('leaves %s as written', async (line) => {
+    const [ex] = await parse(line);
+    expect(ex.exerciseName).toBe(line);
+  });
+
+  it('strips only one marker', async () => {
+    const [ex] = await parse('- 1. Squat');
+    expect(ex.exerciseName).toBe('1. Squat');
+  });
+
+  it('skips marker-only lines and keeps the rest', async () => {
+    const out = await parse('-\n1.\n•\n* \nSquat');
+    expect(out).toHaveLength(1);
+    expect(out[0].exerciseName).toBe('Squat');
+  });
+
+  it.each(['-', '1.\n2)\n-\n*'])('answers the usual 400 when only markers remain (%j)', async (text) => {
+    const before = routineCount();
+    const res = await create(text);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(EMPTY_MSG);
+    expect(routineCount()).toBe(before);
+  });
+
+  it('keeps the 1 to 20 sets rule and message, quoting the line as typed', async () => {
+    for (const line of ['Squat 0x8-12', '21x10 each Squat', '- 0x8-12 Squat']) {
+      const res = await create(line);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe(`Sets must be between 1 and 20: "${line}"`);
+    }
+  });
+
+  it.each(['3x10 reps', '3x10 each', '3x10 each side'])('a keyword is never the exercise name (%s)', async (line) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: line, targetSets: 3, targetReps: '10' });
+  });
+});
+
 describe('existing zero-exercise routines', () => {
   it('are still returned by GET /routines and GET /routines/:id', async () => {
     const id = Number(sqlite.prepare("INSERT INTO routines (name, exercises) VALUES ('Old empty', '[]')").run().lastInsertRowid);

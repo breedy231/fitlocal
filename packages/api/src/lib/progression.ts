@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
-import { getMusclesForExercise } from './recovery.js';
+import { getMusclesForExercise, SEATED_FREE_WEIGHT_PRESS } from './recovery.js';
 import { localDate } from './session-window.js';
 import { PERFORMED_SET } from './performed-sets.js';
 import { CARDIO_PATTERN, deloadWeightKg, progressWeightKg, snapKgToPlateGrid, type ProgressionDirective } from 'fitlocal-shared';
@@ -169,6 +169,19 @@ function getRecentSessions(exerciseId: number, db: DB, count = 3): SessionSummar
 
 // --- Progression logic ---
 
+/**
+ * The weight a session's suggestion starts from: the first set's weight. A
+ * session that opens unweighted and then adds load (0, 10, 10 kg on a dip)
+ * starts from the first weight above 0 instead. Any negative (assisted) set in
+ * the session keeps the plain first-set weight.
+ */
+function startingWeightKg(sets: { weightKg: number | null }[]): number {
+  const first = sets[0]?.weightKg ?? 0;
+  if (first !== 0) return first;
+  if (sets.some(s => (s.weightKg ?? 0) < 0)) return first;
+  return sets.find(s => (s.weightKg ?? 0) > 0)?.weightKg ?? first;
+}
+
 export function computeProgression(exerciseId: number, exerciseName: string, db: DB, now: Date = new Date()): ProgressionResult {
   const classification = classifyExercise(exerciseName);
   const repRange = getRepRange(classification);
@@ -190,7 +203,7 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   }
 
   const latest = sessions[0];
-  const lastWeight = latest.sets[0]?.weightKg ?? 0;
+  const lastWeight = startingWeightKg(latest.sets);
   const lastAvgReps = Math.round(latest.sets.reduce((s, x) => s + x.reps, 0) / latest.sets.length);
 
   // Cardio and bodyweight without weight don't progress the same way
@@ -321,9 +334,14 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
 
   if (rows.length === 0) return 0;
 
+  // A seated/standing free-weight press is only a reference for another one:
+  // a barbell press weight says little about a first lateral raise or Arnold press.
+  const targetIsSeatedPress = SEATED_FREE_WEIGHT_PRESS.test(exerciseName);
+
   // Group by exercise, keeping only exercises that share a primary muscle
   const byExercise = new Map<string, number[]>();
   for (const r of rows) {
+    if (!targetIsSeatedPress && SEATED_FREE_WEIGHT_PRESS.test(r.exercise_name)) continue;
     const muscles = getMusclesForExercise(r.exercise_name);
     const shared = muscles.some(m => targetMuscles.includes(m));
     if (!shared) continue;
@@ -432,7 +450,7 @@ export function computeProgressionBatch(
     }
 
     const latest = sessions[0];
-    const lastWeight = latest.sets[0]?.weightKg ?? 0;
+    const lastWeight = startingWeightKg(latest.sets);
     const lastAvgReps = Math.round(latest.sets.reduce((s, x) => s + x.reps, 0) / latest.sets.length);
 
     if (classification === 'cardio') {

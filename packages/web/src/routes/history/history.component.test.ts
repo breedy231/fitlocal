@@ -315,6 +315,61 @@ describe('History edit mode and bulk delete', () => {
     expect(deleteCalls()).toHaveLength(1);
   });
 
+  it('rows hidden by a search are not counted or sent', async () => {
+    searchResult = [listItems[0]]; // the search shows row 1 only
+    await renderHistory();
+    await selectRows(1, 3);
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (2)');
+
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowOf(3)).toBeNull());
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (1)');
+    await fireEvent.click(bulkBar());
+    expect(screen.getByText('Delete 1 workouts? This cannot be undone.')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
+    await vi.waitFor(() => expect(rowOf(1)).toBeNull());
+    const calls = deleteCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe('/workouts/bulk');
+    expect(calls[0][1]).toEqual({ ids: [1] });
+  });
+
+  it('clearing the search shows a hidden selected row selected again', async () => {
+    searchResult = [listItems[0]];
+    await renderHistory();
+    await selectRows(1, 3);
+    await typeSearch('bench');
+    await vi.waitFor(() => expect(rowOf(3)).toBeNull());
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (1)');
+
+    await typeSearch('');
+    await vi.waitFor(() => expect(rowOf(3)).toBeTruthy());
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected (2)');
+  });
+
+  it('when every selected row is hidden the button is disabled with no count', async () => {
+    searchResult = [listItems[1]]; // row 2 only; 1 and 3 are selected
+    await renderHistory();
+    await selectRows(1, 3);
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(rowOf(1)).toBeNull());
+    expect(bulkBar().textContent?.trim()).toBe('Delete Selected');
+    expect(bulkBar().disabled).toBe(true);
+  });
+
+  it('if a search hides every selected row under the open dialog, Confirm is disabled and sends nothing', async () => {
+    searchResult = [listItems[1]];
+    await renderHistory();
+    await selectRows(1, 3);
+    await fireEvent.click(bulkBar());
+    await typeSearch('fly');
+    await vi.waitFor(() => expect(screen.getByText('Delete 0 workouts? This cannot be undone.')).toBeTruthy());
+    const confirm = screen.getByRole('button', { name: 'Delete 0' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.click(confirm);
+    expect(deleteCalls()).toHaveLength(0);
+  });
+
   it('leaving edit mode clears the selection', async () => {
     await renderHistory();
     await selectRows(1, 2);

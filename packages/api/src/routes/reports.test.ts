@@ -5,7 +5,7 @@
 // rower in Personal Records). We point DATABASE_PATH at a throwaway DB BEFORE
 // importing db.js, build + seed the tables, then register the reports routes on
 // a Fastify instance and hit them via inject.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -18,6 +18,8 @@ const TMP_DB = path.join(os.tmpdir(), `fitlocal-reports-${randomUUID()}.db`);
 
 let sqlite: DatabaseType.Database;
 let app: FastifyInstance;
+let localDate: typeof import('../lib/session-window.js').localDate;
+let getMusclesForExercise: typeof import('../lib/recovery.js').getMusclesForExercise;
 
 beforeAll(async () => {
   // db.ts creates indexes on these tables at import time, so they must exist
@@ -69,6 +71,8 @@ beforeAll(async () => {
   process.env.DATABASE_PATH = TMP_DB;
   sqlite = (await import('../db.js')).sqlite;
   const { reportRoutes } = await import('./reports.js');
+  ({ localDate } = await import('../lib/session-window.js'));
+  ({ getMusclesForExercise } = await import('../lib/recovery.js'));
 
   app = Fastify();
   await app.register(reportRoutes);
@@ -195,5 +199,50 @@ describe('GET /reports/calendar primaryMuscles', () => {
     const d = await day('2026-03-09');
     expect(d.primaryMuscles).toEqual(['back', 'chest', 'triceps']);
     expect(d).toMatchObject({ workoutCount: 2, totalSets: 4 });
+  });
+});
+
+describe('GET /reports/muscle-distribution', () => {
+  // Every other fixture in this file is dated months ago, outside the 30-day window.
+  const created: number[] = [];
+  /** A workout dated today doing one exercise, with `ticked` performed and `unticked` planned working sets plus `warmups` ticked warm-ups. */
+  function workout(exerciseName: string, { ticked = 0, unticked = 0, warmups = 0 } = {}): void {
+    const ex = sqlite.prepare('SELECT id FROM exercises WHERE name = ?').get(exerciseName) as { id: number } | undefined;
+    const eid = ex?.id ?? Number(sqlite.prepare('INSERT INTO exercises (name) VALUES (?)').run(exerciseName).lastInsertRowid);
+    const wid = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(localDate()).lastInsertRowid);
+    created.push(wid);
+    const weId = Number(sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id) VALUES (?, ?)').run(wid, eid).lastInsertRowid);
+    const addSet = (warm: number, done: number) =>
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, reps, weight_kg, is_warmup, completed) VALUES (?, 8, 50, ?, ?)').run(weId, warm, done);
+    for (let i = 0; i < ticked; i++) addSet(0, 1);
+    for (let i = 0; i < unticked; i++) addSet(0, 0);
+    for (let i = 0; i < warmups; i++) addSet(1, 1);
+  }
+  afterEach(() => {
+    for (const wid of created.splice(0)) {
+      sqlite.prepare('DELETE FROM sets WHERE workout_exercise_id IN (SELECT id FROM workout_exercises WHERE workout_id = ?)').run(wid);
+      sqlite.prepare('DELETE FROM workout_exercises WHERE workout_id = ?').run(wid);
+      sqlite.prepare('DELETE FROM workouts WHERE id = ?').run(wid);
+    }
+  });
+
+  it('is empty when the only sets in the window are unticked', async () => {
+    workout('Barbell Bench Press', { unticked: 3 });
+    expect(await getJson('/reports/muscle-distribution')).toEqual({ muscles: [] });
+  });
+
+  it('leaves out a planned exercise next to a performed one', async () => {
+    workout('Barbell Bench Press', { ticked: 3 });
+    workout('Barbell Squat', { unticked: 3 });
+    const { muscles } = await getJson('/reports/muscle-distribution');
+    // Only what the bench press works, each with its 3 performed sets; no leg muscles.
+    expect(muscles.map((m: { name: string }) => m.name).sort()).toEqual([...getMusclesForExercise('Barbell Bench Press')].sort());
+    expect(muscles.every((m: { sets: number }) => m.sets === 3)).toBe(true);
+    expect(muscles.map((m: { name: string }) => m.name)).toContain('chest');
+  });
+
+  it('drops an exercise with only warm-up sets', async () => {
+    workout('Barbell Bench Press', { warmups: 2 });
+    expect(await getJson('/reports/muscle-distribution')).toEqual({ muscles: [] });
   });
 });

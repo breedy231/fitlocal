@@ -79,6 +79,13 @@
   let editMode = $state(false);
   let selectedIds: Set<number> = $state(new Set());
   let bulkDeleteConfirm = $state(false);
+  // The selected rows that are on screen now. A row hidden by a search (or dropped with the
+  // pages a search replaces) stays in `selectedIds`, so clearing the search selects it again,
+  // but it is not counted or deleted here.
+  let shownSelectedIds = $derived.by(() => {
+    const shown = new Set(workouts.map(w => w.id));
+    return [...selectedIds].filter(id => shown.has(id));
+  });
 
   // Calendar heatmap
   let calYear = $state(new Date().getFullYear());
@@ -412,7 +419,12 @@
   }
 
   async function bulkDelete() {
-    const ids = [...selectedIds];
+    const ids = shownSelectedIds;
+    if (ids.length === 0) {
+      // Nothing selected is on screen any more (the search changed under the open dialog).
+      bulkDeleteConfirm = false;
+      return;
+    }
     deleting = true;
     try {
       await api('/workouts/bulk', {
@@ -701,10 +713,10 @@
     <div class="max-w-lg md:max-w-3xl mx-auto">
       <button
         onclick={() => bulkDeleteConfirm = true}
-        disabled={selectedIds.size === 0}
-        class="w-full py-3 rounded-xl text-sm font-medium transition-colors {selectedIds.size > 0 ? 'bg-red-500 text-white' : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'}"
+        disabled={shownSelectedIds.length === 0}
+        class="w-full py-3 rounded-xl text-sm font-medium transition-colors {shownSelectedIds.length > 0 ? 'bg-red-500 text-white' : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'}"
       >
-        Delete Selected{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+        Delete Selected{shownSelectedIds.length > 0 ? ` (${shownSelectedIds.length})` : ''}
       </button>
     </div>
   </div>
@@ -764,8 +776,8 @@
       style="background-color: #1a1a1a;"
       onclick={(e) => e.stopPropagation()}
     >
-      <h3 class="text-lg font-semibold mb-2">Delete {selectedIds.size} Workouts</h3>
-      <p class="text-sm text-neutral-400 mb-6">Delete {selectedIds.size} workouts? This cannot be undone.</p>
+      <h3 class="text-lg font-semibold mb-2">Delete {shownSelectedIds.length} Workouts</h3>
+      <p class="text-sm text-neutral-400 mb-6">Delete {shownSelectedIds.length} workouts? This cannot be undone.</p>
       <div class="flex gap-3">
         <button
           onclick={() => bulkDeleteConfirm = false}
@@ -775,10 +787,10 @@
         </button>
         <button
           onclick={bulkDelete}
-          disabled={deleting}
+          disabled={deleting || shownSelectedIds.length === 0}
           class="flex-1 py-2.5 rounded-xl text-sm font-medium bg-red-500 text-white disabled:opacity-50"
         >
-          {deleting ? 'Deleting...' : `Delete ${selectedIds.size}`}
+          {deleting ? 'Deleting...' : `Delete ${shownSelectedIds.length}`}
         </button>
       </div>
     </div>

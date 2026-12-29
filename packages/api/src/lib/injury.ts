@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
 import type { InjuryPattern, InjuryRestriction } from 'fitlocal-shared';
-import { getMusclesForExercise } from './recovery.js';
+import { getMusclesForExercise, SEATED_FREE_WEIGHT_PRESS } from './recovery.js';
 
 type DB = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -20,10 +20,11 @@ export type ExerciseFilter = (ex: RestrictableExercise) => boolean;
 // pullovers, Olympic-style lifts, overhead carries/lunges. Pull-ups and
 // pulldowns are deliberately NOT here — they are pulling, not loading overhead.
 // Seated/standing free-weight presses ("Seated Dumbbell Press", "Barbell Seated
-// Press") are shoulder presses, so they match in either word order. A bare
-// "Dumbbell Press" stays out because it usually means the flat bench press, and
-// so does "Machine Seated Press", which can be a chest press.
-const OVERHEAD = /overhead|shoulder.?press|military|\bohp\b|arnold|push.?press|jerk|thruster|snatch|landmine.?press|front.?press|\bz.?press|pike|handstand|pull.?over|\b(?:seated|standing)[\s-]+(?:dumbbell|barbell|kettlebell)[\s-]+press\b|\b(?:dumbbell|barbell|kettlebell)[\s-]+(?:seated|standing)[\s-]+press\b/i;
+// Press") are shoulder presses too: SEATED_FREE_WEIGHT_PRESS (recovery.ts)
+// covers them in either word order. A bare "Dumbbell Press" stays out because
+// it usually means the flat bench press, and so does "Machine Seated Press",
+// which can be a chest press.
+const OVERHEAD = /overhead|shoulder.?press|military|\bohp\b|arnold|push.?press|jerk|thruster|snatch|landmine.?press|front.?press|\bz.?press|pike|handstand|pull.?over/i;
 
 // Pushing movement words. Narrowed to upper-body push via muscle groups below,
 // so leg press / calf press / glute kickback never match.
@@ -50,7 +51,7 @@ function parseEquipment(raw: string | string[] | null): string[] {
 }
 
 export function isOverhead(name: string): boolean {
-  return OVERHEAD.test(name);
+  return OVERHEAD.test(name) || SEATED_FREE_WEIGHT_PRESS.test(name);
 }
 
 export function isFreeWeightPush(name: string, equipment: string | string[] | null): boolean {
@@ -78,7 +79,11 @@ export function restrictionReasons(ex: RestrictableExercise, r: InjuryRestrictio
     if (def?.test(ex)) reasons.push(def.label);
   }
   if (r.avoidMuscles.length > 0) {
-    const muscles = getMusclesForExercise(ex.name);
+    // These presses used to count as chest, so a chest rule still removes them
+    // even though they are now filed under shoulders. Copy: the list is cached.
+    const muscles = SEATED_FREE_WEIGHT_PRESS.test(ex.name)
+      ? [...getMusclesForExercise(ex.name), 'chest']
+      : getMusclesForExercise(ex.name);
     for (const m of r.avoidMuscles) {
       if (muscles.includes(m)) reasons.push(`Avoided muscle: ${m}`);
     }

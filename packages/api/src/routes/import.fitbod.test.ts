@@ -20,11 +20,11 @@ const csv = (...lines: string[]) => [HEADER, ...lines].join('\n') + '\n';
 const upload = (body: string) =>
   app.inject({ method: 'POST', url: '/import/fitbod', headers: { 'content-type': 'text/csv' }, payload: body });
 
-interface SetRow { date: string; name: string; reps: number | null; weight_kg: number | null; is_warmup: number; duration_seconds: number | null }
+interface SetRow { date: string; name: string; reps: number | null; weight_kg: number | null; is_warmup: number; duration_seconds: number | null; distance_meters: number | null; resistance: number | null }
 const allSets = () =>
   sqlite
     .prepare(
-      `SELECT w.date, e.name, s.reps, s.weight_kg, s.is_warmup, s.duration_seconds
+      `SELECT w.date, e.name, s.reps, s.weight_kg, s.is_warmup, s.duration_seconds, s.distance_meters, s.resistance
          FROM sets s
          JOIN workout_exercises we ON we.id = s.workout_exercise_id
          JOIN workouts w ON w.id = we.workout_id
@@ -160,5 +160,71 @@ describe('POST /import/fitbod', () => {
     const res = await upload(csv('2025-03-09 23:40:00 +0000,Fitbod Test Bench Press,8,60,0,0,0,0,false,,1'));
     expect(res.json()).toMatchObject({ rowsSkippedInvalidDate: 0 });
     expect(allSets().map((s) => s.date)).toEqual(['2025-03-09']);
+  });
+
+  describe('cardio rows', () => {
+    it('keep minutes in reps, plus distance and resistance', async () => {
+      const res = await upload(
+        csv(
+          '2025-03-11 06:30:00,Fitbod Test Treadmill,0,0,1800,5000,0,3,false,,1',
+          '2025-03-11 07:10:00,Fitbod Test Elliptical,0,0,20,0,0,0,false,,1',
+        ),
+      );
+      expect(res.statusCode).toBe(201);
+      expect(allSets().map(s => [s.name, s.reps, s.duration_seconds, s.distance_meters, s.resistance])).toEqual([
+        ['Fitbod Test Treadmill', 30, 1800, 5000, 3],
+        // Under half a minute still counts as one; a zero distance or resistance is stored as null.
+        ['Fitbod Test Elliptical', 1, 20, null, null],
+      ]);
+    });
+
+    it('a timed non-cardio set keeps reps null', async () => {
+      await upload(csv('2025-03-12 06:30:00,Fitbod Test Plank,0,0,90,0,0,0,false,,1'));
+      expect(allSets().map(s => [s.reps, s.duration_seconds])).toEqual([[null, 90]]);
+    });
+
+    it('a cardio row that already has reps keeps them', async () => {
+      await upload(csv('2025-03-13 06:30:00,Fitbod Test Treadmill,12,0,1800,0,0,0,false,,1'));
+      expect(allSets().map(s => [s.reps, s.duration_seconds])).toEqual([[12, null]]);
+    });
+  });
+
+  describe('a file that is not a Fitbod export', () => {
+    const MSG = { error: "This doesn't look like a Fitbod CSV export" };
+
+    it('without the Date and Exercise columns answers 400 and writes nothing', async () => {
+      const res = await upload('Name,Reps\nBench Press,8\n');
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual(MSG);
+      const noExercise = await upload('Date,Reps\n2025-03-03,8\n');
+      expect(noExercise.statusCode).toBe(400);
+      expect(count('workouts')).toBe(0);
+      expect(count('exercises')).toBe(0);
+    });
+
+    it('with a broken quote answers 400 and writes nothing', async () => {
+      const res = await upload(csv('2025-03-03 17:05:00,"Fitbod Test Bench Press,10,20,0,0,0,0,false,,1'));
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual(MSG);
+      expect(count('workouts')).toBe(0);
+    });
+
+    it('with a row of the wrong width answers 400 and writes nothing', async () => {
+      const res = await upload(csv('2025-03-03 17:05:00,Fitbod Test Bench Press,10', '2025-03-04 17:05:00,Fitbod Test Cable Row,8,20,0,0,0,0,false,,1'));
+      expect(res.statusCode).toBe(400);
+      expect(count('workouts')).toBe(0);
+    });
+
+    it('saved with a byte-order mark still imports', async () => {
+      const res = await upload('\uFEFF' + TWO_DAYS);
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ workoutsCreated: 2, setsCreated: 5 });
+    });
+
+    it('a header-only file still answers 201 with nothing imported', async () => {
+      const res = await upload(HEADER + '\n');
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ workoutsCreated: 0, setsCreated: 0 });
+    });
   });
 });
