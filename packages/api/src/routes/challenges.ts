@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { KG_TO_LBS, kgToLbs } from 'fitlocal-shared';
 import { localDate, addDays } from '../lib/dates.js';
@@ -105,6 +105,46 @@ function computeCurrentValue(type: ChallengeType, month: string): number {
   return 0;
 }
 
+// Date (YYYY-MM-DD) of the last performed workout in `month`, or null if none.
+function lastPerformedWorkoutDate(month: string): string | null {
+  const rows = db.all(sql`
+    SELECT MAX(w.date) as date FROM workouts w
+    WHERE w.date >= ${`${month}-01`} AND w.date <= ${`${month}-31`} AND ${PERFORMED_WORKOUT()}
+  `) as { date: string | null }[];
+  return rows[0]?.date?.slice(0, 10) || null;
+}
+
+// A month's challenge is only completed by GET /challenges/current, and only
+// for the current month. A target met in the last hours of a month, with the
+// home page not opened again, would stay open for good. So complete unfinished
+// past months whose target was met. Never clears a flag, never changes a
+// target, never creates a challenge. completedAt is noon UTC on the last
+// performed workout day of that month (the style of the volume migration in
+// migrate.ts, which is that same calendar day in Chicago). That one-shot
+// migration dates a volume month by the day its running total crossed the
+// target; this route dates by the month's last workout (spec a10), and for
+// volume is only a backstop for rows the migration did not complete.
+function completeMetPastChallenges(currentMonth: string) {
+  const open = db.select().from(schema.challenges)
+    .where(and(
+      lt(schema.challenges.month, currentMonth),
+      or(eq(schema.challenges.completed, false), isNull(schema.challenges.completed)),
+    ))
+    .all();
+
+  for (const past of open) {
+    if (!(CHALLENGE_TYPES as readonly string[]).includes(past.type)) continue;
+    if (computeCurrentValue(past.type as ChallengeType, past.month) < past.targetValue) continue;
+    // A met target with no performed workout (a zero target) has no day to date it by.
+    const day = lastPerformedWorkoutDate(past.month);
+    if (!day) continue;
+    db.update(schema.challenges)
+      .set({ completed: true, completedAt: `${day}T12:00:00.000Z` })
+      .where(eq(schema.challenges.id, past.id))
+      .run();
+  }
+}
+
 function generateChallenge(month: string) {
   const type = pickChallengeType(month);
   const avg = compute4WeekAvg(type);
@@ -145,6 +185,8 @@ export async function challengeRoutes(app: FastifyInstance) {
   // Get current month's challenge (auto-generate if needed)
   app.get('/challenges/current', async () => {
     const month = getCurrentMonth();
+
+    completeMetPastChallenges(month);
 
     let challenge = db.select().from(schema.challenges)
       .where(eq(schema.challenges.month, month))
