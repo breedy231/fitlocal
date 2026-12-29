@@ -169,6 +169,19 @@ function getRecentSessions(exerciseId: number, db: DB, count = 3): SessionSummar
 
 // --- Progression logic ---
 
+/**
+ * The weight a session's suggestion starts from: the first set's weight. A
+ * session that opens unweighted and then adds load (0, 10, 10 kg on a dip)
+ * starts from the first weight above 0 instead. Any negative (assisted) set in
+ * the session keeps the plain first-set weight.
+ */
+function startingWeightKg(sets: { weightKg: number | null }[]): number {
+  const first = sets[0]?.weightKg ?? 0;
+  if (first !== 0) return first;
+  if (sets.some(s => (s.weightKg ?? 0) < 0)) return first;
+  return sets.find(s => (s.weightKg ?? 0) > 0)?.weightKg ?? first;
+}
+
 export function computeProgression(exerciseId: number, exerciseName: string, db: DB, now: Date = new Date()): ProgressionResult {
   const classification = classifyExercise(exerciseName);
   const repRange = getRepRange(classification);
@@ -190,7 +203,7 @@ export function computeProgression(exerciseId: number, exerciseName: string, db:
   }
 
   const latest = sessions[0];
-  const lastWeight = latest.sets[0]?.weightKg ?? 0;
+  const lastWeight = startingWeightKg(latest.sets);
   const lastAvgReps = Math.round(latest.sets.reduce((s, x) => s + x.reps, 0) / latest.sets.length);
 
   // Cardio and bodyweight without weight don't progress the same way
@@ -432,7 +445,7 @@ export function computeProgressionBatch(
     }
 
     const latest = sessions[0];
-    const lastWeight = latest.sets[0]?.weightKg ?? 0;
+    const lastWeight = startingWeightKg(latest.sets);
     const lastAvgReps = Math.round(latest.sets.reduce((s, x) => s + x.reps, 0) / latest.sets.length);
 
     if (classification === 'cardio') {

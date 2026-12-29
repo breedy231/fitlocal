@@ -460,3 +460,115 @@ describe('suggested weights sit on the 2.5 lb plate grid', () => {
     expect(computeProgressionBatch([{ id: exId, name: 'Lateral Raise' }], ctx.db, NOW).get(exId)!.weightKg).toBe(kg(12));
   });
 });
+
+describe('working weight when the first set has no weight', () => {
+  // Made-up data. The first set of a session used to decide the weight, so a
+  // dip session of 0, 10, 10 kg suggested 0 kg.
+  let ctx: ReturnType<typeof createTestDb>;
+
+  beforeEach(() => { ctx = createTestDb(); });
+  afterEach(() => { ctx.cleanup(); });
+
+  const DIP = 'Weighted Dip'; // bodyweight class: 8-15 reps, no jump
+  const CURL = 'Cable Curl'; // accessory: 8-12 reps, 1 kg jump
+  const NOW = new Date('2026-06-15T18:00:00Z');
+  const dateAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+
+  /** Seeds one session per entry (days ago), each with the same weights and reps. */
+  function seed(exId: number, weights: number[], reps: number, daysAgo: number[]) {
+    for (const d of daysAgo) {
+      const weId = ctx.seedWorkoutExercise(ctx.seedWorkout(dateAgo(d)), exId);
+      for (const w of weights) ctx.seedSet(weId, reps, w);
+    }
+  }
+  /** The same answer from the single and the batch function. */
+  function both(exId: number, name: string) {
+    const single = computeProgression(exId, name, ctx.db, NOW);
+    const batch = computeProgressionBatch([{ id: exId, name }], ctx.db, NOW).get(exId)!;
+    expect(batch).toEqual(single);
+    return single;
+  }
+
+  it('hold: [0, 10, 10] keeps suggesting 10 kg', () => {
+    const exId = ctx.seedExercise(DIP);
+    seed(exId, [0, 10, 10], 10, [3]);
+    expect(both(exId, DIP)).toMatchObject({ directive: 'hold', weightKg: 10 });
+  });
+
+  it('up (bodyweight, add reps): [0, 10, 10] holds the 10 kg load', () => {
+    const exId = ctx.seedExercise(DIP);
+    seed(exId, [0, 10, 10], 15, [3, 10]);
+    expect(both(exId, DIP)).toMatchObject({ directive: 'up', weightKg: 10 });
+  });
+
+  it('up (weight jump): [0, 10, 10] progresses from 10 kg, not 0', () => {
+    const exId = ctx.seedExercise(CURL);
+    seed(exId, [0, 10, 10], 12, [3, 10]);
+    const r = both(exId, CURL);
+    expect(r.directive).toBe('up');
+    expect(r.heldWeightKg).toBe(10);
+    expect(r.weightKg).toBe(progressWeightKg(10, 1));
+  });
+
+  it('layoff rule applies to the added load: [0, 10, 10] 50 days ago', () => {
+    const exId = ctx.seedExercise(DIP);
+    seed(exId, [0, 10, 10], 10, [50]);
+    const r = both(exId, DIP);
+    expect(r.directive).toBe('deload');
+    expect(r.layoffDays).toBe(50);
+    expect(r.weightKg).toBe(deloadWeightKg(10, 0.8));
+  });
+
+  it('uses the first weight above 0, not the heaviest: [0, 5, 10]', () => {
+    const exId = ctx.seedExercise(DIP);
+    seed(exId, [0, 5, 10], 10, [3]);
+    expect(both(exId, DIP).weightKg).toBe(5);
+  });
+
+  // Unchanged behaviour, checked against the same inputs on a hold session.
+  it.each([
+    ['[10, 0]', [10, 0], 10],
+    ['[0, 0]', [0, 0], 0],
+    ['[-20, -20]', [-20, -20], -20],
+    ['[0, -20]', [0, -20], 0],
+    ['[0, -20, 10]', [0, -20, 10], 0],
+  ])('%s is unchanged', (_label, weights, expected) => {
+    const exId = ctx.seedExercise(DIP);
+    seed(exId, weights, 10, [3]);
+    expect(both(exId, DIP)).toMatchObject({ directive: 'hold', weightKg: expected });
+  });
+
+  it.each([
+    ['[0, 0]', [0, 0], 0],
+    ['[0, -20, 10]', [0, -20, 10], 0],
+  ])('%s is unchanged on an up session', (_label, weights, expected) => {
+    const exId = ctx.seedExercise(CURL);
+    seed(exId, weights, 12, [3, 10]);
+    const r = both(exId, CURL);
+    expect(r.directive).toBe('up');
+    expect(r.heldWeightKg).toBe(expected);
+    expect(r.weightKg).toBe(progressWeightKg(expected, 1));
+  });
+});
+
+describe('working weight when the first set weight is null', () => {
+  it('[null, 10, 10] holds 10 kg, from both functions', () => {
+    const ctx = createTestDb();
+    try {
+      const DIP = 'Weighted Dip';
+      const exId = ctx.seedExercise(DIP);
+      const weId = ctx.seedWorkoutExercise(ctx.seedWorkout('2026-06-12'), exId);
+      const first = ctx.seedSet(weId, 10, 0);
+      ctx.sqlite.prepare('UPDATE sets SET weight_kg = NULL WHERE id = ?').run(first);
+      ctx.seedSet(weId, 10, 10);
+      ctx.seedSet(weId, 10, 10);
+      const now = new Date('2026-06-15T18:00:00Z');
+      const single = computeProgression(exId, DIP, ctx.db, now);
+      const batch = computeProgressionBatch([{ id: exId, name: DIP }], ctx.db, now).get(exId)!;
+      expect(single).toMatchObject({ directive: 'hold', weightKg: 10 });
+      expect(batch).toEqual(single);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});

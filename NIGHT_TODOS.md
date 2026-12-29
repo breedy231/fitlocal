@@ -5,7 +5,6 @@
 - packages/api/src/routes/recovery.ts:90 /training-load keeps only weight_kg > 0, so assisted sets add no training load.
 - packages/web/src/lib/api-cache.svelte.ts:16 refreshers is keyed by path, so only the last cachedGet instance per path is refetched; a per-path subscriber set would remove the adopt-from-cache workaround in doFetch (spec 50 review)
 - packages/shared/src/units.ts:56 progressWeightKg(-1, 2.5) crosses zero (about +1.13 kg, a positive load) for a small assistance; spec 60 leaves progress alone.
-- packages/api/src/lib/progression.ts:194 and :436 lastWeight is the first set of the last session, so a weighted dip/pull-up session that opens with a 0 kg warm-up set loses its added load on "up" and "hold" (spec 62 review).
 - packages/web/src/lib/components/WeightTrendChart.svelte:30, packages/api/src/routes/goals.ts:~144,~254 targetWeightKg/targetCalories of 0 are accepted (spec 73) but charted as a 0 lbs line / treated as unset; decide whether 0 should be valid.
 - packages/api/src/lib/http.ts:15 validation `details` are raw AJV paths ("body/reps must be >= 0"); since spec 74 they appear verbatim in toasts. Consider friendlier wording.
 - packages/web/src/lib/api.ts:130-135 `readErrorBody` awaits `res.text()` with no timeout; a stalled error body on a queueable write could hold that path's `inPathOrder` chain and block later writes to it. Rare; bound it if it ever shows up.
