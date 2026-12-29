@@ -63,6 +63,50 @@ interface RoutineExercise {
   targetReps: string;
 }
 
+interface ParsedLine {
+  exerciseName: string;
+  targetSets: number;
+  targetReps: string;
+}
+
+// One leading list marker: "-", "*", "•", or 1-2 digits then "." or ")", then
+// a space (or the end of the line, so a lone marker is skipped). "1.5 Rep
+// Squat", "90/90 Stretch" and "-5 Squat" have no marker.
+const LIST_MARKER = /^(?:[-*•]|\d{1,2}[.)])(?:\s+|$)/;
+
+// Reps: "10" or a range "8-12" (hyphen or en dash, spaces allowed), then an
+// optional "reps" (dropped) and optional "each" / "each side" (kept, group 1
+// of the tail). A reversed range such as "12-8" is kept as typed.
+const REPS = '(\\d+(?:\\s*[-–]\\s*\\d+)?)(?:\\s*reps?\\b)?(?:\\s+(each(?:\\s+side)?)\\b)?';
+// "3x8-12 exercise name" and "exercise name 3x8-12".
+const PREFIX_LINE = new RegExp(`^(\\d+)\\s*[x×]\\s*${REPS}\\s+(.+)$`, 'i');
+const SUFFIX_LINE = new RegExp(`^(.+?)\\s+(\\d+)\\s*[x×]\\s*${REPS}$`, 'i');
+// Backtracking can hand a keyword to the name ("3x10 each side" -> "side");
+// such a match is rejected and the line is left as a bare name.
+const KEYWORD_ONLY_NAME = /^(?:reps?|each|side|each\s+side)$/i;
+
+// The stored reps string: range as "8-12", keyword lowercased ("10 each").
+function formatReps(reps: string, each: string | undefined): string {
+  const range = reps.replace(/\s*[-–]\s*/, '-');
+  return each ? `${range} ${each.toLowerCase().replace(/\s+/g, ' ')}` : range;
+}
+
+// Returns null for a line that is only a list marker.
+function parseRoutineLine(rawLine: string): ParsedLine | null {
+  const line = rawLine.replace(LIST_MARKER, '').trim();
+  if (line.length === 0) return null;
+
+  const prefix = PREFIX_LINE.exec(line);
+  if (prefix && !KEYWORD_ONLY_NAME.test(prefix[4].trim())) {
+    return { exerciseName: prefix[4].trim(), targetSets: parseInt(prefix[1]), targetReps: formatReps(prefix[2], prefix[3]) };
+  }
+  const suffix = SUFFIX_LINE.exec(line);
+  if (suffix && !KEYWORD_ONLY_NAME.test(suffix[1].trim())) {
+    return { exerciseName: suffix[1].trim(), targetSets: parseInt(suffix[2]), targetReps: formatReps(suffix[3], suffix[4]) };
+  }
+  return { exerciseName: line, targetSets: DEFAULT_TARGET_SETS, targetReps: DEFAULT_TARGET_REPS };
+}
+
 export async function routineRoutes(app: FastifyInstance) {
 
   // List all routines
@@ -139,39 +183,22 @@ export async function routineRoutes(app: FastifyInstance) {
     const name = req.body.name.trim();
     const text = req.body.text;
 
-    // Parse lines: "exercise name" or "3x10 exercise name" or "exercise name 3x10"
+    // Parse lines (see parseRoutineLine for the accepted shapes).
     const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length === 0) {
+    const parsedLines = lines
+      .map(line => ({ line, parsed: parseRoutineLine(line) }))
+      .filter((p): p is { line: string; parsed: ParsedLine } => p.parsed !== null);
+    if (parsedLines.length === 0) {
       return reply.status(400).send({ error: 'A routine needs at least one exercise. Put one exercise name per line.' });
     }
 
     // Fetch all exercises with workout counts
     const allExercises = loadMatchCandidates(db);
-    const setsRepsPattern = /^(\d+)\s*[x×]\s*(\d+)\s+(.+)$|^(.+?)\s+(\d+)\s*[x×]\s*(\d+)$/i;
 
     let badLine: string | null = null;
-    const exercises: RoutineExercise[] = lines.map(line => {
-      const match = setsRepsPattern.exec(line);
-      let exerciseName: string;
-      let targetSets = DEFAULT_TARGET_SETS;
-      let targetReps = DEFAULT_TARGET_REPS;
-
-      if (match) {
-        if (match[1]) {
-          // "3x10 exercise name"
-          targetSets = parseInt(match[1]);
-          targetReps = match[2];
-          exerciseName = match[3].trim();
-        } else {
-          // "exercise name 3x10"
-          exerciseName = match[4].trim();
-          targetSets = parseInt(match[5]);
-          targetReps = match[6];
-        }
-      } else {
-        exerciseName = line;
-      }
-
+    const exercises: RoutineExercise[] = parsedLines.map(({ line, parsed }) => {
+      const { exerciseName, targetSets, targetReps } = parsed;
+      // Quote the line as typed (marker and all) in the error.
       if ((targetSets < MIN_LINE_SETS || targetSets > MAX_LINE_SETS) && badLine === null) badLine = line;
 
       const fuzzy = fuzzyMatchExercise(exerciseName, allExercises);

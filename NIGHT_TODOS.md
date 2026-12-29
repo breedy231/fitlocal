@@ -27,3 +27,5 @@
 - packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
 - packages/web/src/routes/programs/+page.svelte:221,230: export/delete buttons are 28px (w-7 h-7), below the 44px tap target (a03 fixed this on routines only)
 - packages/api/src/lib/obsidian-import-db.ts:88 stores parsed RIR directly as rpe (RPE is normally 10 - RIR); check intent
+- packages/api/src/routes/routines.ts:82-83 separator forms "Squat - 3x10" / "3x10 - Squat" keep a stray "-" in the stored name (same as before a06)
+- packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)
