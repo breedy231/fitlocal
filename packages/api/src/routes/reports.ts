@@ -346,6 +346,9 @@ export async function reportRoutes(app: FastifyInstance) {
 
     const muscles = Object.entries(muscleMap)
       .map(([name, sets]) => ({ name, sets: Math.round(sets * 10) / 10 }))
+      // A planned or warm-up-only exercise adds 0; leaving it in draws 0% rows
+      // and, when they are all there is, divides the page's total by 0 (NaN%).
+      .filter((m) => m.sets > 0)
       .sort((a, b) => b.sets - a.sets);
 
     return { muscles };
