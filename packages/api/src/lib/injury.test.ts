@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { InjuryRestriction } from 'fitlocal-shared';
 import { restrictionReasons, buildExerciseFilter, getActiveRestriction } from './injury.js';
+import { getMusclesForExercise } from './recovery.js';
 import { generateWorkout, generateFromProgram } from './generator.js';
 import { createTestDb } from './test-helpers.js';
 
@@ -178,5 +179,31 @@ describe('generator honours the injury filter', () => {
     expect(getActiveRestriction(ctx.db)).toBeNull();
     ctx.sqlite.prepare(`INSERT INTO injury_restrictions (label, avoid_patterns) VALUES ('neck', '["overhead"]')`).run();
     expect(getActiveRestriction(ctx.db)?.avoidPatterns).toEqual(['overhead']);
+  });
+});
+
+describe('restrictionReasons: chest-only rule and seated presses (spec a08)', () => {
+  const CHEST_ONLY: InjuryRestriction = { ...PT_RULES, avoidPatterns: [], avoidMuscles: ['chest'] };
+
+  it.each(['Seated Dumbbell Press', 'Standing Barbell Press'])('a chest-only rule still removes %s', (name) => {
+    expect(restrictionReasons(ex(name), CHEST_ONLY)).toEqual(['Avoided muscle: chest']);
+  });
+
+  it('a chest rule also removes "Dumbbell Seated Press" (was kept before; never looser)', () => {
+    expect(restrictionReasons(ex('Dumbbell Seated Press'), CHEST_ONLY)).toEqual(['Avoided muscle: chest']);
+  });
+
+  it('a shoulders rule removes these presses', () => {
+    const r = { ...CHEST_ONLY, avoidMuscles: ['shoulders'] };
+    expect(restrictionReasons(ex('Seated Dumbbell Press'), r)).toEqual(['Avoided muscle: shoulders']);
+  });
+
+  it('the chest check does not leak into the cached muscle list', () => {
+    restrictionReasons(ex('Standing Barbell Press'), CHEST_ONLY);
+    expect(getMusclesForExercise('Standing Barbell Press')).toEqual(['shoulders']);
+  });
+
+  it('a chest-only rule still keeps a plain shoulder exercise', () => {
+    expect(restrictionReasons(ex('Lateral Raise'), CHEST_ONLY)).toEqual([]);
   });
 });

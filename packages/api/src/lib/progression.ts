@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../schema/index.js';
-import { getMusclesForExercise } from './recovery.js';
+import { getMusclesForExercise, SEATED_FREE_WEIGHT_PRESS } from './recovery.js';
 import { localDate } from './session-window.js';
 import { PERFORMED_SET } from './performed-sets.js';
 import { CARDIO_PATTERN, deloadWeightKg, progressWeightKg, snapKgToPlateGrid, type ProgressionDirective } from 'fitlocal-shared';
@@ -334,9 +334,14 @@ export function estimateWeightForNewExercise(exerciseName: string, db: DB): numb
 
   if (rows.length === 0) return 0;
 
+  // A seated/standing free-weight press is only a reference for another one:
+  // a barbell press weight says little about a first lateral raise or Arnold press.
+  const targetIsSeatedPress = SEATED_FREE_WEIGHT_PRESS.test(exerciseName);
+
   // Group by exercise, keeping only exercises that share a primary muscle
   const byExercise = new Map<string, number[]>();
   for (const r of rows) {
+    if (!targetIsSeatedPress && SEATED_FREE_WEIGHT_PRESS.test(r.exercise_name)) continue;
     const muscles = getMusclesForExercise(r.exercise_name);
     const shared = muscles.some(m => targetMuscles.includes(m));
     if (!shared) continue;

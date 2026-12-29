@@ -24,6 +24,13 @@ const MUSCLE_KEYWORDS: Record<string, RegExp> = {
   core: /crunch|plank|dead.?bug|windshield.?wiper|russian.?twist|toe.?toucher|vertical.?knee.?raise|abs/i,
 };
 
+// Seated and standing free-weight presses ("Seated Dumbbell Press", "Barbell
+// Seated Press") are shoulder presses in either word order. A bare "Dumbbell
+// Press" stays chest (it usually means the flat bench press), and so does
+// "Machine Seated Press". injury.ts and progression.ts use this too.
+export const SEATED_FREE_WEIGHT_PRESS =
+  /\b(?:seated|standing)[\s-]+(?:dumbbell|barbell|kettlebell)[\s-]+press\b|\b(?:dumbbell|barbell|kettlebell)[\s-]+(?:seated|standing)[\s-]+press\b/i;
+
 // Cache: exercise name → muscle list (avoids re-running regex on every call)
 const muscleCache = new Map<string, string[]>();
 
@@ -32,8 +39,10 @@ export function getMusclesForExercise(exerciseName: string): string[] {
   if (cached) return cached;
 
   const muscles: string[] = [];
+  const seatedPress = SEATED_FREE_WEIGHT_PRESS.test(exerciseName);
   for (const [muscle, pattern] of Object.entries(MUSCLE_KEYWORDS)) {
-    if (pattern.test(exerciseName)) {
+    if (seatedPress && muscle === 'chest') continue;
+    if ((seatedPress && muscle === 'shoulders') || pattern.test(exerciseName)) {
       muscles.push(muscle);
     }
   }

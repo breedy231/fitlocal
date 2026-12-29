@@ -21,7 +21,6 @@
 - packages/web/src/lib/exercise-names.ts:30 name lookups (GET) have no timeout, so a hung connection leaves the cards on "Loading…" (api.ts only times out writes).
 - packages/shared/src/cardio.ts:19 CARDIO_PATTERN matches strength names "Walking Barbell Lunge", "Walking Dumbbell Lunge" (only "walking lunge" is excluded) and "Bike Crunch"; with spec 98 these now get cardio rep range 1x1 and weight 0 in progression. Needs a decision on narrowing the pattern.
 - packages/api/src/lib/progression.ts:111 classifyExercise calls a bare "Cardio" exercise accessory, while programs.ts counts it as cardio (spec 98 keeps the extra `\bcardio\b` check in the route only).
-- packages/api/src/lib/recovery.ts:30 getMusclesForExercise('Seated Dumbbell Press') returns ['chest'], so recovery and volume count it as chest work (found in spec 99; muscle mapping left alone).
 - packages/web/src/routes/history/+page.svelte (bulk delete dialog heading and body): "Delete 1 Workouts" / "Delete 1 workouts?" is not singular for one row (spec a02 review).
 - packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
 - packages/web/src/routes/programs/+page.svelte:221,230: export/delete buttons are 28px (w-7 h-7), below the 44px tap target (a03 fixed this on routines only)

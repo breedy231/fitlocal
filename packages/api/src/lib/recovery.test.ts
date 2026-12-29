@@ -297,3 +297,27 @@ describe('getMusclesForExercise: reverse flies and hyphens', () => {
     expect(getMusclesForExercise(name)).toEqual(expected);
   });
 });
+
+// Spec a08: seated and standing free-weight presses are shoulder work.
+describe('getMusclesForExercise: seated and standing free-weight presses (spec a08)', () => {
+  it.each<[string, string[]]>([
+    ['Seated Dumbbell Press', ['shoulders']],
+    ['Standing Barbell Press', ['shoulders']],
+    ['Dumbbell Seated Press', ['shoulders']],
+    ['Barbell Seated Press', ['shoulders']],
+    ['Seated Kettlebell Press', ['shoulders']],
+    ['Standing-Dumbbell-Press', ['shoulders']],
+  ])('moved to shoulders: %s -> %j', (name, expected) => {
+    expect(getMusclesForExercise(name)).toEqual(expected);
+  });
+
+  it.each<[string, string[]]>([
+    ['Dumbbell Press', ['chest']],
+    ['Incline Dumbbell Press', ['chest']],
+    ['Machine Seated Press', []],
+    ['Dumbbell Bench Press', ['chest']],
+    ['Seated Cable Press', ['chest']],
+  ])('unchanged: %s -> %j', (name, expected) => {
+    expect(getMusclesForExercise(name)).toEqual(expected);
+  });
+});

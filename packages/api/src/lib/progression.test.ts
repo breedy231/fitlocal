@@ -572,3 +572,41 @@ describe('working weight when the first set weight is null', () => {
     }
   });
 });
+
+describe('estimateWeightForNewExercise: seated and standing presses (spec a08)', () => {
+  it.each(['Lateral Raise', 'Arnold Press'])(
+    'history of only a Standing Barbell Press gives a first-time %s no estimate',
+    (target) => {
+      const ctx = createTestDb();
+      try {
+        const press = ctx.seedExercise('Standing Barbell Press');
+        ctx.seedSessions(press, [{ daysAgo: 1, sets: [{ reps: 5, weightKg: 60 }, { reps: 5, weightKg: 60 }] }]);
+        expect(estimateWeightForNewExercise(target, ctx.db)).toBe(0);
+      } finally {
+        ctx.cleanup();
+      }
+    },
+  );
+
+  it('a seated press history still seeds another seated press', () => {
+    const ctx = createTestDb();
+    try {
+      const press = ctx.seedExercise('Standing Barbell Press');
+      ctx.seedSessions(press, [{ daysAgo: 1, sets: [{ reps: 5, weightKg: 60 }, { reps: 5, weightKg: 60 }] }]);
+      expect(estimateWeightForNewExercise('Seated Dumbbell Press', ctx.db)).toBeGreaterThan(0);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('a Shoulder Press history still seeds a Lateral Raise', () => {
+    const ctx = createTestDb();
+    try {
+      const press = ctx.seedExercise('Dumbbell Shoulder Press');
+      ctx.seedSessions(press, [{ daysAgo: 1, sets: [{ reps: 8, weightKg: 20 }, { reps: 8, weightKg: 20 }] }]);
+      expect(estimateWeightForNewExercise('Lateral Raise', ctx.db)).toBeGreaterThan(0);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
