@@ -12,9 +12,10 @@
  * here, at the boundary.
  */
 import { eq } from 'drizzle-orm';
-import { parseObsidianWorkout, lbsToKg, milesToMeters } from 'fitlocal-shared';
+import { parseObsidianWorkout, lbsToKg, milesToMeters, CARDIO_PATTERN } from 'fitlocal-shared';
 import * as schema from '../schema/index.js';
 import type { db } from '../db.js';
+import { cardioMinutesFromSeconds } from './cardio-minutes.js';
 
 export interface ObsidianImportResult {
   workoutsCreated: number;
@@ -85,16 +86,24 @@ export function importObsidianWorkout(database: typeof db, text: string): Obsidi
         .returning()
         .get();
 
+      const isCardio = CARDIO_PATTERN.test(parsedExercise.name);
       for (const set of parsedExercise.sets) {
+        const durationSeconds =
+          set.durationMin !== undefined ? Math.round(set.durationMin * 60) : null;
+        // Cardio convention: reps holds minutes (routes/workout-sessions.ts).
+        const reps =
+          set.reps ??
+          (isCardio && durationSeconds !== null && durationSeconds > 0
+            ? cardioMinutesFromSeconds(durationSeconds)
+            : null);
         tx.insert(schema.sets)
           .values({
             workoutExerciseId: we.id,
-            reps: set.reps ?? null,
+            reps,
             weightKg: set.weightLbs !== undefined ? lbsToKg(set.weightLbs) : null,
             isWarmup: set.isWarmup ?? false,
             rpe: set.rir ?? null,
-            durationSeconds:
-              set.durationMin !== undefined ? Math.round(set.durationMin * 60) : null,
+            durationSeconds,
             distanceMeters:
               set.distanceMi !== undefined ? milesToMeters(set.distanceMi) : null,
             // An import records work that was done (lib/performed-sets.ts).

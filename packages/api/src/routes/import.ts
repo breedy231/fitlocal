@@ -1,9 +1,11 @@
 import { FastifyInstance } from 'fastify';
 import { parse } from 'csv-parse/sync';
+import { CARDIO_PATTERN } from 'fitlocal-shared';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db.js';
 import { importObsidianWorkout } from '../lib/obsidian-import-db.js';
 import { isCalendarDate } from '../lib/dates.js';
+import { cardioMinutesFromSeconds } from '../lib/cardio-minutes.js';
 
 interface FitbodRow {
   Date: string;
@@ -36,11 +38,28 @@ export async function importRoutes(app: FastifyInstance) {
   app.post('/import/fitbod', async (req, reply) => {
     const csvData = req.body as string;
 
-    const records: FitbodRow[] = parse(csvData, {
-      columns: true,
-      skip_empty_lines: true,
-      trim: true,
-    });
+    const notFitbod = () =>
+      reply.status(400).send({ error: "This doesn't look like a Fitbod CSV export" });
+
+    let records: FitbodRow[];
+    let header: string[] = [];
+    try {
+      records = parse(csvData, {
+        columns: (cols: string[]) => {
+          header = cols;
+          return cols;
+        },
+        skip_empty_lines: true,
+        trim: true,
+        bom: true,
+      });
+    } catch {
+      return notFitbod();
+    }
+    // A completely empty file has no header and imports nothing, as before.
+    if (header.length > 0 && !(header.includes('Date') && header.includes('Exercise'))) {
+      return notFitbod();
+    }
 
     // Group rows by date
     const byDate = new Map<string, FitbodRow[]>();
@@ -119,15 +138,25 @@ export async function importRoutes(app: FastifyInstance) {
             const reps = parseInt(row.Reps) || null;
             const weightKg = parseFloat(row['Weight(kg)']) || null;
             const duration = parseFloat(row['Duration(s)']) || null;
+            const distance = parseFloat(row['Distance(m)']);
+            const resistance = parseFloat(row.Resistance);
             const isWarmup = row.isWarmup === '1' || row.isWarmup?.toLowerCase() === 'true';
+            const durationSeconds = !reps && duration ? Math.round(duration) : null;
+            // Cardio convention: reps holds minutes (routes/workout-sessions.ts).
+            const cardioReps =
+              !reps && duration && duration > 0 && CARDIO_PATTERN.test(exerciseName)
+                ? cardioMinutesFromSeconds(duration)
+                : null;
 
             tx.insert(schema.sets)
               .values({
                 workoutExerciseId: we.id,
-                reps,
+                reps: reps ?? cardioReps,
                 weightKg,
                 isWarmup,
-                durationSeconds: (!reps || reps === 0) && duration ? Math.round(duration) : null,
+                durationSeconds,
+                distanceMeters: distance > 0 ? distance : null,
+                resistance: resistance > 0 ? resistance : null,
                 // An import records work that was done (lib/performed-sets.ts).
                 completed: true,
               })

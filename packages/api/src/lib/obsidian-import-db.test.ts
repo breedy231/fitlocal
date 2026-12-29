@@ -124,4 +124,33 @@ describe('importObsidianWorkout', () => {
     expect(benches).toHaveLength(1);
     t.cleanup();
   });
+
+  describe('cardio minutes in reps', () => {
+    const setsOf = (t: ReturnType<typeof createTestDb>) =>
+      t.db.select().from(schema.sets).all();
+
+    it('a cardio set gets reps = minutes, next to its duration and distance', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, BLOCK);
+      const cardio = setsOf(t).find((s) => s.durationSeconds === 48 * 60)!;
+      expect(cardio.reps).toBe(48);
+      expect(cardio.durationSeconds).toBe(2880);
+      expect(cardio.distanceMeters).toBeCloseTo(milesToMeters(4.45), 2);
+      t.cleanup();
+    });
+
+    it('a cardio set under half a minute still counts as 1', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, 'Day 2026-06-21\nBike\n0.2 mins');
+      expect(setsOf(t).map((s) => [s.reps, s.durationSeconds])).toEqual([[1, 12]]);
+      t.cleanup();
+    });
+
+    it('a timed non-cardio set keeps reps null', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, 'Day 2026-06-22\nPlank\n2 mins');
+      expect(setsOf(t).map((s) => [s.reps, s.durationSeconds])).toEqual([[null, 120]]);
+      t.cleanup();
+    });
+  });
 });
