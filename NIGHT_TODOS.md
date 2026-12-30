@@ -27,3 +27,4 @@
 - packages/api/src/lib/obsidian-import-db.ts:88 stores parsed RIR directly as rpe (RPE is normally 10 - RIR); check intent
 - packages/api/src/routes/routines.ts:82-83 separator forms "Squat - 3x10" / "3x10 - Squat" keep a stray "-" in the stored name (same as before a06)
 - packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)
+- packages/web/src/lib/workout/ExerciseCard.svelte:125 and :146 repeat the rest-format logic inline; switch to formatRestSeconds from lib/rest-format.ts (a12 follow-up)

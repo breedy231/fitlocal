@@ -5,6 +5,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { showToast } from '$lib/toast';
+  import { formatRestSeconds } from '$lib/rest-format';
   import type { ProgramDetail } from 'fitlocal-shared';
 
   const activeCache = cachedGet<{ program: { id: number } }>('/programs/active');
@@ -60,8 +61,7 @@
 
   function formatRest(seconds: number | null): string {
     if (!seconds) return '';
-    if (seconds >= 60) return `${Math.round(seconds / 60)}m rest`;
-    return `${seconds}s rest`;
+    return `${formatRestSeconds(seconds)} rest`;
   }
 </script>
 

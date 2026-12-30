@@ -10,6 +10,7 @@
   import { showToast } from '$lib/toast';
   import { pickProfileId } from '$lib/equipment-profile';
   import { createLatestGuard } from '$lib/latest-request';
+  import { formatRestSeconds } from '$lib/rest-format';
   import { CARDIO_ONLY_CHOICES, cardioBlockToAdd, cardioOnlyMinutes, cardioOnlyStart, pickCardioExercise } from '$lib/workout/add-cardio';
   import { hasWeight, kgToLbs } from '$lib/workout/weight-units';
   import { planCardioMinutes, startExercisesFromGenerated, startExercisesFromPlan } from '$lib/workout/start-payload';
@@ -718,7 +719,7 @@
           {/if}
           {#if ex.restSeconds}
             <span class="text-xs text-neutral-600">
-              {ex.restSeconds >= 60 ? `${Math.round(ex.restSeconds / 60)}m` : `${ex.restSeconds}s`} rest
+              {formatRestSeconds(ex.restSeconds)} rest
             </span>
           {/if}
           {#if ex.notes}
