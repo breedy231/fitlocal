@@ -18,7 +18,8 @@ interface FitbodRow {
   Resistance: string;
   isWarmup: string;
   Note: string;
-  multiplier: string;
+  // The CSV also has a `multiplier` column. It is not imported on purpose:
+  // imported sets keep the `sets.multiplier` default of 1.
 }
 
 function shouldSkip(row: FitbodRow): boolean {

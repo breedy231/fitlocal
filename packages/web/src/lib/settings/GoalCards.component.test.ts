@@ -111,7 +111,7 @@ describe('Cut Phase card (behaviour that must not change)', () => {
     await formLoaded();
     await type(dailyTarget(), '-5');
     await fireEvent.click(saveButton());
-    expect(showToast).toHaveBeenCalledWith('Daily Target must be 0 or more.', 'error');
+    expect(showToast).toHaveBeenCalledWith('Daily Target must be 1 or more.', 'error');
     expect(putBodies()).toEqual([]);
   });
 

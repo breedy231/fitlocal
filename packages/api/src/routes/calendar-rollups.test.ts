@@ -202,6 +202,21 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
   });
 
+  it('a workout dated after this week (a mistyped date) cannot change the answer', async () => {
+    const rising: [string, number][] = [['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 40], ['2099-06-15', 50]];
+    seedWeeks(rising);
+    freeze('2099-06-22T18:00:00Z');
+    const without = await get('/deload-check');
+    expect(without.consecutiveWeeks).toBe(4);
+
+    // Three weeks after the current week (Mon Jun 22): Mon Jul 13.
+    logWorkout('2099-07-13', 5);
+    const withFuture = await get('/deload-check');
+    expect(withFuture.suggest).toBe(true);
+    expect(withFuture.consecutiveWeeks).toBe(without.consecutiveWeeks);
+    expect(withFuture).toEqual(without);
+  });
+
   it('three rising weeks are not enough normally, but are in a cut or lean-out', async () => {
     seedWeeks([['2099-05-25', 30], ['2099-06-01', 20], ['2099-06-08', 30], ['2099-06-15', 40], ['2099-06-22', 50]]);
     freeze('2099-06-29T18:00:00Z');
@@ -731,5 +746,48 @@ describe('GET /reports/summary currentStreak', () => {
       sqlite.prepare('DELETE FROM workouts').run();
       sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(stretchId);
     }
+  });
+
+  // Cardio-only days are training days: the streak filter excludes mobility only.
+  // Runs `body` with a "Rollup Test Treadmill" exercise and a helper that logs one
+  // cardio set on a date, then removes the workouts and the exercise.
+  async function withTreadmill(body: (logCardio: (date: string, completed: 0 | 1) => void) => Promise<void>) {
+    const treadmillId = Number(sqlite.prepare("INSERT INTO exercises (name) VALUES ('Rollup Test Treadmill')").run().lastInsertRowid);
+    const logCardio = (date: string, completed: 0 | 1) => {
+      const workoutId = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(date).lastInsertRowid);
+      const weId = Number(
+        sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(workoutId, treadmillId).lastInsertRowid,
+      );
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, duration_seconds, completed) VALUES (?, 1200, ?)').run(weId, completed);
+    };
+    try {
+      await body(logCardio);
+    } finally {
+      // The workouts reference the exercise (foreign key), so they go first.
+      sqlite.prepare('DELETE FROM workouts').run();
+      sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(treadmillId);
+    }
+  }
+
+  it('counts a cardio-only day', async () => {
+    await withTreadmill(async (logCardio) => {
+      logCardio('2099-12-09', 1);
+      expect(await streak()).toBe(1);
+    });
+  });
+
+  it('keeps a lift from 2 days ago and a cardio-only day today in one streak', async () => {
+    await withTreadmill(async (logCardio) => {
+      logWorkout('2099-12-07');
+      logCardio('2099-12-09', 1);
+      expect(await streak()).toBe(2);
+    });
+  });
+
+  it('does not count a cardio day whose set was never performed', async () => {
+    await withTreadmill(async (logCardio) => {
+      logCardio('2099-12-09', 0);
+      expect(await streak()).toBe(0);
+    });
   });
 });

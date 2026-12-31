@@ -3,7 +3,8 @@
 // numbers are hardcoded here — everything comes from the DB (see Phase 2 audit).
 import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
-import { kgToLbs, metersToMiles } from 'fitlocal-shared';
+import { kgToLbs } from 'fitlocal-shared';
+import { describeSet } from './set-text.js';
 import { PERFORMED_SET, PERFORMED_WORKOUT } from '../performed-sets.js';
 import { localDate } from '../dates.js';
 
@@ -79,10 +80,10 @@ export function assembleContext(): string {
   lines.push('');
   if (goals) {
     const g: string[] = [];
-    if (goals.target_calories != null) g.push(`target calories ${goals.target_calories}`);
+    if (goals.target_calories != null && goals.target_calories > 0) g.push(`target calories ${goals.target_calories}`);
     if (goals.maintenance_calories != null) g.push(`maintenance ${goals.maintenance_calories}`);
     if (goals.target_protein_g != null) g.push(`protein ${goals.target_protein_g}g`);
-    if (goals.target_weight_kg != null) g.push(`goal weight ${round1(kgToLbs(goals.target_weight_kg))} lbs`);
+    if (goals.target_weight_kg != null && goals.target_weight_kg > 0) g.push(`goal weight ${round1(kgToLbs(goals.target_weight_kg))} lbs`);
     lines.push(`Nutrition targets: ${g.length ? g.join(', ') : 'none set'}`);
     if (goals.cut_start_date && goals.cut_end_date) {
       lines.push(`Cut window: ${goals.cut_start_date} → ${goals.cut_end_date}`);
@@ -110,13 +111,7 @@ export function assembleContext(): string {
       const exSets = sets.filter((s) => s.workout_exercise_id === we.id);
       if (exSets.length === 0) continue;
       const summary = exSets
-        .map((s) => {
-          if (s.weight_kg != null && s.reps != null) return `${s.reps} x ${round1(kgToLbs(s.weight_kg))} lbs`;
-          if (s.reps != null && s.weight_kg == null && !s.duration_seconds && !s.distance_meters) return `${s.reps} reps`;
-          if (s.duration_seconds) return `${Math.round(s.duration_seconds / 60)} min`;
-          if (s.distance_meters) return `${round1(metersToMiles(s.distance_meters))} mi`;
-          return null;
-        })
+        .map((s) => describeSet(name, s))
         .filter((x): x is string => x !== null);
       if (summary.length) lines.push(`  ${name}: ${summary.join(', ')}`);
     }

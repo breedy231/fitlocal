@@ -85,7 +85,7 @@
   async function saveCutGoals() {
     if (cutSaving) return;
     const sent = formText();
-    // min="0" on the inputs only limits the spinner; this check is the real gate.
+    // min on the inputs only limits the spinner; this check is the real gate.
     const goalsError = cutGoalsError(sent);
     if (goalsError) {
       showToast(goalsError, 'error');
@@ -220,7 +220,7 @@
         <label class="text-xs text-neutral-500 block mb-1">Daily Target (cal)</label>
         <input
           type="number"
-          min="0"
+          min="1"
           bind:value={form.targetCal}
           placeholder="1800"
           class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"
@@ -243,7 +243,7 @@
         <label class="text-xs text-neutral-500 block mb-1">Goal Weight (lbs)</label>
         <input
           type="number"
-          min="0"
+          min="1"
           bind:value={form.weightLbs}
           placeholder="175"
           class="w-full px-3 py-2 rounded-lg bg-neutral-800 text-neutral-200 text-sm border-none outline-none"

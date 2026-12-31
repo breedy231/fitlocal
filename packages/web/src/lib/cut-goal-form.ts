@@ -8,11 +8,13 @@ export interface CutGoalFields {
 }
 
 // Labels as shown in the Cut Phase card, in card order.
-const FIELDS: { key: keyof CutGoalFields; label: string }[] = [
-  { key: 'maintenance', label: 'Maintenance' },
-  { key: 'targetCal', label: 'Daily Target' },
-  { key: 'protein', label: 'Protein Target' },
-  { key: 'weightLbs', label: 'Goal Weight' },
+// `ok` says whether a number is acceptable; `message` is shown when it isn't.
+// Daily Target and Goal Weight refuse 0 (a mistyped 0 must not save).
+const FIELDS: { key: keyof CutGoalFields; ok: (n: number) => boolean; message: string }[] = [
+  { key: 'maintenance', ok: (n) => n >= 0, message: 'Maintenance must be 0 or more.' },
+  { key: 'targetCal', ok: (n) => n >= 1, message: 'Daily Target must be 1 or more.' },
+  { key: 'protein', ok: (n) => n >= 0, message: 'Protein Target must be 0 or more.' },
+  { key: 'weightLbs', ok: (n) => n > 0, message: 'Goal Weight must be more than 0.' },
 ];
 
 /**
@@ -21,11 +23,11 @@ const FIELDS: { key: keyof CutGoalFields; label: string }[] = [
  * order, or null when every field is fine.
  */
 export function cutGoalsError(fields: CutGoalFields): string | null {
-  for (const { key, label } of FIELDS) {
+  for (const { key, ok, message } of FIELDS) {
     const raw = fields[key].trim();
     if (raw === '') continue;
     const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0) return `${label} must be 0 or more.`;
+    if (!Number.isFinite(n) || !ok(n)) return message;
   }
   return null;
 }

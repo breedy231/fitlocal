@@ -15,3 +15,9 @@
 - packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
 - packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)
 - packages/web/src/lib/workout/ExerciseCard.svelte:125 and :146 repeat the rest-format logic inline; switch to formatRestSeconds from lib/rest-format.ts (a12 follow-up)
+- packages/api/src/lib/obsidian-import-db.ts:106 — `rpe = 10 - RIR` is now repeated in 5 places (api + web); a shared helper in packages/shared would stop drift
+- packages/api/src/lib/assistant/set-text.ts:38 non-cardio timed sets (plank, dead hang) round to whole minutes: 30 s reads "1 min", 20 s is dropped. Spec a14 kept the current text; consider printing seconds under 60 s.
+- packages/web/src/lib/InjuryCard.svelte:~240 oninput doesn't invalidate searchResults, so for up to 300ms the old list shows beside newer text (a18 follow-up, out of its scope)
+- packages/web/src/lib/settings/ExclusionsCard.svelte:109 every Remove button reads just "Remove" to a screen reader; consider aria-label="Remove <name>" (needs test updates)
+- packages/web/src/routes/programs/+page.svelte:70 after deleteProgram the row stayed on screen in a jsdom test (programs is $derived from the cache; the local filter may be overwritten by a refresh); unverified, check in the browser
+- packages/api/src/routes/recovery.ts:52 /weekly-goals picks the first week >= this Monday as the current week, so a future-dated workout (mistyped date) with none this week is read as the current week (same class as a22).

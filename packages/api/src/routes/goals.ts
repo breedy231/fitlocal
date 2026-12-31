@@ -15,9 +15,9 @@ const updateGoalsBody = {
   minProperties: 1,
   properties: {
     maintenanceCalories: { type: ['number', 'null'], minimum: 0 },
-    targetCalories: { type: ['number', 'null'], minimum: 0 },
+    targetCalories: { type: ['number', 'null'], minimum: 1 },
     targetProteinG: { type: ['number', 'null'], minimum: 0 },
-    targetWeightKg: { type: ['number', 'null'], minimum: 0 },
+    targetWeightKg: { type: ['number', 'null'], exclusiveMinimum: 0 },
     cutStartDate: { type: ['string', 'null'], pattern: DAY_PATTERN },
     cutEndDate: { type: ['string', 'null'], pattern: DAY_PATTERN },
     maxHr: { type: ['number', 'null'], minimum: 0 },
@@ -26,12 +26,18 @@ const updateGoalsBody = {
   },
 } as const;
 
+// A 0 (or less) stored in target_calories / target_weight_kg predates the
+// refusal of 0 on write. It means "not set"; the row itself is left alone.
+function setTarget(n: number | null | undefined): number | null {
+  return n != null && n > 0 ? n : null;
+}
+
 function goalsResponse(g: any) {
   return {
     maintenanceCalories: g.maintenance_calories,
-    targetCalories: g.target_calories,
+    targetCalories: setTarget(g.target_calories),
     targetProteinG: g.target_protein_g,
-    targetWeightKg: g.target_weight_kg,
+    targetWeightKg: setTarget(g.target_weight_kg),
     cutStartDate: g.cut_start_date,
     cutEndDate: g.cut_end_date,
     maxHr: g.max_hr,
@@ -173,7 +179,7 @@ export async function goalRoutes(app: FastifyInstance) {
       isStale,
       calories: {
         current: currentCalories,
-        target: g.target_calories,
+        target: setTarget(g.target_calories),
       },
       protein: {
         current: currentProtein != null ? Math.round(currentProtein) : null,
@@ -205,7 +211,7 @@ export async function goalRoutes(app: FastifyInstance) {
     `);
 
     if (rows.length === 0) {
-      return { points: [], weeklyRateLbs: null, targetWeightKg: g?.target_weight_kg, cutStartDate: g?.cut_start_date, cutEndDate: g?.cut_end_date };
+      return { points: [], weeklyRateLbs: null, targetWeightKg: setTarget(g?.target_weight_kg), cutStartDate: g?.cut_start_date, cutEndDate: g?.cut_end_date };
     }
 
     // Build a map of date -> weight for fast lookups
@@ -242,7 +248,7 @@ export async function goalRoutes(app: FastifyInstance) {
     return {
       points,
       weeklyRateLbs,
-      targetWeightKg: g?.target_weight_kg ?? null,
+      targetWeightKg: setTarget(g?.target_weight_kg),
       cutStartDate: g?.cut_start_date ?? null,
       cutEndDate: g?.cut_end_date ?? null,
     };

@@ -8,8 +8,9 @@
  * (`import type`), so loading this module never opens the live fitlocal.db.
  *
  * Unit boundary (CLAUDE.md rule): the parser emits lbs / miles / minutes and
- * RIR; the DB stores kg / meters / seconds and uses the `rpe` column. Convert
- * here, at the boundary.
+ * RIR; the DB stores kg / meters / seconds and effort as `rpe`, where
+ * `rpe = 10 - RIR` (the same mapping the log, edit and summary screens use).
+ * Convert here, at the boundary: "2 reps in reserve" is stored as rpe 8.
  */
 import { eq } from 'drizzle-orm';
 import { parseObsidianWorkout, lbsToKg, milesToMeters, CARDIO_PATTERN } from 'fitlocal-shared';
@@ -102,7 +103,7 @@ export function importObsidianWorkout(database: typeof db, text: string): Obsidi
             reps,
             weightKg: set.weightLbs !== undefined ? lbsToKg(set.weightLbs) : null,
             isWarmup: set.isWarmup ?? false,
-            rpe: set.rir ?? null,
+            rpe: set.rir !== undefined ? Math.max(0, 10 - set.rir) : null,
             durationSeconds,
             distanceMeters:
               set.distanceMi !== undefined ? milesToMeters(set.distanceMi) : null,
