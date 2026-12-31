@@ -189,3 +189,82 @@ describe('InjuryCard: GET /injury fails', () => {
     expect(putBodies[0].avoidExerciseIds).toEqual([11, 22]);
   });
 });
+
+describe('InjuryCard: the search list matches the box', () => {
+  /** Answers each /exercises/search request only when the test says so, keyed by query. */
+  function holdSearches() {
+    const pending = new Map<string, (rows: { id: number; name: string }[]) => void>();
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith('/exercises/search')) {
+        const q = decodeURIComponent(path.split('q=')[1]);
+        return new Promise(resolve => pending.set(q, resolve));
+      }
+      return base(path, options);
+    });
+    return pending;
+  }
+  const box = () => screen.getByPlaceholderText(/Search exercises to avoid/);
+  async function typeAndSend(text: string) {
+    await fireEvent.input(box(), { target: { value: text } });
+    await vi.advanceTimersByTimeAsync(300);
+  }
+
+  it('keeps the newer results when the older answer arrives last', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(InjuryCard);
+    await screen.findByText('Bench Press');
+    const pending = holdSearches();
+    await typeAndSend('ro');
+    await typeAndSend('row');
+    pending.get('row')!([{ id: 33, name: 'Row' }]);
+    await vi.waitFor(() => expect(screen.getByText('Avoid')).toBeTruthy());
+    pending.get('ro')!([{ id: 55, name: 'Rope Pushdown' }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText('Rope Pushdown')).toBeNull();
+    expect(screen.getByText('Row')).toBeTruthy();
+  });
+
+  it('stays empty when a result is picked while another search is on its way', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(InjuryCard);
+    await screen.findByText('Bench Press');
+    const pending = holdSearches();
+    await typeAndSend('row');
+    pending.get('row')!([{ id: 33, name: 'Row' }]);
+    const avoid = await screen.findByText('Avoid');
+    await typeAndSend('curl');
+    await fireEvent.click(avoid);
+    pending.get('curl')!([{ id: 44, name: 'Curl' }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText('Avoid')).toBeNull();
+    expect((box() as HTMLInputElement).value).toBe('');
+  });
+
+  it('does not send a search that was still waiting on its timer when a result was picked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(InjuryCard);
+    await screen.findByText('Bench Press');
+    const pending = holdSearches();
+    await typeAndSend('row');
+    pending.get('row')!([{ id: 33, name: 'Row' }]);
+    const avoid = await screen.findByText('Avoid');
+    await fireEvent.input(box(), { target: { value: 'cur' } });
+    await fireEvent.click(avoid);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(pending.has('cur')).toBe(false);
+    expect(screen.queryByText('Avoid')).toBeNull();
+  });
+
+  it('shows no results when the box is emptied while a search is on its way', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(InjuryCard);
+    await screen.findByText('Bench Press');
+    const pending = holdSearches();
+    await typeAndSend('row');
+    await typeAndSend('');
+    pending.get('row')!([{ id: 33, name: 'Row' }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText('Avoid')).toBeNull();
+  });
+});

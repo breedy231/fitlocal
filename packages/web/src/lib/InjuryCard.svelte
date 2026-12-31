@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { showToast } from '$lib/toast';
+  import { createLatestGuard } from '$lib/latest-request';
   import { loadExerciseNames, type ExerciseName } from '$lib/exercise-names';
   import {
     INJURY_PATTERNS,
@@ -35,6 +36,7 @@
   let searchResults: ExerciseName[] = $state([]);
   let searchTimeout: ReturnType<typeof setTimeout> | null = null;
   let previewTimeout: ReturnType<typeof setTimeout> | null = null;
+  const searchGuard = createLatestGuard();
 
   function fill(r: InjuryRestriction | null) {
     label = r?.label ?? '';
@@ -100,10 +102,14 @@
   }
 
   async function runSearch(q: string) {
+    const isLatest = searchGuard.begin();
     if (!q.trim()) { searchResults = []; return; }
     try {
-      searchResults = await api<ExerciseName[]>(`/exercises/search?q=${encodeURIComponent(q)}`);
-    } catch { searchResults = []; }
+      const results = await api<ExerciseName[]>(`/exercises/search?q=${encodeURIComponent(q)}`);
+      if (isLatest()) searchResults = results;
+    } catch {
+      if (isLatest()) searchResults = [];
+    }
   }
 
   function addTo(list: 'avoid' | 'allow', ex: ExerciseName) {
@@ -113,6 +119,9 @@
     allowList = allowList.filter(e => e.id !== ex.id);
     if (list === 'avoid') avoidList = [...avoidList, item];
     else allowList = [...allowList, item];
+    // A search still waiting (typed, or sent) must not bring the list back.
+    if (searchTimeout) clearTimeout(searchTimeout);
+    searchGuard.begin();
     search = '';
     searchResults = [];
     refreshPreview();

@@ -17,3 +17,4 @@
 - packages/web/src/lib/workout/ExerciseCard.svelte:125 and :146 repeat the rest-format logic inline; switch to formatRestSeconds from lib/rest-format.ts (a12 follow-up)
 - packages/api/src/lib/obsidian-import-db.ts:106 — `rpe = 10 - RIR` is now repeated in 5 places (api + web); a shared helper in packages/shared would stop drift
 - packages/api/src/lib/assistant/set-text.ts:38 non-cardio timed sets (plank, dead hang) round to whole minutes: 30 s reads "1 min", 20 s is dropped. Spec a14 kept the current text; consider printing seconds under 60 s.
+- packages/web/src/lib/InjuryCard.svelte:~240 oninput doesn't invalidate searchResults, so for up to 300ms the old list shows beside newer text (a18 follow-up, out of its scope)
