@@ -1279,3 +1279,19 @@ describe('History reaches older workouts', () => {
     expect(screen.queryByText(failedBox)).toBeNull();
   });
 });
+
+describe('History open row buttons are thumb-sized', () => {
+  it('Edit and Delete are at least 44px tall and centre their text', async () => {
+    await renderHistory();
+    await openRow(1);
+    const row = within(rowOf(1));
+    const edit = await row.findByRole('link', { name: 'Edit' });
+    const del = row.getByRole('button', { name: 'Delete' });
+    for (const el of [edit, del]) {
+      expect(el.classList.contains('min-h-[44px]')).toBe(true);
+      expect(el.classList.contains('flex')).toBe(true);
+      expect(el.classList.contains('items-center')).toBe(true);
+      expect(el.classList.contains('justify-center')).toBe(true);
+    }
+  });
+});

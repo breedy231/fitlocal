@@ -668,13 +668,13 @@
               <div class="flex gap-2 pt-2 border-t border-neutral-800">
                 <a
                   href="/history/{workout.id}/edit"
-                  class="flex-1 py-2 rounded-lg text-sm font-medium text-center bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors"
+                  class="flex-1 min-h-[44px] flex items-center justify-center py-2 rounded-lg text-sm font-medium text-center bg-neutral-800 text-neutral-200 hover:bg-neutral-700 transition-colors"
                 >
                   Edit
                 </a>
                 <button
                   onclick={() => deleteConfirmId = workout.id}
-                  class="flex-1 py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                  class="flex-1 min-h-[44px] flex items-center justify-center py-2 rounded-lg text-sm font-medium bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
                 >
                   Delete
                 </button>

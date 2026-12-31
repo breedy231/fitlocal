@@ -225,3 +225,22 @@ describe('ExclusionsCard: search', () => {
     expect(screen.queryByText('Bench Press')).toBeNull();
   });
 });
+
+describe('ExclusionsCard: tap targets', () => {
+  it('Remove is at least 44px tall with side padding', async () => {
+    localStorage.setItem(KEY, '[11]');
+    render(ExclusionsCard);
+    await screen.findByText('Bench Press');
+    const remove = removeButtonFor('Bench Press');
+    expect(remove.classList.contains('min-h-[44px]')).toBe(true);
+    expect(remove.classList.contains('px-3')).toBe(true);
+  });
+
+  it('search result rows are at least 44px tall', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(ExclusionsCard);
+    await search('row');
+    const rowButton = (await screen.findByText('+ exclude')).closest('button') as HTMLElement;
+    expect(rowButton.classList.contains('min-h-[44px]')).toBe(true);
+  });
+});

@@ -18,3 +18,5 @@
 - packages/api/src/lib/obsidian-import-db.ts:106 — `rpe = 10 - RIR` is now repeated in 5 places (api + web); a shared helper in packages/shared would stop drift
 - packages/api/src/lib/assistant/set-text.ts:38 non-cardio timed sets (plank, dead hang) round to whole minutes: 30 s reads "1 min", 20 s is dropped. Spec a14 kept the current text; consider printing seconds under 60 s.
 - packages/web/src/lib/InjuryCard.svelte:~240 oninput doesn't invalidate searchResults, so for up to 300ms the old list shows beside newer text (a18 follow-up, out of its scope)
+- packages/web/src/lib/settings/ExclusionsCard.svelte:109 every Remove button reads just "Remove" to a screen reader; consider aria-label="Remove <name>" (needs test updates)
+- packages/web/src/routes/programs/+page.svelte:70 after deleteProgram the row stayed on screen in a jsdom test (programs is $derived from the cache; the local filter may be overwritten by a refresh); unverified, check in the browser

@@ -89,7 +89,7 @@
       {#each exclusionResults as ex (ex.id)}
         <button
           onclick={() => addExclusion(ex)}
-          class="w-full text-left px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-700 flex justify-between items-center"
+          class="w-full min-h-[44px] text-left px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-700 flex justify-between items-center"
         >
           <span>{ex.name}</span>
           {#if ids.includes(ex.id)}
@@ -108,7 +108,7 @@
           <span class="text-sm text-neutral-300">{ex.name}</span>
           <button
             onclick={() => removeExclusion(ex.id)}
-            class="text-xs text-red-400 hover:text-red-300"
+            class="min-h-[44px] px-3 text-xs text-red-400 hover:text-red-300"
           >Remove</button>
         </div>
       {/each}
