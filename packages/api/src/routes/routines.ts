@@ -91,18 +91,38 @@ function formatReps(reps: string, each: string | undefined): string {
   return each ? `${range} ${each.toLowerCase().replace(/\s+/g, ' ')}` : range;
 }
 
+// A separator between the name and the sets x reps ("Squat - 3x10",
+// "3x10: Squat"). Only dropped on a line that has sets x reps. Inside a name
+// ("T-Bar Row", "Pull-Up") a hyphen has no space around it, so it stays.
+const TRAILING_SEPARATOR = /(?:\s+[-–—]|:)$/;
+const LEADING_SEPARATOR = /^[-–—:]\s+/;
+const SEPARATOR_ONLY = /^[-–—:]$/;
+
+// The name with its stray separator removed; '' when nothing else is left.
+function stripSeparator(name: string, separator: RegExp): string {
+  const trimmed = name.trim();
+  return SEPARATOR_ONLY.test(trimmed) ? '' : trimmed.replace(separator, '').trim();
+}
+
+// A usable name, or null so the caller treats the line as not matched.
+function usableName(name: string): string | null {
+  return name.length > 0 && !KEYWORD_ONLY_NAME.test(name) ? name : null;
+}
+
 // Returns null for a line that is only a list marker.
 function parseRoutineLine(rawLine: string): ParsedLine | null {
   const line = rawLine.replace(LIST_MARKER, '').trim();
   if (line.length === 0) return null;
 
   const prefix = PREFIX_LINE.exec(line);
-  if (prefix && !KEYWORD_ONLY_NAME.test(prefix[4].trim())) {
-    return { exerciseName: prefix[4].trim(), targetSets: parseInt(prefix[1]), targetReps: formatReps(prefix[2], prefix[3]) };
+  const prefixName = prefix && usableName(stripSeparator(prefix[4], LEADING_SEPARATOR));
+  if (prefix && prefixName) {
+    return { exerciseName: prefixName, targetSets: parseInt(prefix[1]), targetReps: formatReps(prefix[2], prefix[3]) };
   }
   const suffix = SUFFIX_LINE.exec(line);
-  if (suffix && !KEYWORD_ONLY_NAME.test(suffix[1].trim())) {
-    return { exerciseName: suffix[1].trim(), targetSets: parseInt(suffix[2]), targetReps: formatReps(suffix[3], suffix[4]) };
+  const suffixName = suffix && usableName(stripSeparator(suffix[1], TRAILING_SEPARATOR));
+  if (suffix && suffixName) {
+    return { exerciseName: suffixName, targetSets: parseInt(suffix[2]), targetReps: formatReps(suffix[3], suffix[4]) };
   }
   return { exerciseName: line, targetSets: DEFAULT_TARGET_SETS, targetReps: DEFAULT_TARGET_REPS };
 }

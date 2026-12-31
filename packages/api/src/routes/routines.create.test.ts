@@ -166,6 +166,56 @@ describe('POST /routines reads common set lines (a06)', () => {
   });
 });
 
+describe('POST /routines drops a stray separator from the name (a21)', () => {
+  const parse = async (text: string) => {
+    const res = await create(text);
+    expect(res.statusCode).toBe(201);
+    return res.json().exercises as { exerciseName: string; targetSets: number; targetReps: string }[];
+  };
+
+  it.each([
+    ['Squat - 3x10', 'Squat', 3, '10'],
+    ['Squat – 3x10', 'Squat', 3, '10'],
+    ['Squat — 3x10', 'Squat', 3, '10'],
+    ['Squat: 3x10', 'Squat', 3, '10'],
+    ['Squat : 3x10', 'Squat', 3, '10'],
+    ['Pull-Up - 3x8', 'Pull-Up', 3, '8'],
+    ['3x10 - Squat', 'Squat', 3, '10'],
+    ['3x10 – Squat', 'Squat', 3, '10'],
+    ['3x10 — Squat', 'Squat', 3, '10'],
+    ['3x10 : Squat', 'Squat', 3, '10'],
+    ['3x8-12 – Squat', 'Squat', 3, '8-12'],
+    ['3x10 - T-Bar Row', 'T-Bar Row', 3, '10'],
+    ['Lunge - 3x10 each side', 'Lunge', 3, '10 each side'],
+    ['1. Squat - 3x10', 'Squat', 3, '10'],
+  ])('%s', async (line, name, sets, reps) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: name, targetSets: sets, targetReps: reps });
+  });
+
+  it.each([
+    ['T-Bar Row 3x10', 'T-Bar Row'],
+    ['3x10 T-Bar Row', 'T-Bar Row'],
+    ['Pull-Up 3x8', 'Pull-Up'],
+    ['3x8 Pull-Up', 'Pull-Up'],
+    ['Squat- 3x10', 'Squat-'],
+    ['3x10 -Squat', '-Squat'],
+  ])('keeps the hyphen in %s', async (line, name) => {
+    const [ex] = await parse(line);
+    expect(ex.exerciseName).toBe(name);
+  });
+
+  it.each(['Squat -', 'Squat:', 'Squat –', 'Pull-Up -'])('a line with no sets x reps is saved as typed (%s)', async (line) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: line, targetSets: 3, targetReps: '10' });
+  });
+
+  it.each(['3x10 -', '3x10 :', '3x10 –', '3x10 - each'])('a name that is only a separator is a bare name (%s)', async (line) => {
+    const [ex] = await parse(line);
+    expect(ex).toMatchObject({ exerciseName: line, targetSets: 3, targetReps: '10' });
+  });
+});
+
 describe('existing zero-exercise routines', () => {
   it('are still returned by GET /routines and GET /routines/:id', async () => {
     const id = Number(sqlite.prepare("INSERT INTO routines (name, exercises) VALUES ('Old empty', '[]')").run().lastInsertRowid);
