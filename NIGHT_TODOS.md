@@ -20,3 +20,4 @@
 - packages/web/src/lib/InjuryCard.svelte:~240 oninput doesn't invalidate searchResults, so for up to 300ms the old list shows beside newer text (a18 follow-up, out of its scope)
 - packages/web/src/lib/settings/ExclusionsCard.svelte:109 every Remove button reads just "Remove" to a screen reader; consider aria-label="Remove <name>" (needs test updates)
 - packages/web/src/routes/programs/+page.svelte:70 after deleteProgram the row stayed on screen in a jsdom test (programs is $derived from the cache; the local filter may be overwritten by a refresh); unverified, check in the browser
+- packages/api/src/routes/recovery.ts:52 /weekly-goals picks the first week >= this Monday as the current week, so a future-dated workout (mistyped date) with none this week is read as the current week (same class as a22).

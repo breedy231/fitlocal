@@ -202,6 +202,21 @@ describe('GET /deload-check', () => {
     expect(res.weeklyVolumes.map((w: { volume: number }) => w.volume)).toEqual([1000, 2000, 3000, 4000, 5000]);
   });
 
+  it('a workout dated after this week (a mistyped date) cannot change the answer', async () => {
+    const rising: [string, number][] = [['2099-05-18', 10], ['2099-05-25', 20], ['2099-06-01', 30], ['2099-06-08', 40], ['2099-06-15', 50]];
+    seedWeeks(rising);
+    freeze('2099-06-22T18:00:00Z');
+    const without = await get('/deload-check');
+    expect(without.consecutiveWeeks).toBe(4);
+
+    // Three weeks after the current week (Mon Jun 22): Mon Jul 13.
+    logWorkout('2099-07-13', 5);
+    const withFuture = await get('/deload-check');
+    expect(withFuture.suggest).toBe(true);
+    expect(withFuture.consecutiveWeeks).toBe(without.consecutiveWeeks);
+    expect(withFuture).toEqual(without);
+  });
+
   it('three rising weeks are not enough normally, but are in a cut or lean-out', async () => {
     seedWeeks([['2099-05-25', 30], ['2099-06-01', 20], ['2099-06-08', 30], ['2099-06-15', 40], ['2099-06-22', 50]]);
     freeze('2099-06-29T18:00:00Z');

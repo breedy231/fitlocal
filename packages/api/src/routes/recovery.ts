@@ -152,9 +152,11 @@ export async function recoveryRoutes(app: FastifyInstance) {
   // Only finished Mon-Sun weeks (Central) are used. The current week is left out:
   // it is only partly done, so early in the week its small volume would read as a
   // drop and reset the count, and late in the week the count could jump. This way
-  // the current week can no longer change the answer. The query window starts on
-  // a Monday (8 full weeks before the current one), so the oldest week is never a
-  // partial week that shrinks day by day.
+  // the current week can no longer change the answer. Weeks after it are left out
+  // too: a workout with a mistyped future date would otherwise become the "last
+  // week", and the gap before it would be filled with zero weeks and reset the
+  // count. The query window starts on a Monday (8 full weeks before the current
+  // one), so the oldest week is never a partial week that shrinks day by day.
   app.get('/deload-check', async () => {
     const today = localDate();
     const currentWeek = mondayOf(today);
@@ -170,7 +172,7 @@ export async function recoveryRoutes(app: FastifyInstance) {
       GROUP BY ${WEEK_START_SQL}
       ORDER BY week ASC
     `) as { week: string; weeklyVolume: number }[];
-    const rows = allRows.filter(r => r.week !== currentWeek);
+    const rows = allRows.filter(r => r.week < currentWeek);
 
     if (rows.length < 3) {
       return { suggest: false, reason: 'Not enough data (need 3+ weeks)', consecutiveWeeks: 0 };
