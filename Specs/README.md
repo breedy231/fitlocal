@@ -62,3 +62,22 @@ New drafts: `draft-pdf-import-in-production.md`, `draft-fitbod-multiplier.md`.
 
 Checked and not re-proposed: assisted lifts have no e1RM on purpose (spec 59);
 the Fitbod UTC offset rule is decided (spec 47).
+
+## Queue, a13 to a22 (added 2026-12-30)
+
+**Wrong data shown or stored: a13, a14, a15.** Obsidian import effort numbers,
+what the assistant is told about cardio, goal targets of 0.
+
+**Pins for settled questions: a16, a17.** Streak counts cardio; Fitbod
+`multiplier` is not imported.
+
+**Small fixes: a18 to a22.** a19 runs before a20 (both edit the History page).
+
+New draft: `draft-obsidian-effort-old-rows.md`. Open question added to
+`draft-assisted-stepper-limits.md`.
+
+## Decisions (do not re-propose)
+
+- A cardio-only day counts toward the Streak tile (a16).
+- The Fitbod CSV `multiplier` is not imported; the `multiplier` column stays (a17).
+- A goal weight or calorie target of 0 is refused; a stored 0 reads as unset (a15).
