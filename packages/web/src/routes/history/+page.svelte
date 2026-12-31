@@ -473,22 +473,24 @@
     <input
       type="text"
       placeholder="Search by exercise name..."
+      aria-label="Search by exercise name"
       value={searchQuery}
       oninput={(e) => onSearchInput(e.currentTarget.value)}
-      class="w-full px-4 py-2.5 pr-10 rounded-xl text-sm bg-neutral-800 text-neutral-200 border border-neutral-700 outline-none focus:border-green-500/50 placeholder-neutral-500"
+      class="w-full px-4 py-2.5 pr-20 rounded-xl text-sm bg-neutral-800 text-neutral-200 border border-neutral-700 outline-none focus:border-green-500/50 placeholder-neutral-500"
     />
     {#if searchQuery}
       <button
         onclick={clearSearch}
-        class="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-300"
+        aria-label="Clear search"
+        class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-neutral-500 hover:text-neutral-300"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
         </svg>
       </button>
     {/if}
     {#if searching}
-      <div class="absolute right-3 top-1/2 -translate-y-1/2">
+      <div class="absolute right-11 top-1/2 -translate-y-1/2">
         <div class="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
       </div>
     {/if}
@@ -776,8 +778,8 @@
       style="background-color: #1a1a1a;"
       onclick={(e) => e.stopPropagation()}
     >
-      <h3 class="text-lg font-semibold mb-2">Delete {shownSelectedIds.length} Workouts</h3>
-      <p class="text-sm text-neutral-400 mb-6">Delete {shownSelectedIds.length} workouts? This cannot be undone.</p>
+      <h3 class="text-lg font-semibold mb-2">Delete {shownSelectedIds.length} {shownSelectedIds.length === 1 ? 'Workout' : 'Workouts'}</h3>
+      <p class="text-sm text-neutral-400 mb-6">Delete {shownSelectedIds.length} {shownSelectedIds.length === 1 ? 'workout' : 'workouts'}? This cannot be undone.</p>
       <div class="flex gap-3">
         <button
           onclick={() => bulkDeleteConfirm = false}

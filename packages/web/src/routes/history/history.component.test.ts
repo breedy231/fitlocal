@@ -290,6 +290,7 @@ describe('History edit mode and bulk delete', () => {
     await selectRows(1, 3);
     await fireEvent.click(bulkBar());
     expect(screen.getByText('Delete 2 workouts? This cannot be undone.')).toBeTruthy();
+    expect(screen.getByText('Delete 2 Workouts')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Delete 2' }));
     await vi.waitFor(() => expect(rowOf(1)).toBeNull());
     expect(rowOf(3)).toBeNull();
@@ -325,7 +326,8 @@ describe('History edit mode and bulk delete', () => {
     await vi.waitFor(() => expect(rowOf(3)).toBeNull());
     expect(bulkBar().textContent?.trim()).toBe('Delete Selected (1)');
     await fireEvent.click(bulkBar());
-    expect(screen.getByText('Delete 1 workouts? This cannot be undone.')).toBeTruthy();
+    expect(screen.getByText('Delete 1 workout? This cannot be undone.')).toBeTruthy();
+    expect(screen.getByText('Delete 1 Workout')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
     await vi.waitFor(() => expect(rowOf(1)).toBeNull());
     const calls = deleteCalls();
@@ -591,6 +593,36 @@ describe('History list matches the search, fresh data and failures', () => {
     apiMock.mockImplementation(async (path: string, options?: RequestInit) => serve(path, options));
     return render(HistoryPage);
   }
+
+  it('the box and the clear button are found by their labels', async () => {
+    await renderHistory();
+    expect(screen.getByRole('textbox', { name: 'Search by exercise name' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    await typeSearch('row');
+    const clear = screen.getByRole('button', { name: 'Clear search' });
+    expect(clear.className).toContain('w-11');
+    expect(clear.className).toContain('h-11');
+    expect(clear.className).toContain('right-0');
+    // Let the search finish so no timer outlives this test.
+    await vi.waitFor(() => expect(searchCalls('row')).toBe(1));
+    await vi.waitFor(() => expect(spinnerShowing()).toBe(false));
+  });
+
+  it('while a search is pending the spinner and the clear button do not share a spot', async () => {
+    searchBy.set('cable', [listItems[1]]);
+    const letCable = holdSearch('cable');
+    await renderHistory();
+    await typeSearch('cable');
+    await vi.waitFor(() => expect(searchCalls('cable')).toBe(1));
+    expect(spinnerShowing()).toBe(true);
+    const spinner = searchBox().parentElement!.querySelector('.animate-spin')!.parentElement as HTMLElement;
+    expect(spinner.className).not.toContain('right-3');
+    expect(clearButton().className).not.toContain('right-3');
+    expect(spinner.className).toContain('right-11');
+    expect(searchBox().className).toContain('pr-20');
+    letCable();
+    await vi.waitFor(() => expect(spinnerShowing()).toBe(false));
+  });
 
   it('an older search answer arriving last changes neither the list nor the spinner', async () => {
     searchBy.set('ben', [listItems[2]]);
