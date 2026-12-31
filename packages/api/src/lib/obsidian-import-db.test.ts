@@ -78,9 +78,36 @@ describe('importObsidianWorkout', () => {
     expect(warmups[0].weightKg).toBeCloseTo(95 * 0.453592, 4);
     expect(warmups[0].rpe).toBeNull(); // RIR does not apply to warmups
 
-    const rirSets = allSets.filter((s) => s.rpe === 2);
+    // "2 reps in reserve" is stored the way the rest of the app reads it: rpe = 10 - RIR.
+    const rirSets = allSets.filter((s) => s.rpe === 8);
     expect(rirSets).toHaveLength(3); // the 3 working sets
     t.cleanup();
+  });
+
+  describe('RIR is stored as rpe = 10 - RIR', () => {
+    const rpesOf = (t: ReturnType<typeof createTestDb>) =>
+      t.db.select().from(schema.sets).all().map((s) => s.rpe);
+
+    it('"0 reps in reserve" stores 10', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, 'Day 2026-06-23\nBench Press\n2 sets x 5 reps x 135 lbs\n0 reps in reserve');
+      expect(rpesOf(t)).toEqual([10, 10]);
+      t.cleanup();
+    });
+
+    it('an absurd "12 RIR" stores 0, never a negative', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, 'Day 2026-06-24\nBench Press\n2 sets x 5 reps x 135 lbs\n12 RIR');
+      expect(rpesOf(t)).toEqual([0, 0]);
+      t.cleanup();
+    });
+
+    it('a set with no effort line stores null', () => {
+      const t = createTestDb();
+      importObsidianWorkout(t.db, 'Day 2026-06-25\nBench Press\n3 sets x 8 reps x 135 lbs');
+      expect(rpesOf(t)).toEqual([null, null, null]);
+      t.cleanup();
+    });
   });
 
   it('maps notes and records the right counts', () => {
@@ -97,6 +124,7 @@ describe('importObsidianWorkout', () => {
     const t = createTestDb();
     importObsidianWorkout(t.db, BLOCK);
     const setsAfterFirst = t.db.select().from(schema.sets).all().length;
+    const rowsAfterFirst = t.db.select().from(schema.sets).all();
 
     const res = importObsidianWorkout(t.db, BLOCK);
     expect(res).toEqual({ workoutsCreated: 0, workoutsSkipped: 1, setsCreated: 0 });
@@ -104,6 +132,8 @@ describe('importObsidianWorkout', () => {
     const workouts = t.db.select().from(schema.workouts).all();
     expect(workouts).toHaveLength(1);
     expect(t.db.select().from(schema.sets).all().length).toBe(setsAfterFirst);
+    // the existing set rows (including their rpe) are untouched
+    expect(t.db.select().from(schema.sets).all()).toEqual(rowsAfterFirst);
     t.cleanup();
   });
 

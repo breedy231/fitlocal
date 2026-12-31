@@ -15,3 +15,4 @@
 - packages/web/src/routes/history/+page.svelte:166-171 onListChanged prunes selectedIds against the first page when fullList is null (during or just after a search), so a selected row from an older page is dropped on a list refresh and is not re-selected when the search clears (spec a02 review).
 - packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)
 - packages/web/src/lib/workout/ExerciseCard.svelte:125 and :146 repeat the rest-format logic inline; switch to formatRestSeconds from lib/rest-format.ts (a12 follow-up)
+- packages/api/src/lib/obsidian-import-db.ts:106 — `rpe = 10 - RIR` is now repeated in 5 places (api + web); a shared helper in packages/shared would stop drift
