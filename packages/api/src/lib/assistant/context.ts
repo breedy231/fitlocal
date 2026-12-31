@@ -80,10 +80,10 @@ export function assembleContext(): string {
   lines.push('');
   if (goals) {
     const g: string[] = [];
-    if (goals.target_calories != null) g.push(`target calories ${goals.target_calories}`);
+    if (goals.target_calories != null && goals.target_calories > 0) g.push(`target calories ${goals.target_calories}`);
     if (goals.maintenance_calories != null) g.push(`maintenance ${goals.maintenance_calories}`);
     if (goals.target_protein_g != null) g.push(`protein ${goals.target_protein_g}g`);
-    if (goals.target_weight_kg != null) g.push(`goal weight ${round1(kgToLbs(goals.target_weight_kg))} lbs`);
+    if (goals.target_weight_kg != null && goals.target_weight_kg > 0) g.push(`goal weight ${round1(kgToLbs(goals.target_weight_kg))} lbs`);
     lines.push(`Nutrition targets: ${g.length ? g.join(', ') : 'none set'}`);
     if (goals.cut_start_date && goals.cut_end_date) {
       lines.push(`Cut window: ${goals.cut_start_date} → ${goals.cut_end_date}`);

@@ -17,24 +17,39 @@ describe('cutGoalsError', () => {
 
   it.each([
     ['maintenance', 'Maintenance'],
-    ['targetCal', 'Daily Target'],
     ['protein', 'Protein Target'],
-    ['weightLbs', 'Goal Weight'],
   ] as const)('rejects a negative %s and names the field', (key, label) => {
     expect(cutGoalsError({ ...empty, [key]: '-1' })).toBe(`${label} must be 0 or more.`);
   });
 
-  it('rejects non-numeric text', () => {
-    expect(cutGoalsError({ ...empty, targetCal: 'abc' })).toBe('Daily Target must be 0 or more.');
+  it.each(['-1', '0', 'abc'])('rejects Daily Target %s with the 1-or-more message', (bad) => {
+    expect(cutGoalsError({ ...empty, targetCal: bad })).toBe('Daily Target must be 1 or more.');
   });
 
-  it('accepts 0', () => {
-    expect(cutGoalsError({ maintenance: '0', targetCal: '0', protein: '0', weightLbs: '0' })).toBeNull();
+  it.each(['-1', '0', '-0.5', 'abc'])('rejects Goal Weight %s with the more-than-0 message', (bad) => {
+    expect(cutGoalsError({ ...empty, weightLbs: bad })).toBe('Goal Weight must be more than 0.');
+  });
+
+  it('accepts the smallest real Daily Target and a fractional Goal Weight', () => {
+    expect(cutGoalsError({ ...empty, targetCal: '1', weightLbs: '0.5' })).toBeNull();
+  });
+
+  it('rejects all zeros with the Daily Target message', () => {
+    expect(cutGoalsError({ maintenance: '0', targetCal: '0', protein: '0', weightLbs: '0' })).toBe(
+      'Daily Target must be 1 or more.',
+    );
+  });
+
+  it('still accepts 0 for maintenance and protein alone', () => {
+    expect(cutGoalsError({ ...empty, maintenance: '0', protein: '0' })).toBeNull();
   });
 
   it('reports the first bad field in card order', () => {
     expect(cutGoalsError({ maintenance: '2200', targetCal: '-5', protein: '-5', weightLbs: 'x' })).toBe(
-      'Daily Target must be 0 or more.',
+      'Daily Target must be 1 or more.',
+    );
+    expect(cutGoalsError({ maintenance: '2200', targetCal: '1800', protein: '-5', weightLbs: '0' })).toBe(
+      'Protein Target must be 0 or more.',
     );
   });
 });

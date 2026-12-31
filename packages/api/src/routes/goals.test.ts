@@ -93,17 +93,35 @@ describe('PUT /goals validation', () => {
     expect((await put({ goalModeStartDate: null })).goalModeStartDate).toBeNull();
   });
 
-  it('refuses negative numbers but accepts 0 and null', async () => {
+  it('refuses negative numbers, and 0 for target calories and goal weight', async () => {
+    await put({ targetCalories: 2000, targetWeightKg: 80 });
     const before = await getGoals();
     for (const body of [{ targetCalories: -1 }, { maxHr: -5 }, { targetWeightKg: -0.5 },
-      { maintenanceCalories: -1 }, { targetProteinG: -1 }]) {
+      { maintenanceCalories: -1 }, { targetProteinG: -1 },
+      { targetCalories: 0 }, { targetWeightKg: 0 }, { targetCalories: 0.5 }]) {
       expect((await rawPut(body)).statusCode, JSON.stringify(body)).toBe(400);
     }
     expect(await getGoals()).toEqual(before);
-    const g = await put({ targetCalories: 0, maxHr: 0, targetWeightKg: 0 });
-    expect(g.targetCalories).toBe(0);
+  });
+
+  it('still accepts 0 for maintenance, protein and max heart rate, and null clears', async () => {
+    const g = await put({ maintenanceCalories: 0, targetProteinG: 0, maxHr: 0 });
+    expect(g.maintenanceCalories).toBe(0);
+    expect(g.targetProteinG).toBe(0);
     expect(g.maxHr).toBe(0);
-    expect((await put({ targetCalories: null })).targetCalories).toBeNull();
+    const cleared = await put({ targetCalories: null, targetWeightKg: null });
+    expect(cleared.targetCalories).toBeNull();
+    expect(cleared.targetWeightKg).toBeNull();
+  });
+
+  it('a valid field plus a 0 target writes neither', async () => {
+    await put({ targetCalories: 1900, targetWeightKg: 75, targetProteinG: 150 });
+    const before = await getGoals();
+    for (const bad of [{ targetCalories: 0 }, { targetWeightKg: 0 }]) {
+      const res = await rawPut({ targetProteinG: 200, ...bad });
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await getGoals()).toEqual(before);
   });
 
   it('a 400 writes nothing even when other fields are valid', async () => {
@@ -200,5 +218,72 @@ describe('GET /goals/daily-nutrition', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a stored 0 target reads as unset', () => {
+  const get = async (url: string) => (await app.inject({ method: 'GET', url })).json();
+
+  async function storeZeros() {
+    const { sqlite } = await import('../db.js');
+    await put({ maintenanceCalories: null, targetProteinG: 120 });
+    sqlite.exec('UPDATE user_goals SET target_calories = 0, target_weight_kg = 0');
+    return sqlite;
+  }
+
+  it('/goals, /goals/daily-nutrition and /goals/weight-trend answer null, and the row keeps 0', async () => {
+    const sqlite = await storeZeros();
+    sqlite.exec('DELETE FROM health_snapshots');
+
+    const goals = await get('/goals');
+    expect(goals.targetCalories).toBeNull();
+    expect(goals.targetWeightKg).toBeNull();
+    expect(goals.targetProteinG).toBe(120);
+
+    expect((await get('/goals/daily-nutrition')).calories.target).toBeNull();
+
+    // No weigh-ins: the early return.
+    const empty = await get('/goals/weight-trend');
+    expect(empty.targetWeightKg).toBeNull();
+
+    // With weigh-ins: the main return.
+    sqlite.prepare('INSERT INTO health_snapshots (date, body_weight_kg) VALUES (?, ?)').run('2026-12-29', 80);
+    const trend = await get('/goals/weight-trend?since=2026-12-01');
+    expect(trend.points.length).toBe(1);
+    expect(trend.targetWeightKg).toBeNull();
+
+    expect(sqlite.prepare('SELECT target_calories AS c, target_weight_kg AS w FROM user_goals').get())
+      .toEqual({ c: 0, w: 0 });
+    sqlite.exec('DELETE FROM health_snapshots');
+  });
+
+  it('a stored negative reads as unset too', async () => {
+    const sqlite = await storeZeros();
+    sqlite.exec('UPDATE user_goals SET target_calories = -50, target_weight_kg = -3');
+    const goals = await get('/goals');
+    expect(goals.targetCalories).toBeNull();
+    expect(goals.targetWeightKg).toBeNull();
+    expect((await get('/goals/daily-nutrition')).calories.target).toBeNull();
+    expect((await get('/goals/weight-trend')).targetWeightKg).toBeNull();
+  });
+
+  it('a real stored target still reads back', async () => {
+    await put({ targetCalories: 1850, targetWeightKg: 79.4 });
+    expect((await get('/goals')).targetCalories).toBe(1850);
+    expect((await get('/goals/daily-nutrition')).calories.target).toBe(1850);
+    expect((await get('/goals/weight-trend')).targetWeightKg).toBe(79.4);
+  });
+
+  it('the assistant context does not list a 0 target calories or goal weight', async () => {
+    const { assembleContext } = await import('../lib/assistant/context.js');
+    await storeZeros();
+    const zero = assembleContext();
+    expect(zero).toContain('Nutrition targets: protein 120g');
+    expect(zero).not.toMatch(/target calories|goal weight/);
+
+    await put({ targetCalories: 1850, targetWeightKg: 79.4 });
+    const real = assembleContext();
+    expect(real).toContain('target calories 1850');
+    expect(real).toContain('goal weight 175 lbs');
   });
 });
