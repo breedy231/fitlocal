@@ -16,3 +16,4 @@
 - packages/web/src/lib/workout/start-payload.ts:63 planCardioMinutes parseInt on a range like "20-30" plans 20 minutes (routine text can now store ranges on cardio lines)
 - packages/web/src/lib/workout/ExerciseCard.svelte:125 and :146 repeat the rest-format logic inline; switch to formatRestSeconds from lib/rest-format.ts (a12 follow-up)
 - packages/api/src/lib/obsidian-import-db.ts:106 — `rpe = 10 - RIR` is now repeated in 5 places (api + web); a shared helper in packages/shared would stop drift
+- packages/api/src/lib/assistant/set-text.ts:38 non-cardio timed sets (plank, dead hang) round to whole minutes: 30 s reads "1 min", 20 s is dropped. Spec a14 kept the current text; consider printing seconds under 60 s.

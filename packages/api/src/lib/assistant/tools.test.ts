@@ -110,6 +110,15 @@ describe('log_body_weight', () => {
     expect(tools.executeAssistantTool('log_body_weight', { lbs: -5 })).toMatch(/Error/);
     expect(tools.executeAssistantTool('log_body_weight', {})).toMatch(/Error/);
   });
+
+  it('refuses a weight that rounds to 0 kg and writes nothing', () => {
+    const count = () => (sqlite.prepare('SELECT COUNT(*) AS c FROM health_snapshots').get() as { c: number }).c;
+    const before = count();
+    const out = tools.executeAssistantTool('log_body_weight', { lbs: 0.001 });
+    expect(out).toMatch(/Error: a positive weight/);
+    expect(out).not.toMatch(/Logged/);
+    expect(count()).toBe(before);
+  });
 });
 
 describe('get_exercise_history', () => {
@@ -190,5 +199,98 @@ describe('assembleContext', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-10T02:30:00Z'));
     expect(context.assembleContext()).toContain('Current date: 2026-12-09');
+  });
+});
+
+// Cardio and bodyweight rows, read through both the history tool and the context block.
+describe('set text for cardio and bodyweight sets', () => {
+  const D = '2099-02-01';
+  beforeAll(() => {
+    sqlite.exec(`
+      INSERT INTO exercises (id, name) VALUES
+        (20, 'Walking Plain'), (21, 'Walking Stale'), (22, 'Walking Secs'),
+        (23, 'Walking Dist'), (24, 'Walking Oldweight'), (25, 'Walking Empty'),
+        (26, 'Pushup Bodyweight'), (27, 'Weighted Dip'), (28, 'Assisted Pullup'),
+        (29, 'Walking Distonly'), (30, 'Walking Gap');
+      INSERT INTO workouts (id, date, notes) VALUES (20, '${D}', 'set text');
+      INSERT INTO workout_exercises (id, workout_id, exercise_id, display_order) VALUES
+        (20, 20, 20, 1), (21, 20, 21, 2), (22, 20, 22, 3), (23, 20, 23, 4), (24, 20, 24, 5),
+        (25, 20, 25, 6), (26, 20, 26, 7), (27, 20, 27, 8), (28, 20, 28, 9), (29, 20, 29, 10);
+      INSERT INTO workouts (id, date) VALUES (21, '2099-01-20'), (22, '2099-01-10');
+      INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES (30, 21, 30), (31, 22, 30);
+      INSERT INTO sets (workout_exercise_id, reps, weight_kg, duration_seconds, distance_meters, completed) VALUES
+        (20, 30, 0, NULL, NULL, 1),
+        (21, 25, 0, 1800, NULL, 1),
+        (22, NULL, NULL, 1800, NULL, 1),
+        (23, 30, 0, NULL, 1609.344, 1),
+        (24, 30, 2290, NULL, NULL, 1),
+        (25, NULL, 0, NULL, NULL, 1),
+        (26, 12, 0, NULL, NULL, 1),
+        (27, 8, 20, NULL, NULL, 1),
+        (28, 6, -20, NULL, NULL, 1),
+        (29, NULL, NULL, NULL, 3218.688, 1),
+        (30, NULL, 0, NULL, NULL, 1),
+        (31, 20, 0, NULL, NULL, 1);
+    `);
+  });
+
+  const history = (name: string) => tools.executeAssistantTool('get_exercise_history', { name });
+  const contextLine = (name: string) =>
+    context.assembleContext().split('\n').find((l) => l.trim().startsWith(`${name}:`)) ?? '';
+
+  it('reads a cardio set (reps 30, weight 0) as minutes', () => {
+    expect(history('Walking Plain')).toContain(`${D}: 30 min`);
+    expect(history('Walking Plain')).not.toMatch(/lbs|reps/);
+    expect(contextLine('Walking Plain')).toBe('  Walking Plain: 30 min');
+  });
+
+  it('lets reps win over a stale duration_seconds', () => {
+    expect(history('Walking Stale')).toContain(`${D}: 25 min`);
+    expect(contextLine('Walking Stale')).toBe('  Walking Stale: 25 min');
+  });
+
+  it('falls back to duration_seconds when reps is null', () => {
+    expect(history('Walking Secs')).toContain(`${D}: 30 min`);
+    expect(contextLine('Walking Secs')).toBe('  Walking Secs: 30 min');
+  });
+
+  it('adds miles when there is a distance', () => {
+    expect(history('Walking Dist')).toContain(`${D}: 30 min, 1 mi`);
+    expect(contextLine('Walking Dist')).toBe('  Walking Dist: 30 min, 1 mi');
+  });
+
+  it('never prints a weight for cardio, even a stray non-zero weight_kg', () => {
+    expect(history('Walking Oldweight')).toContain(`${D}: 30 min`);
+    expect(history('Walking Oldweight')).not.toContain('lbs');
+    expect(contextLine('Walking Oldweight')).toBe('  Walking Oldweight: 30 min');
+  });
+
+  it('omits a cardio set with no minutes and no distance, and the date it leaves empty', () => {
+    expect(history('Walking Empty')).toBe('No logged sets found for Walking Empty.');
+    expect(context.assembleContext()).not.toContain('Walking Empty');
+  });
+
+  it('keeps a distance-only cardio set', () => {
+    expect(history('Walking Distonly')).toContain(`${D}: 2 mi`);
+    expect(contextLine('Walking Distonly')).toBe('  Walking Distonly: 2 mi');
+  });
+
+  it('does not let a date with no readable sets take a history slot', () => {
+    const out = tools.executeAssistantTool('get_exercise_history', { name: 'Walking Gap', limit: 1 });
+    expect(out).toContain('2099-01-10: 20 min');
+    expect(out).not.toContain('2099-01-20');
+  });
+
+  it('reads a bodyweight set (reps 12, weight 0) as reps', () => {
+    expect(history('Pushup Bodyweight')).toContain(`${D}: 12 reps`);
+    expect(history('Pushup Bodyweight')).not.toContain('lbs');
+    expect(contextLine('Pushup Bodyweight')).toBe('  Pushup Bodyweight: 12 reps');
+  });
+
+  it('still reads weighted and assisted (negative) sets as reps x lbs', () => {
+    expect(history('Weighted Dip')).toContain(`${D}: 8 x 44.1 lbs`);
+    expect(contextLine('Weighted Dip')).toBe('  Weighted Dip: 8 x 44.1 lbs');
+    expect(history('Assisted Pullup')).toContain(`${D}: 6 x -44.1 lbs`);
+    expect(contextLine('Assisted Pullup')).toBe('  Assisted Pullup: 6 x -44.1 lbs');
   });
 });

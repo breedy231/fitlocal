@@ -5,7 +5,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db.js';
-import { kgToLbs, lbsToKg, CARDIO_PATTERN } from 'fitlocal-shared';
+import { lbsToKg, CARDIO_PATTERN } from 'fitlocal-shared';
+import { describeSet } from './set-text.js';
 import { getMusclesForExercise } from '../recovery.js';
 import { PERFORMED_SET } from '../performed-sets.js';
 import { localDate } from '../dates.js';
@@ -66,8 +67,10 @@ function logBodyWeight(lbs: number): string {
   if (typeof lbs !== 'number' || !isFinite(lbs) || lbs <= 0) {
     return 'Error: a positive weight in pounds is required.';
   }
-  const date = localDate();
   const kg = Math.round(lbsToKg(lbs) * 100) / 100;
+  // A tiny weight rounds to 0 kg, which saveHealthDay drops: refuse it rather than claim it was logged.
+  if (kg <= 0) return 'Error: a positive weight in pounds is required.';
+  const date = localDate();
   // Idempotent upsert by today's date; the day's other columns stay as they are.
   saveHealthDay(db, date, { bodyWeightKg: kg });
   return `Logged body weight: ${round1(lbs)} lbs for ${date}.`;
@@ -88,8 +91,9 @@ function getExerciseHistory(name: string, limit = 5): string {
     reps: number | null;
     weight_kg: number | null;
     duration_seconds: number | null;
+    distance_meters: number | null;
   }>(sql`
-    SELECT w.date, s.reps, s.weight_kg, s.duration_seconds
+    SELECT w.date, s.reps, s.weight_kg, s.duration_seconds, s.distance_meters
     FROM sets s
     JOIN workout_exercises we ON s.workout_exercise_id = we.id
     JOIN workouts w ON we.workout_id = w.id
@@ -98,19 +102,21 @@ function getExerciseHistory(name: string, limit = 5): string {
   `);
   if (rows.length === 0) return `No logged sets found for ${match.name}.`;
 
-  // Group by date, newest first, cap to `lim` sessions.
+  // Group by date, newest first, cap to `lim` sessions. A set with nothing to
+  // say is dropped, and a date left with no sets does not count.
   const byDate = new Map<string, string[]>();
   for (const r of rows) {
-    if (!byDate.has(r.date)) {
+    const text = describeSet(match.name, r);
+    if (text == null) continue;
+    let bucket = byDate.get(r.date);
+    if (!bucket) {
       if (byDate.size >= lim) continue;
-      byDate.set(r.date, []);
+      bucket = [];
+      byDate.set(r.date, bucket);
     }
-    const bucket = byDate.get(r.date);
-    if (!bucket) continue;
-    if (r.weight_kg != null && r.reps != null) bucket.push(`${r.reps} x ${round1(kgToLbs(r.weight_kg))} lbs`);
-    else if (r.duration_seconds) bucket.push(`${Math.round(r.duration_seconds / 60)} min`);
-    else if (r.reps != null) bucket.push(`${r.reps} reps`);
+    bucket.push(text);
   }
+  if (byDate.size === 0) return `No logged sets found for ${match.name}.`;
 
   const lines = [...byDate.entries()].map(([date, sets]) => `${date}: ${sets.join(', ')}`);
   return `History for ${match.name}:\n${lines.join('\n')}`;
