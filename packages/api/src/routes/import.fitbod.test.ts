@@ -162,6 +162,15 @@ describe('POST /import/fitbod', () => {
     expect(allSets().map((s) => s.date)).toEqual(['2025-03-09']);
   });
 
+  // Decided (spec a17): the CSV's multiplier column is not imported on purpose.
+  // Every imported set keeps the column default of 1.
+  it("ignores the CSV's multiplier: the stored set keeps multiplier 1", async () => {
+    const res = await upload(csv('2025-03-10 17:00:00,Fitbod Test Bench Press,8,60,0,0,0,0,false,,2'));
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ workoutsCreated: 1, setsCreated: 1 });
+    expect(sqlite.prepare('SELECT multiplier FROM sets').all()).toEqual([{ multiplier: 1 }]);
+  });
+
   describe('cardio rows', () => {
     it('keep minutes in reps, plus distance and resistance', async () => {
       const res = await upload(
