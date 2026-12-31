@@ -732,4 +732,47 @@ describe('GET /reports/summary currentStreak', () => {
       sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(stretchId);
     }
   });
+
+  // Cardio-only days are training days: the streak filter excludes mobility only.
+  // Runs `body` with a "Rollup Test Treadmill" exercise and a helper that logs one
+  // cardio set on a date, then removes the workouts and the exercise.
+  async function withTreadmill(body: (logCardio: (date: string, completed: 0 | 1) => void) => Promise<void>) {
+    const treadmillId = Number(sqlite.prepare("INSERT INTO exercises (name) VALUES ('Rollup Test Treadmill')").run().lastInsertRowid);
+    const logCardio = (date: string, completed: 0 | 1) => {
+      const workoutId = Number(sqlite.prepare('INSERT INTO workouts (date) VALUES (?)').run(date).lastInsertRowid);
+      const weId = Number(
+        sqlite.prepare('INSERT INTO workout_exercises (workout_id, exercise_id, display_order) VALUES (?, ?, 0)').run(workoutId, treadmillId).lastInsertRowid,
+      );
+      sqlite.prepare('INSERT INTO sets (workout_exercise_id, duration_seconds, completed) VALUES (?, 1200, ?)').run(weId, completed);
+    };
+    try {
+      await body(logCardio);
+    } finally {
+      // The workouts reference the exercise (foreign key), so they go first.
+      sqlite.prepare('DELETE FROM workouts').run();
+      sqlite.prepare('DELETE FROM exercises WHERE id = ?').run(treadmillId);
+    }
+  }
+
+  it('counts a cardio-only day', async () => {
+    await withTreadmill(async (logCardio) => {
+      logCardio('2099-12-09', 1);
+      expect(await streak()).toBe(1);
+    });
+  });
+
+  it('keeps a lift from 2 days ago and a cardio-only day today in one streak', async () => {
+    await withTreadmill(async (logCardio) => {
+      logWorkout('2099-12-07');
+      logCardio('2099-12-09', 1);
+      expect(await streak()).toBe(2);
+    });
+  });
+
+  it('does not count a cardio day whose set was never performed', async () => {
+    await withTreadmill(async (logCardio) => {
+      logCardio('2099-12-09', 0);
+      expect(await streak()).toBe(0);
+    });
+  });
 });
